@@ -56,6 +56,7 @@ const SUITES = [
   ['feel-builder', 'tools/ui-tests/feel-builder.mjs', 300],
   ['feel-woodworker', 'tools/ui-tests/feel-woodworker.mjs', 300],
   ['feel-interior', 'tools/ui-tests/feel-interior.mjs', 300],
+  ['feel-print', 'tools/ui-tests/feel-print.mjs', 300],
   ['plugin-sandbox', 'tools/security-tests/plugin-sandbox.mjs', 240],
   ['ruby', 'tools/ruby-tests/run.mjs', 300],
   ['visual', 'tools/ui-tests/visual.mjs', 600],

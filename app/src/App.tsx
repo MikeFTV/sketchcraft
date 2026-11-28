@@ -880,6 +880,17 @@ function ModelingApp() {
     setLayout,
     wheelMode,
     setWheelMode,
+    solid: (op: string) => {
+      const label = tr(`menu.solid.${({ outer_shell: "outerShell" } as Record<string, string>)[op] ?? op}`);
+      const solids = [...sel.groups, ...sel.instances];
+      const two = ["subtract", "trim", "split"].includes(op);
+      if (!sel.faces.length && !sel.edges.length && (two ? solids.length === 2 : solids.length >= 2)) {
+        void run({ cmd: "solid", op, ids: solids }).then((r) => r.ok && setSel({ ...EMPTY, groups: (r.groups as number[]) ?? [] }));
+        return;
+      }
+      setSel(EMPTY);
+      api.current?.pickSolids(op, label);
+    },
     setLanguage: setPreference,
     open: {
       restore: () => setShowRestore(true),

@@ -93,6 +93,8 @@ export interface ViewportApi {
   applyTyped: (text: string) => void;
   /** Esc from the Value box: drop the operation in progress, as Esc in the view does */
   cancelOp: () => void;
+  /** Tools › Solid Tools: the next two clicks on solids run `op` on them */
+  pickSolids: (op: string, label: string) => void;
   /** Paste: hold a copy of these on the cursor with Move; a click puts it down */
   grabCopy: (ids: number[]) => void;
   fit: () => void;

@@ -94,6 +94,8 @@ export interface MenuCtx {
   /** View › Scroll wheel */
   wheelMode: WheelMode;
   setWheelMode: (m: WheelMode) => void;
+  /** Tools › Solid Tools: run `op` on the two solids picked, or start picking them */
+  solid: (op: string) => void;
   setLanguage: (l: string) => void;
   // dialogs and links
   open: Record<"restore" | "render" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "fixModel" | "checkModel" | "printCheck" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
@@ -217,6 +219,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("tools.dado", c.open.dado, model);
   add("tools.rabbet", c.open.rabbet, model);
   add("tools.tenon", c.open.tenon, model);
+  for (const op of ["outer_shell", "union", "intersect", "subtract", "trim", "split"]) add(`tools.solid.${op}`, () => c.solid(op), model);
   // Make faces and Flatten to height: the engine closes loops of loose lines / moves the picked points to one height
   add("tools.makefaces", c.open.makeFaces, model);
   add("tools.flatten", c.open.flatten, model);

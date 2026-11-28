@@ -197,6 +197,8 @@ export default function Viewport(props: Props) {
     selOverride: Sel | null;
     /** a paste waiting for the Move tool: these ids, held on the cursor as a copy */
     pendingGrab?: number[] | null;
+    /** Tools › Solid Tools: waiting for clicks on two solids (the first one picked cuts, for Subtract and Trim) */
+    solidPick?: { op: string; label: string; first: number | null } | null;
     press: { x: number; y: number; fresh: boolean } | null;
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
@@ -1292,6 +1294,7 @@ export default function Viewport(props: Props) {
     if (!t.current) return;
     cancel();
     if (tool === "move") startGrab();
+    st.current.solidPick = null;
     setOrbitButtons();
     drawOverlay(); // the hover preview depends on the tool (red for erase, paint color...)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2457,6 +2460,11 @@ export default function Viewport(props: Props) {
         cancel();
         startGrab();
       }
+    },
+    pickSolids: (op: string, label: string) => {
+      cancel();
+      st.current.solidPick = { op, label, first: null };
+      live.current.onToast(`${label}: click the first solid${op === "subtract" || op === "trim" ? " (the one that cuts)" : ""}, then the second`);
     },
     cancelOp: () => {
       if (st.current.op) cancel();
@@ -4162,6 +4170,23 @@ export default function Viewport(props: Props) {
       const prev = lastDown.current;
       clicks.current = prev && e.button === prev.button && now - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6 ? clicks.current + 1 : 1;
       lastDown.current = { t: now, x: e.clientX, y: e.clientY, button: e.button };
+      const sp = st.current.solidPick;
+      if (sp && e.button === 0 && !st.current.space) {
+        // Solid Tools (SketchUp): click one solid, then the other
+        const h = pickNear(e);
+        const ent = h ? entityOf(h) : null;
+        if (!ent || (ent.kind !== "groups" && ent.kind !== "instances")) return L.onToast(`${sp.label}: click a solid group or component (Esc stops)`, true);
+        if (sp.first == null) {
+          sp.first = ent.id;
+          L.setSel({ ...EMPTY, [ent.kind]: [ent.id] });
+          return L.onToast(`${sp.label}: now click the second solid`);
+        }
+        if (ent.id === sp.first) return;
+        st.current.solidPick = null;
+        const r = await L.run({ cmd: "solid", op: sp.op, ids: [sp.first, ent.id] });
+        L.setSel(r.ok ? { ...EMPTY, groups: (r.groups as number[]) ?? [] } : EMPTY);
+        return;
+      }
       if (e.button === 0 && !st.current.space && CAMERA_TOOLS.includes(L.tool)) {
         const c = camTool.current;
         el.setPointerCapture(e.pointerId);
@@ -4533,6 +4558,11 @@ export default function Viewport(props: Props) {
           live.current.onToast(op.copy ? "Copy: the original stays put" : "Move: no copy");
           if (op.t === "move") live.current.onMeasure(op.copy ? "Copy" : "Distance", fmt(op.delta.length()));
         }
+        return;
+      }
+      if (e.key === "Escape" && st.current.solidPick) {
+        st.current.solidPick = null;
+        live.current.onToast("Solid tool stopped");
         return;
       }
       if (e.key === "Escape") {
