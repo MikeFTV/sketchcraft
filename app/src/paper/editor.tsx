@@ -9,7 +9,8 @@ import { PAPER_FONT } from "./draw";
 import { cellAt, cellRect, cutPath, describe, dimLines, distToItem, isDim, isShape, isTable, isText, itemAt, itemPoints, movedItem, nextCell, pasteCommand, polylineOf, tableRect, textBox, titleBlock, type PaperItem, type TableItem, type TextItem } from "./items";
 import { STANDARD_VIEWS, viewArgs, type SheetInfo, type ViewportItem } from "./pages";
 import { handlePoints, HANDLE_CURSORS, mergeGuides, nudge, ortho, pageGuides, rectGuides, rectOf, roundRect, snapMove, snapPoint, snapResize, SNAP_PX, type Guides, type Marker, type P, type Rect, type SnapOpts } from "./snap";
-import { cursorFor, dimCommand, IDLE, stepHint, toolForKey, toolStep, type DimChoice, type PaperTool, type ToolEvent, type ToolState } from "./tools";
+import { useLocale } from "../locale";
+import { cursorFor, dimCommand, IDLE, SAY_IDS, stepHint, toolForKey, toolStep, type DimChoice, type PaperTool, type ToolEvent, type ToolState } from "./tools";
 import { toPaper, toScreen, type PaperCam } from "./view";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
@@ -88,6 +89,7 @@ function useModelPoints(want: boolean, viewports: ViewportItem[], scene: Scene |
 }
 
 export function useEditor(P: EditorProps) {
+  const { t: tr } = useLocale();
   const { cam, page, viewports, items, tool, opts, picked, onPick, item, setItem, run } = P;
   const [st, setSt] = useState<ToolState>(IDLE);
   const stRef = useRef(st);
@@ -145,7 +147,7 @@ export function useEditor(P: EditorProps) {
     const out = toolStep(tool, stRef.current, e, ctx);
     stRef.current = out.s;
     setSt(out.s);
-    if (out.say) setNote(out.say);
+    if (out.say) setNote(SAY_IDS[out.say] ? tr(SAY_IDS[out.say]) : out.say.replace(/^Too small: drag a frame at least (\S+) mm each way$/, (_m, mm) => tr("paper.say.tooSmall").replace("{mm}", mm)));
     else if (e.type === "down") setNote("");
     if (out.cmd) void send(out.cmd);
     return out;
@@ -198,7 +200,7 @@ export function useEditor(P: EditorProps) {
       const it = items.find((i) => i.id === id);
       if (!r.ok || !it || !isShape(it)) {
         setPreview(null);
-        setNote(r.ok ? "" : `${extend ? "Can't extend" : "Can't trim"} here: ${r.error ?? ""}`);
+        setNote(r.ok ? "" : tr(extend ? "paper.ed.cantExtend" : "paper.ed.cantTrim").replace("{err}", String(r.error ?? "")));
         return;
       }
       setNote("");
@@ -360,7 +362,7 @@ export function useEditor(P: EditorProps) {
   const editCell = (t: TableItem, r: number, c: number) => {
     const rows = t.layout?.rows ?? t.rows;
     if (t.source) {
-      setNote("This table is filled from the document's sheets: unlink it in the inspector to type in it");
+      setNote(tr("paper.ed.tableLinked"));
       return;
     }
     setItem(t.id);
@@ -584,7 +586,7 @@ export function useEditor(P: EditorProps) {
             role="button"
             tabIndex={0}
             aria-pressed={on}
-            aria-label={`${describe(i)}. Enter selects it; then arrows move it and Delete deletes it.`}
+            aria-label={tr("paper.ed.itemAria").replace("{what}", describe(i, tr))}
             onFocus={() => setHoverItem(i.id)}
             onBlur={() => setHoverItem(null)}
             onKeyDown={(e) => itemKey(e, i.id)}
@@ -636,7 +638,7 @@ export function useEditor(P: EditorProps) {
           <g key={i} className={`snap-mark ${m.kind}`}>
             {m.why.includes("middle") || m.why === "midpoint" ? <path d={`M${x} ${y - 6}L${x + 6} ${y + 4}L${x - 6} ${y + 4}Z`} /> : m.kind === "grid" ? <path d={`M${x - 4} ${y}H${x + 4}M${x} ${y - 4}V${y + 4}`} /> : <rect x={x - 5} y={y - 5} width={10} height={10} />}
             <text x={x + 9} y={y - 8}>
-              {m.why}
+              {tr(`paper.snap.${m.why.replace(/ /g, "_")}`)}
             </text>
           </g>
         );
@@ -698,7 +700,7 @@ export function useEditor(P: EditorProps) {
         <g className="ed-offset">
           {copy && <path className="ed-draw" d={pathOf(copy)} />}
           <text x={x + 12} y={y + 18} className="ed-readout">
-            {`${(Math.round(d * 10) / 10).toString()} mm${s.typed ? " (typed)" : ""}`}
+            {`${(Math.round(d * 10) / 10).toString()} mm${s.typed ? tr("paper.ed.typed") : ""}`}
           </text>
         </g>
       );
@@ -748,7 +750,7 @@ export function useEditor(P: EditorProps) {
           const t = items.find((i) => i.id === st.id);
           const r = t && isTable(t) ? cellRect(t, st.row, st.col) : null;
           if (!r || !t || !isTable(t)) return null;
-          return <CellBox key={`${st.id}:${st.row}:${st.col}`} rect={r} scr={scr} k={cam.k} textMm={t.layout?.text_mm ?? t.text_mm ?? 2.5} header={st.row < (t.layout?.header_rows ?? t.header_rows ?? 1)} label={`Row ${st.row + 1}, column ${st.col + 1}`} initial={st.text} onDone={commitCell} onPaste={pasteInCell} onCancel={cancelText} />;
+          return <CellBox key={`${st.id}:${st.row}:${st.col}`} rect={r} scr={scr} k={cam.k} textMm={t.layout?.text_mm ?? t.text_mm ?? 2.5} header={st.row < (t.layout?.header_rows ?? t.header_rows ?? 1)} label={tr("paper.ed.cellLabel").replace("{r}", String(st.row + 1)).replace("{c}", String(st.col + 1))} initial={st.text} onDone={commitCell} onPaste={pasteInCell} onCancel={cancelText} />;
         })()}
       {st.t === "choose" && <ViewChooser at={scr([st.rect[0], st.rect[1] + st.rect[3]])} views={P.scene?.views.map((v) => v.name) ?? []} onPick={chooseView} onCancel={() => feed({ type: "esc" })} />}
       {editField && (
@@ -756,7 +758,7 @@ export function useEditor(P: EditorProps) {
           rect={editField.rect}
           scr={scr}
           k={cam.k}
-          label={editField.key === "project" ? "Project name (title block)" : "Page name (title block)"}
+          label={tr(editField.key === "project" ? "paper.ed.fieldProject" : "paper.ed.fieldName")}
           value={editField.value}
           onDone={(v) => {
             const f = editField;
@@ -774,7 +776,7 @@ export function useEditor(P: EditorProps) {
   if (tool === "select" && hoverItem != null) cursor = "move";
   if (drag?.kind === "resize") cursor = HANDLE_CURSORS[drag.handle];
   else if (drag?.moved) cursor = "grabbing";
-  const hint = note || stepHint(tool, st);
+  const hint = note || stepHint(tool, st, tr);
   const busy = st.t !== "idle" || !!drag;
   return { down, move, up, dbl, key, overlay, html, cursor, hint, busy, hoverItem, dragging: !!drag };
 }
@@ -789,6 +791,7 @@ export function focusNext(from: Element, k: number) {
 /** Typing in a table's cell where it is: Tab goes across, Enter down (Shift goes back), Escape stops; a grid pasted
  * from a spreadsheet fills the table from this cell. */
 function CellBox({ rect, scr, k, textMm, header, label, initial, onDone, onPaste, onCancel }: { rect: Rect; scr: (p: P) => P; k: number; textMm: number; header: boolean; label: string; initial: string; onDone: (t: string, go: "tab" | "back" | "down" | null) => void; onPaste: (t: string) => boolean; onCancel: () => void }) {
+  const { t: tr } = useLocale();
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   const [text, setText] = useState(initial);
@@ -806,7 +809,7 @@ function CellBox({ rect, scr, k, textMm, header, label, initial, onDone, onPaste
     <textarea
       ref={ref}
       className="paper-cellbox"
-      aria-label={`Table cell, ${label}: Tab next cell, Enter the cell below, Alt+Enter a new line, Escape stops`}
+      aria-label={tr("paper.ed.cellAria").replace("{label}", label)}
       value={text}
       spellCheck
       style={{ left: x, top: y, width: Math.max(40, rect[2] * k), height: Math.max(18, rect[3] * k), fontSize: `${Math.max(9, (textMm / 0.73) * k)}px`, fontWeight: header ? 600 : 400 }}
@@ -846,6 +849,7 @@ function CellBox({ rect, scr, k, textMm, header, label, initial, onDone, onPaste
 /** Typing a paper text where it goes: Enter finishes, Shift+Enter is a new line, Escape cancels. A text block
  * (`width`, mm) wraps as the page will. */
 function TextBox({ at, k, height, width, initial, onCommit, onCancel }: { at: [number, number]; k: number; height: number; width?: number; initial: string; onCommit: (t: string) => void; onCancel: () => void }) {
+  const { t: tr } = useLocale();
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   const [text, setText] = useState(initial);
@@ -860,7 +864,7 @@ function TextBox({ at, k, height, width, initial, onCommit, onCancel }: { at: [n
     <textarea
       ref={ref}
       className="paper-textbox"
-      aria-label="Text on the page: Enter finishes, Shift+Enter starts a new line, Escape cancels"
+      aria-label={tr("paper.ed.textAria")}
       value={text}
       rows={width ? Math.max(lines, Math.ceil(text.length / Math.max(8, (width * k) / (size * 0.5)))) : lines}
       cols={cols}
@@ -892,26 +896,27 @@ function TextBox({ at, k, height, width, initial, onCommit, onCancel }: { at: [n
 
 /** After a viewport frame is drawn: which view of the model goes in it. */
 function ViewChooser({ at, views, onPick, onCancel }: { at: [number, number]; views: string[]; onPick: (name: string, label: string) => void; onCancel: () => void }) {
+  const { t: tr } = useLocale();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     (ref.current?.querySelector("button") as HTMLButtonElement | null)?.focus();
   }, []);
   const opts: [string, string, string][] = [
-    ["plan", "Floor plan", "Plan, 1:50, cut 1.2 m up"],
-    ["front", "Front elevation", "Front elevation, 1:50"],
-    ["back", "Back elevation", "Back elevation, 1:50"],
-    ["left", "Left elevation", "Left elevation, 1:50"],
-    ["right", "Right elevation", "Right elevation, 1:50"],
-    ["top", "Top", "Top view, 1:50"],
-    ["iso", "3D view", "3D view (iso)"],
-    ...views.map((v): [string, string, string] => [v, v, `Scene: ${v}`]),
+    ["plan", tr("paper.ed.c.plan"), tr("paper.ed.c.planTip")],
+    ["front", tr("paper.vn.front"), tr("paper.insp.add.front")],
+    ["back", tr("paper.vn.back"), tr("paper.insp.add.back")],
+    ["left", tr("paper.vn.left"), tr("paper.insp.add.left")],
+    ["right", tr("paper.vn.right"), tr("paper.insp.add.right")],
+    ["top", tr("paper.vn.top"), tr("paper.insp.add.top")],
+    ["iso", tr("paper.vn.view3d"), tr("paper.insp.iso")],
+    ...views.map((v): [string, string, string] => [v, v, tr("paper.insp.sceneOpt").replace("{name}", v)]),
   ];
   return (
     <div
       ref={ref}
       className="paper-chooser"
       role="dialog"
-      aria-label="Which view goes in this frame"
+      aria-label={tr("paper.ed.chooserAria")}
       style={{ left: at[0], top: at[1] + 6 }}
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
@@ -925,14 +930,14 @@ function ViewChooser({ at, views, onPick, onCancel }: { at: [number, number]; vi
         }
       }}
     >
-      <div className="chooser-title">Show in this frame</div>
+      <div className="chooser-title">{tr("paper.ed.chooserTitle")}</div>
       {opts.map(([id, label, tip]) => (
         <button key={id} title={tip} onClick={() => onPick(id, label)}>
           {label}
         </button>
       ))}
       <button className="ghost" onClick={onCancel}>
-        Cancel (Esc)
+        {tr("paper.ed.c.cancel")}
       </button>
     </div>
   );
@@ -940,6 +945,7 @@ function ViewChooser({ at, views, onPick, onCancel }: { at: [number, number]; vi
 
 /** A title block field typed where it is printed. */
 function FieldBox({ rect, scr, k, label, value, onDone }: { rect: Rect; scr: (p: P) => P; k: number; label: string; value: string; onDone: (v: string | null) => void }) {
+  const { t: tr } = useLocale();
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {
@@ -957,7 +963,7 @@ function FieldBox({ rect, scr, k, label, value, onDone }: { rect: Rect; scr: (p:
       ref={ref}
       className="paper-field"
       aria-label={label}
-      title={`${label}: Enter saves, Escape cancels`}
+      title={tr("paper.ed.fieldTip").replace("{label}", label)}
       defaultValue={value}
       style={{ left: x + 2, top: y + 2, width: rect[2] * k - 4, height: Math.min(rect[3] * k - 4, 40), fontSize: Math.max(11, Math.min(rect[3] * k * 0.45, 22)) }}
       onPointerDown={(e) => e.stopPropagation()}

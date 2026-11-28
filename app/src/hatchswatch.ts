@@ -109,13 +109,14 @@ export function swatchPath(families: HatchFamily[], w: number, h: number, pxPerM
 }
 
 /** What a hatch is, in words, for a tooltip or a screen reader. */
-export function hatchLabel(h: HatchUseInfo | undefined | null): string {
-  if (!h) return "No hatch";
+export function hatchLabel(h: HatchUseInfo | undefined | null, t?: (id: string) => string): string {
+  // `t` is the catalog lookup (the English below is what it says without one)
+  if (!h) return t ? t("hatch.label.none") : "No hatch";
   const bits = [h.pattern];
   if (h.scale !== 1) bits.push(`x${h.scale}`);
   if (h.angle) bits.push(`${h.angle}°`);
   bits.push(`${h.weight_mm} mm`);
-  if (h.scale_mode === "model") bits.push("model scale");
+  if (h.scale_mode === "model") bits.push(t ? t("hatch.label.model") : "model scale");
   return bits.join(", ");
 }
 

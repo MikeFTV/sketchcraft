@@ -3,21 +3,23 @@
 import { useState } from "react";
 import { importedLines, isComplete, readReportWhen, saveReportWhen, skippedLines, type NamedReport } from "./importreport";
 import { Sheet, SheetHead } from "./sheet";
+import { useLocale } from "./locale";
 
 export function ImportReportDialog({ report, onClose }: { report: NamedReport; onClose: () => void }) {
+  const { t } = useLocale();
   const [onlyIssues, setOnlyIssues] = useState(readReportWhen() === "issues");
-  const done = importedLines(report);
+  const done = importedLines(report, t);
   const left = skippedLines(report);
-  const title = "SketchUp import report";
+  const title = t("importrep.title");
   return (
     <Sheet onClose={onClose} label={title} width={520}>
-      <SheetHead title={title} note={`${report.name}${report.version ? ` (saved by SketchUp ${report.version.replace(/[{}]/g, "")})` : ""}`} />
+      <SheetHead title={title} note={`${report.name}${report.version ? ` (${t("importrep.savedBy").replace("{version}", report.version.replace(/[{}]/g, ""))})` : ""}`} />
       <p style={{ margin: "4px 0 8px" }}>
-        <b>{isComplete(report) ? "Everything in the file came across." : "Some of the file did not come across."}</b>
+        <b>{isComplete(report) ? t("importrep.allCame") : t("importrep.someMissing")}</b>
       </p>
-      <h4 style={{ margin: "8px 0 2px" }}>Came across</h4>
+      <h4 style={{ margin: "8px 0 2px" }}>{t("importrep.cameAcross")}</h4>
       <ul className="import-report-list" style={{ listStyle: "none", padding: 0, margin: "0 0 8px" }}>
-        {done.length === 0 && <li className="muted">Nothing was drawn.</li>}
+        {done.length === 0 && <li className="muted">{t("importrep.nothing")}</li>}
         {done.map((l) => (
           <li key={l.key} data-ok="1" style={{ display: "flex", gap: 8, padding: "2px 0" }}>
             <span aria-hidden style={{ width: 16, color: "var(--ok, #2fa84f)" }}>✓</span>
@@ -27,7 +29,7 @@ export function ImportReportDialog({ report, onClose }: { report: NamedReport; o
       </ul>
       {left.length > 0 && (
         <>
-          <h4 style={{ margin: "8px 0 2px" }}>Left out</h4>
+          <h4 style={{ margin: "8px 0 2px" }}>{t("importrep.leftOut")}</h4>
           <ul className="import-report-list" style={{ listStyle: "none", padding: 0, margin: "0 0 8px" }}>
             {left.map((l) => (
               <li key={l.key} data-ok="0" style={{ padding: "2px 0" }}>
@@ -38,7 +40,7 @@ export function ImportReportDialog({ report, onClose }: { report: NamedReport; o
                 {l.items.length > 0 && (
                   <div className="muted" style={{ marginLeft: 24, fontSize: "0.92em", overflowWrap: "anywhere" }}>
                     {l.items.slice(0, 5).join("; ")}
-                    {l.items.length > 5 ? `; and ${l.items.length - 5} more` : ""}
+                    {l.items.length > 5 ? `; ${t("importrep.andMore").replace("{n}", String(l.items.length - 5))}` : ""}
                   </div>
                 )}
               </li>
@@ -56,9 +58,9 @@ export function ImportReportDialog({ report, onClose }: { report: NamedReport; o
               saveReportWhen(e.target.checked ? "issues" : "always");
             }}
           />
-          <span>Only show this when something was left out</span>
+          <span>{t("importrep.onlyIssues")}</span>
         </label>
-        <button className="btn small primary" style={{ marginLeft: "auto" }} autoFocus onClick={onClose}>Close</button>
+        <button className="btn small primary" style={{ marginLeft: "auto" }} autoFocus onClick={onClose}>{t("cut.close")}</button>
       </div>
     </Sheet>
   );

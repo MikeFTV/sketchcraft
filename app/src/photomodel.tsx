@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { type Reply, type SavedView, type Scene } from "./engine";
 import { parseLength } from "./units";
 import { Sheet } from "./sheet";
+import { useLocale } from "./locale";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 type UV = [number, number];
@@ -43,6 +44,7 @@ function project(v: SavedView, p: V3): UV | null {
 }
 
 export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; run: Run; onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
+  const { t } = useLocale();
   const photos = scene.views.filter((v) => v.photo);
   const [points, setPoints] = useState<Point[]>(() => (scene.photoPoints ?? []).map((p) => ({ name: p.name, marks: { ...p.marks } })));
   const [edges, setEdges] = useState<[number, number][]>(() => (scene.photoEdges ?? []).map((e) => [e[0], e[1]]));
@@ -76,7 +78,7 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
     const next = points.map((p) => ({ ...p, marks: { ...p.marks } }));
     if (!cur || (here && marked >= 2)) {
       // start the next corner (connected to the last one, when tracing)
-      next.push({ name: `Corner ${next.length + 1}`, marks: { [view]: uv } });
+      next.push({ name: t("photomodel.cornerN").replace("{n}", String(next.length + 1)), marks: { [view]: uv } });
       if (chain && cur && marked >= 2) setEdges([...edges, [active, next.length - 1]]);
       setPoints(next);
       setActive(next.length - 1);
@@ -118,7 +120,7 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
     const placed = (r.points as unknown[]).filter(Boolean).length;
     setResult({ misses, placed });
     const worst = Math.max(0, ...misses.flat().map((m) => m[1]));
-    onToast(`${placed} corner${placed === 1 ? "" : "s"} placed${build ? `, ${r.built} edges built` : ""}. Every mark within ${fmtLen(worst, units)}.`);
+    onToast(`${t(placed === 1 ? "photomodel.placedOne" : "photomodel.placedMany").replace("{n}", String(placed))}${build ? t("photomodel.builtEdges").replace("{n}", String(r.built)) : ""}${t("photomodel.everyMark").replace("{len}", fmtLen(worst, units))}`);
   };
   const removePoint = (i: number) => {
     setPoints(points.filter((_, k) => k !== i));
@@ -128,29 +130,29 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
   };
 
   const step = !cur
-    ? "Pick a corner you can see in two photos and click it in one of them."
+    ? t("photomodel.step1")
     : Object.keys(cur.marks).length < 2
-      ? `Now click ${cur.name} in another photo. The dashed line shows where it has to be.`
-      : `${cur.name} is in ${Object.keys(cur.marks).length} photos. Click the next corner to start it${chain ? " (it'll connect to this one; click an earlier corner to close the shape)" : ""}, or Solve.`;
+      ? t("photomodel.step2").replace("{name}", cur.name)
+      : t("photomodel.step3").replace("{name}", cur.name).replace("{n}", String(Object.keys(cur.marks).length)).replace("{chain}", chain ? t("photomodel.chainNote") : "");
 
   if (photos.length < 2) {
     return (
-      <Sheet onClose={onClose} label="Model from photos" width={520}>
+      <Sheet onClose={onClose} label={t("photomodel.title")} width={520}>
         <div className="sheet-head">
-          <b>Model from photos</b>
+          <b>{t("photomodel.title")}</b>
         </div>
-        <p>Match at least two photos of the same building first (Views › Match photo…), each with the origin marker on the <b>same corner</b>. Then come back here to mark corners in both.</p>
+        <p>{t("photomodel.needA")}<b>{t("photomodel.needB")}</b>{t("photomodel.needC")}</p>
         <button className="btn small" onClick={onClose}>
-          OK
+          {t("dialog.ok")}
         </button>
       </Sheet>
     );
   }
   const missOf = (i: number) => (result?.misses[i]?.length ? Math.max(...result.misses[i].map((m) => m[1])) : null);
   return (
-    <Sheet onClose={onClose} label="Model from photos" className="photomodel">
+    <Sheet onClose={onClose} label={t("photomodel.title")} className="photomodel">
       <div className="sheet-head">
-        <b>Model from photos</b>
+        <b>{t("photomodel.title")}</b>
         <span className="muted">{step}</span>
       </div>
       <div className="pm-body">
@@ -161,7 +163,7 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
             const toSvg = ([u, w]: UV) => [50 + (u * 50) / a, 50 - w * 50];
             return (
               <figure key={v.name} className="pm-photo">
-                <div className="pm-frame" onClick={(e) => click(v.name, e)} title="Click a corner">
+                <div className="pm-frame" onClick={(e) => click(v.name, e)} title={t("photomodel.clickCorner")}>
                   <img src={v.photo} alt={v.name} onLoad={(e) => {
                       const ratio = e.currentTarget.naturalWidth / e.currentTarget.naturalHeight;
                       setAspect((s) => ({ ...s, [v.name]: ratio }));
@@ -195,7 +197,7 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
           })}
         </div>
         <aside className="pm-side">
-          <div className="section-title">Corners</div>
+          <div className="section-title">{t("photomodel.corners")}</div>
           <ol className="pm-points">
             {points.map((p, i) => {
               const n = Object.keys(p.marks).length;
@@ -204,30 +206,30 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
                 <li key={i} className={i === active ? "on" : ""} onClick={() => setActive(i)}>
                   <b>{i + 1}</b>
                   <span className="name">{p.name}</span>
-                  <span className={`count ${n < 2 ? "warn" : ""}`}>{n < 2 ? "1 photo" : miss != null ? `±${fmtLen(miss, units)}` : `${n} photos`}</span>
-                  <button className="rowbtn" aria-label={`Remove ${p.name}`} onClick={(e) => (e.stopPropagation(), removePoint(i))}>
+                  <span className={`count ${n < 2 ? "warn" : ""}`}>{n < 2 ? t("photomodel.onePhoto") : miss != null ? `±${fmtLen(miss, units)}` : t("photomodel.nPhotos").replace("{n}", String(n))}</span>
+                  <button className="rowbtn" aria-label={t("photomodel.remove").replace("{name}", p.name)} onClick={(e) => (e.stopPropagation(), removePoint(i))}>
                     ×
                   </button>
                 </li>
               );
             })}
-            {!points.length && <li className="empty">Corners you mark show up here.</li>}
+            {!points.length && <li className="empty">{t("photomodel.cornersEmpty")}</li>}
           </ol>
-          <button className="btn small ghost" onClick={() => (setPoints([...points, { name: `Corner ${points.length + 1}`, marks: {} }]), setActive(points.length))}>
-            + New corner
+          <button className="btn small ghost" onClick={() => (setPoints([...points, { name: t("photomodel.cornerN").replace("{n}", String(points.length + 1)), marks: {} }]), setActive(points.length))}>
+            {t("photomodel.newCorner")}
           </button>
           <label className="field check" style={{ marginTop: 8 }}>
             <input type="checkbox" checked={chain} onChange={(e) => setChain(e.target.checked)} />
-            <span>Connect as I go (trace an outline)</span>
+            <span>{t("photomodel.connect")}</span>
           </label>
           <div className="section-title" style={{ marginTop: 12 }}>
-            Edges {edges.length ? `(${edges.length})` : ""}
+            {t("photomodel.edges")} {edges.length ? `(${edges.length})` : ""}
           </div>
-          <p className="muted small">{edges.length ? edges.map(([a, b]) => `${a + 1}–${b + 1}`).join(", ") : "None yet. With Connect as I go on, each new corner joins the last."}</p>
+          <p className="muted small">{edges.length ? edges.map(([a, b]) => `${a + 1}–${b + 1}`).join(", ") : t("photomodel.edgesNone")}</p>
           {edges.length > 0 && (
             <>
               <div className="section-title" style={{ marginTop: 10 }}>
-                Known length (sets the scale)
+                {t("photomodel.knownLength")}
               </div>
               <div className="row gap">
                 <select value={known.edge} onChange={(e) => setKnown({ ...known, edge: Number(e.target.value) })}>
@@ -244,16 +246,16 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
         </aside>
       </div>
       <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" disabled={!ready} onClick={() => solve(false)} title="Work out where the corners are; they appear as guide points">
-          Solve ({ready} ready)
+        <button className="btn small" disabled={!ready} onClick={() => solve(false)} title={t("photomodel.solveTip")}>
+          {t("photomodel.solve").replace("{n}", String(ready))}
         </button>
-        <button className="btn small ghost" disabled={!ready || !edges.length} onClick={() => solve(true)} title="Solve, then draw the edges between corners (closed outlines become faces)">
-          Solve and build edges
+        <button className="btn small ghost" disabled={!ready || !edges.length} onClick={() => solve(true)} title={t("photomodel.solveBuildTip")}>
+          {t("photomodel.solveBuild")}
         </button>
-        <span className="muted small">{result ? `${result.placed} placed. Lines snap to the guide points, so you can keep drawing from them.` : "Every photo must have its origin marker on the same real corner."}</span>
+        <span className="muted small">{result ? t("photomodel.resultLine").replace("{n}", String(result.placed)) : t("photomodel.sameCorner")}</span>
         <span style={{ flex: 1 }} />
         <button className="btn small ghost" onClick={onClose}>
-          Done
+          {t("pos.done")}
         </button>
       </div>
     </Sheet>

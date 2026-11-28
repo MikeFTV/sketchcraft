@@ -100,7 +100,7 @@ export function AskHost() {
       />}
       <div className="row gap">
         <button className="btn small" onClick={() => finish(text)}>
-          {a.confirm ?? t("dialog.ok")}
+          {a.confirm === undefined || a.confirm === "OK" ? t("dialog.ok") : a.confirm}
         </button>
         <button className="btn small ghost" onClick={() => finish(null)}>
           {t("dialog.cancel")}

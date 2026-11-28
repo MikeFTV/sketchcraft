@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import type { Reply, TagStyleInfo } from "./engine";
+import { useLocale } from "./locale";
 import { moveTag, parsePriority, priorityCommand, priorityOf, priorityOrder, renumber, tiedTags } from "./cutpriority";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
@@ -19,6 +20,7 @@ function Example() {
 }
 
 export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Record<string, TagStyleInfo> | undefined; run: Run }) {
+  const { t: tr } = useLocale();
   const [open, setOpen] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -38,7 +40,7 @@ export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Rec
     let fail = "";
     for (const [t, p] of entries) {
       const r = await run(priorityCommand(t, p));
-      if (!r.ok) fail = String(r.error ?? "That didn't work");
+      if (!r.ok) fail = String(r.error ?? tr("panel.didntwork"));
     }
     if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
     setNote(fail);
@@ -49,23 +51,23 @@ export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Rec
     setTyped(({ [t]: _gone, ...rest }) => rest);
     if (text === undefined) return;
     const p = parsePriority(text);
-    if (p === null) return setNote(`Priority is a whole number from 0 to 999, not "${text}"`);
+    if (p === null) return setNote(tr("cutprio.err.number").replace("{text}", text));
     if (p !== priorityOf(styles?.[t])) void apply({ [t]: p });
     else setNote("");
   };
 
   return (
     <div className="cut-priority">
-      <button className="btn small ghost" aria-expanded={open} aria-controls="cut-priority-list" title="Which tag wins where two cuts overlap in a plan or section" onClick={() => setOpen(!open)}>
-        Intersection priority
+      <button className="btn small ghost" aria-expanded={open} aria-controls="cut-priority-list" title={tr("cutprio.btn.tip")} onClick={() => setOpen(!open)}>
+        {tr("cutprio.btn")}
       </button>
       {open && (
-        <div id="cut-priority-list" className="hatch-editor prio-editor" role="group" aria-label="Intersection priority">
-          <p className="hint">Where two tags' cuts overlap, the tag nearer the top keeps the overlap and the one below stops at its edge. Drag to reorder, or use the arrows.</p>
+        <div id="cut-priority-list" className="hatch-editor prio-editor" role="group" aria-label={tr("cutprio.btn")}>
+          <p className="hint">{tr("cutprio.hint")}</p>
           <p className="hint prio-eg">
-            <Example /> Wall above Slab: the wall stays whole where it runs into the slab.
+            <Example /> {tr("cutprio.eg")}
           </p>
-          <ol className="prio-list" aria-label="Tags, top wins">
+          <ol className="prio-list" aria-label={tr("cutprio.list")}>
             {order.map((t, i) => (
               <li
                 key={t}
@@ -93,8 +95,8 @@ export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Rec
                   className="grip"
                   role="button"
                   tabIndex={0}
-                  aria-label={`Move tag ${t}: Alt+Up or Alt+Down`}
-                  title="Drag to reorder (or Alt+Up / Alt+Down)"
+                  aria-label={tr("cutprio.grip.aria").replace("{tag}", t)}
+                  title={tr("cutprio.grip.tip")}
                   onKeyDown={(e) => {
                     if (e.altKey && e.key === "ArrowUp") (e.preventDefault(), move(i, i - 1));
                     if (e.altKey && e.key === "ArrowDown") (e.preventDefault(), move(i, i + 1));
@@ -104,24 +106,24 @@ export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Rec
                 </span>
                 <span className="name">{t}</span>
                 {tied.has(t) && (
-                  <span className="hint tie" title="Same number as another tag: the first by name wins an overlap">
+                  <span className="hint tie" title={tr("cutprio.tie.tip")}>
                     =
                   </span>
                 )}
                 <input
                   className="prio-num"
                   inputMode="numeric"
-                  aria-label={`Intersection priority of tag ${t}`}
-                  title="0 to 999: higher wins"
+                  aria-label={tr("cutprio.num.aria").replace("{tag}", t)}
+                  title={tr("cutprio.num.tip")}
                   value={typed[t] ?? String(priorityOf(styles?.[t]))}
                   onChange={(e) => setTyped({ ...typed, [t]: e.target.value })}
                   onBlur={() => commitNumber(t)}
                   onKeyDown={(e) => e.key === "Enter" && commitNumber(t)}
                 />
-                <button className="rowbtn" aria-label={`Move tag ${t} up`} title="Higher priority" disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <button className="rowbtn" aria-label={tr("cutprio.up.aria").replace("{tag}", t)} title={tr("cutprio.up.tip")} disabled={i === 0} onClick={() => move(i, i - 1)}>
                   ▲
                 </button>
-                <button className="rowbtn" aria-label={`Move tag ${t} down`} title="Lower priority" disabled={i === order.length - 1} onClick={() => move(i, i + 1)}>
+                <button className="rowbtn" aria-label={tr("cutprio.down.aria").replace("{tag}", t)} title={tr("cutprio.down.tip")} disabled={i === order.length - 1} onClick={() => move(i, i + 1)}>
                   ▼
                 </button>
               </li>

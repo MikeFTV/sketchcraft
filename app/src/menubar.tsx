@@ -155,7 +155,7 @@ export function MenuBar({ menus: all, actions, plugins, onOpenPlugins }: {
   useEffect(() => setOpen(null), [compact]);
 
   return (
-    <nav className={`menubar-wrap ${compact ? "compact" : ""}`} aria-label="Menu bar">
+    <nav className={`menubar-wrap ${compact ? "compact" : ""}`} aria-label={t("menu.barLabel")}>
       {open !== null && <div className="menu-scrim" onPointerDown={close} />}
       <div className="menubar" role="menubar" ref={bar} onKeyDown={onKeyDown}>
         {menus.map((m, i) => (

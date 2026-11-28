@@ -2,6 +2,7 @@
 // action, pick it with the arrows and Enter.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "./locale";
 import { Sheet } from "./sheet";
 
 export interface Command {
@@ -31,6 +32,7 @@ function score(c: Command, q: string): number {
 }
 
 export function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
+  const { t } = useLocale();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -52,10 +54,10 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
     c.run();
   };
   return (
-    <Sheet onClose={onClose} label="Search commands" className="palette">
+    <Sheet onClose={onClose} label={t("palette.label")} className="palette">
       <input
         ref={input}
-        placeholder="Search tools and commands"
+        placeholder={t("palette.placeholder")}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
@@ -74,7 +76,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
             {c.key && <kbd>{c.key}</kbd>}
           </li>
         ))}
-        {!list.length && <li className="muted">Nothing matches "{q}"</li>}
+        {!list.length && <li className="muted">{t("palette.nothing").replace("{q}", q)}</li>}
       </ul>
     </Sheet>
   );

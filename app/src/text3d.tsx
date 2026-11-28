@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Reply, type Scene } from "./engine";
 import type { Cam } from "./Viewport";
 import { formatLength, parseLength } from "./units";
+import { useLocale } from "./locale";
 import { Sheet, SheetHead } from "./sheet";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
@@ -116,6 +117,7 @@ function simplify(r: Pt[], tol: number): Pt[] {
 }
 
 export function Text3dDialog({ scene, run, camera, onClose, onToast }: { scene: Scene; run: Run; camera: () => Cam; onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
+  const { t: tr } = useLocale();
   const units = scene.units || "m";
   const imperial = units === "ft" || units === "in";
   const [text, setText] = useState("Enter text");
@@ -138,7 +140,7 @@ export function Text3dDialog({ scene, run, camera, onClose, onToast }: { scene: 
   const place = async () => {
     const h = parseLength(height, units);
     const d = depth.trim() ? parseLength(depth, units) : 0;
-    if (!(h > 0) || !Number.isFinite(d)) return onToast("Give a height (and depth) in any units", true);
+    if (!(h > 0) || !Number.isFinite(d)) return onToast(tr("text3d.err.size"), true);
     if (!text.trim()) return;
     setBusy(true);
     try {
@@ -158,7 +160,7 @@ export function Text3dDialog({ scene, run, camera, onClose, onToast }: { scene: 
       const at = [c.target[0] - (right[0] * width) / 2, c.target[1] - (right[1] * width) / 2, flat ? 0 : Math.max(0, c.target[2] - h / 2)];
       const r = await run({ cmd: "text_3d", rings: scaled, at, right, up, depth: d, name: `3D Text: ${text.split("\n")[0].slice(0, 24)}` });
       if (r.ok) {
-        onToast(`3D Text: ${formatLength(h, units)} tall${d ? `, ${formatLength(d, units)} deep` : ""}. It's a group: move it into place.`);
+        onToast(d ? tr("text3d.done.deep").replace("{h}", formatLength(h, units)).replace("{d}", formatLength(d, units)) : tr("text3d.done").replace("{h}", formatLength(h, units)));
         onClose();
       } else onToast(String(r.error), true);
     } finally {
@@ -166,15 +168,15 @@ export function Text3dDialog({ scene, run, camera, onClose, onToast }: { scene: 
     }
   };
   return (
-    <Sheet onClose={onClose} label="3D Text" width={480}>
-      <SheetHead title="3D Text" note="Solid letters in any font on your computer." />
+    <Sheet onClose={onClose} label={tr("text3d.title")} width={480}>
+      <SheetHead title={tr("text3d.title")} note={tr("text3d.note")} />
       <label className="field">
-        <span>Text</span>
+        <span>{tr("text3d.text")}</span>
         <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} autoFocus onFocus={(e) => e.target.select()} />
       </label>
       <canvas ref={preview} width={440} height={64} className="text3d-preview" aria-hidden />
       <label className="field">
-        <span>Font</span>
+        <span>{tr("text3d.font")}</span>
         <select value={font} onChange={(e) => setFont(e.target.value)}>
           {FONTS.map((f) => (
             <option key={f} value={f} style={{ fontFamily: f }}>
@@ -185,24 +187,24 @@ export function Text3dDialog({ scene, run, camera, onClose, onToast }: { scene: 
       </label>
       <div className="row gap">
         <label className="field" style={{ flex: 1 }}>
-          <span>Height (a capital letter)</span>
+          <span>{tr("text3d.height")}</span>
           <input className="num" value={height} onChange={(e) => setHeight(e.target.value)} />
         </label>
         <label className="field" style={{ flex: 1 }}>
-          <span>Depth (blank or 0: flat letters)</span>
+          <span>{tr("text3d.depth")}</span>
           <input className="num" value={depth} onChange={(e) => setDepth(e.target.value)} />
         </label>
       </div>
       <label className="check">
-        <input type="checkbox" checked={flat} onChange={(e) => setFlat(e.target.checked)} /> Lying flat (on the ground, like a sign painted on a road)
+        <input type="checkbox" checked={flat} onChange={(e) => setFlat(e.target.checked)} /> {tr("text3d.flat")}
       </label>
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small" disabled={busy || !text.trim()} onClick={place}>
-          {busy ? "Making…" : "Place"}
+          {busy ? tr("text3d.making") : tr("text3d.place")}
         </button>
         <span style={{ flex: 1 }} />
         <button className="btn small ghost" onClick={onClose}>
-          Cancel
+          {tr("dialog.cancel")}
         </button>
       </div>
     </Sheet>

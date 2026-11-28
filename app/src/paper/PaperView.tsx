@@ -11,6 +11,7 @@ import { drawPage, IrCache, PAPER_FONT, type Ir } from "./draw";
 import { scaleText, viewName, type ViewportItem } from "./pages";
 import { fit, hitRect, panBy, tilesFor, toPaper, toScreen, zoomAt, zoomPercent, zoomStepUp, type PaperCam } from "./view";
 import { focusNext, useEditor, type EditorProps } from "./editor";
+import { useLocale } from "../locale";
 
 const TILE = 512;
 /** the sheet tools' bar down the left: a fitted page starts clear of it */
@@ -39,6 +40,7 @@ interface Props {
 }
 
 export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error, title, edit }: Props) {
+  const { t: tr } = useLocale();
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -200,7 +202,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
 
   const selectTool = edit.tool === "select";
   const cursor = panning ? "grabbing" : space ? "grab" : E.cursor ?? (hover != null ? "pointer" : "grab");
-  const hint = space ? "Drag to pan" : !selectTool || E.busy ? E.hint : hover != null ? "Click to select this viewport · drag to move it" : E.hoverItem != null ? "Click to select · drag to move · double-click text to edit" : "Click the paper to select the page · drag to pan · scroll to zoom · double-click the title block to edit it";
+  const hint = space ? tr("paper.view.pan") : !selectTool || E.busy ? E.hint : hover != null ? tr("paper.view.hoverVp") : E.hoverItem != null ? tr("paper.view.hoverItem") : tr("paper.view.hoverPaper");
 
   return (
     <div
@@ -208,8 +210,8 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
       className="paper-view"
       tabIndex={0}
       role="application"
-      aria-roledescription="sheet"
-      aria-label={`${title}. Plus and minus zoom, 0 fits the page, arrow keys pan.`}
+      aria-roledescription={tr("paper.view.role")}
+      aria-label={tr("paper.view.aria").replace("{title}", title)}
       style={{ cursor }}
       onPointerDown={(e) => {
         host.current?.focus({ preventScroll: true });
@@ -283,7 +285,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
     >
       <canvas ref={canvas} className="paper-canvas" aria-hidden="true" />
       {cam && (
-        <svg className={`paper-overlay tool-${edit.tool}`} width={size.w} height={size.h} aria-label="What's on this page: Tab or the arrow keys go through it">
+        <svg className={`paper-overlay tool-${edit.tool}`} width={size.w} height={size.h} aria-label={tr("paper.view.overlayAria")}>
           {/* the page's edge */}
           <rect className="paper-edge" x={cam.ox} y={cam.oy} width={pw * cam.k} height={ph * cam.k} />
           {viewports.map((v) => {
@@ -291,7 +293,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
             const w = v.rect_mm[2] * cam.k;
             const h = v.rect_mm[3] * cam.k;
             const on = v.id === picked;
-            const name = `${v.label || viewName(v)}, ${scaleText(v.scale)}${(v.opacity ?? 1) < 1 ? `, ${Math.round((v.opacity ?? 1) * 100)}% opacity` : ""}`;
+            const name = `${v.label || viewName(v, tr)}, ${scaleText(v.scale)}${(v.opacity ?? 1) < 1 ? tr("paper.view.opacityNote").replace("{pct}", String(Math.round((v.opacity ?? 1) * 100))) : ""}`;
             return (
               <g key={v.id} className={`vp ${on ? "on" : ""} ${hover === v.id ? "hover" : ""}`} data-viewport={v.id}>
                 <rect
@@ -304,7 +306,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
                   tabIndex={0}
                   data-focus=""
                   aria-pressed={on}
-                  aria-label={`Viewport: ${name}${on ? ". Arrows move it (Shift: further), Delete deletes it" : ""}`}
+                  aria-label={`${tr("paper.view.vpAria").replace("{name}", name)}${on ? tr("paper.view.vpOn") : ""}`}
                   onFocus={() => setHover(v.id)}
                   onBlur={() => setHover(null)}
                   onKeyDown={(e) => {
@@ -319,7 +321,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
                     }
                   }}
                 >
-                  <title>{`${name}. Click to select it, drag to move it.`}</title>
+                  <title>{tr("paper.view.vpTip").replace("{name}", name)}</title>
                 </rect>
                 {on &&
                   !selectTool &&
@@ -345,18 +347,18 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
         </svg>
       )}
       {E.html}
-      <div className="paper-bar" role="toolbar" aria-label="Paper view" onPointerDown={(e) => e.stopPropagation()}>
-        <button title="Zoom out (−)" aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
+      <div className="paper-bar" role="toolbar" aria-label={tr("paper.view.barAria")} onPointerDown={(e) => e.stopPropagation()}>
+        <button title={tr("paper.view.zoomOut.tip")} aria-label={tr("paper.view.zoomOut")} onClick={() => zoomBy(0.8)}>
           −
         </button>
-        <span className="paper-zoom" aria-live="polite" title="100% is the paper's real size">
+        <span className="paper-zoom" aria-live="polite" title={tr("paper.view.zoomPct.tip")}>
           {cam ? `${zoomPercent(cam.k)}%` : ""}
         </span>
-        <button title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+        <button title={tr("paper.view.zoomIn.tip")} aria-label={tr("paper.view.zoomIn")} onClick={() => zoomBy(1.25)}>
           +
         </button>
-        <button title="Fit the page in the window (0)" onClick={fitPage}>
-          Fit
+        <button title={tr("paper.view.fit.tip")} onClick={fitPage}>
+          {tr("paper.view.fit")}
         </button>
         <span className="paper-hint" role="status" aria-live="polite">
           {hint}
@@ -364,7 +366,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
       </div>
       {(drawing || error || ir?.truncated) && (
         <div className={`paper-status ${error ? "bad" : ""}`} role="status">
-          {error ? error : drawing && !ir ? "Drawing the page…" : drawing ? "Updating…" : "This page is very large: only part of it is drawn here (the PDF has all of it)."}
+          {error ? error : drawing && !ir ? tr("paper.view.drawing") : drawing ? tr("paper.view.updating") : tr("paper.view.truncated")}
         </div>
       )}
     </div>

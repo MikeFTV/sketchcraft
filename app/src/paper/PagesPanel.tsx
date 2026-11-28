@@ -5,6 +5,7 @@
 import { useRef, useState } from "react";
 import { moveIn, viewportsOf, type SheetInfo } from "./pages";
 import type { LayoutState } from "./uselayout";
+import { useLocale } from "../locale";
 
 /** The page's outline and its viewports' frames, to scale: a thumbnail that costs nothing to draw. */
 function Thumb({ s }: { s: SheetInfo }) {
@@ -26,6 +27,8 @@ function Thumb({ s }: { s: SheetInfo }) {
 }
 
 export function PagesPanel({ L }: { L: LayoutState }) {
+  const { t } = useLocale();
+  const n$ = (id: string, v: Record<string, string | number>) => Object.entries(v).reduce((s, [k, x]) => s.replace(`{${k}}`, String(x)), t(id));
   const { sheets, page } = L;
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -58,14 +61,14 @@ export function PagesPanel({ L }: { L: LayoutState }) {
   return (
     <div className="pages-panel">
       <div className="pages-head">
-        <span className="section-title">Pages</span>
-        <button className="btn small" onClick={() => void L.add()} title="A new empty page at the end, the same paper as the last one">
-          + Add page
+        <span className="section-title">{t("paper.pages.title")}</span>
+        <button className="btn small" onClick={() => void L.add()} title={t("paper.pages.add.tip")}>
+          {t("paper.pages.add")}
         </button>
       </div>
-      {L.ready && sheets.length === 0 && <p className="hint">No pages yet. Add one, then put views of the model on it from the inspector on the right.</p>}
-      {sheets.length > 0 && <p className="hint pages-how">Drag to reorder, or Alt+↑ / Alt+↓. Double-click a name to rename it.</p>}
-      <ol ref={list} className="pages-list" aria-label="Pages, in order">
+      {L.ready && sheets.length === 0 && <p className="hint">{t("paper.pages.none")}</p>}
+      {sheets.length > 0 && <p className="hint pages-how">{t("paper.pages.how")}</p>}
+      <ol ref={list} className="pages-list" aria-label={t("paper.pages.listAria")}>
         {sheets.map((s, i) => {
           const on = s.id === page?.id;
           return (
@@ -91,14 +94,14 @@ export function PagesPanel({ L }: { L: LayoutState }) {
               }}
               onDragEnd={() => (setDrag(null), setOver(null))}
             >
-              <span className="grip" aria-hidden="true" title="Drag to reorder">
+              <span className="grip" aria-hidden="true" title={t("paper.pages.dragTip")}>
                 ⠿
               </span>
               {editing === s.id ? (
                 <input
                   className="page-name-edit"
                   autoFocus
-                  aria-label={`New name for page ${i + 1}`}
+                  aria-label={n$("paper.pages.newNameAria", { n: i + 1 })}
                   value={text}
                   maxLength={200}
                   onChange={(e) => setText(e.target.value)}
@@ -114,8 +117,8 @@ export function PagesPanel({ L }: { L: LayoutState }) {
                 <button
                   className="page-main"
                   aria-current={on ? "page" : undefined}
-                  aria-label={`Page ${i + 1} of ${sheets.length}: ${s.number ? `${s.number} ` : ""}${s.name}. Alt+Up or Alt+Down moves it, F2 renames, Delete deletes.`}
-                  title={`${s.name}: ${s.paper.name ? s.paper.name.toUpperCase() : `${Math.round(s.paper.w_mm)} × ${Math.round(s.paper.h_mm)} mm`}, ${viewportsOf(s).length} view${viewportsOf(s).length === 1 ? "" : "s"}`}
+                  aria-label={n$("paper.pages.rowAria", { n: i + 1, total: sheets.length, name: `${s.number ? `${s.number} ` : ""}${s.name}` })}
+                  title={n$("paper.pages.rowTip", { name: s.name, paper: s.paper.name ? s.paper.name.toUpperCase() : `${Math.round(s.paper.w_mm)} × ${Math.round(s.paper.h_mm)} mm`, views: viewportsOf(s).length === 1 ? t("paper.pages.view1") : n$("paper.pages.views", { n: viewportsOf(s).length }) })}
                   onClick={() => L.setPage(s.id)}
                   onDoubleClick={() => startRename(s)}
                   onKeyDown={(e) => {
@@ -144,19 +147,19 @@ export function PagesPanel({ L }: { L: LayoutState }) {
                 </button>
               )}
               <span className="page-actions">
-                <button className="rowbtn" aria-label={`Move ${s.name} up`} title="Earlier in the set (Alt+↑)" disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <button className="rowbtn" aria-label={n$("paper.pages.up", { name: s.name })} title={t("paper.pages.up.tip")} disabled={i === 0} onClick={() => move(i, i - 1)}>
                   ▲
                 </button>
-                <button className="rowbtn" aria-label={`Move ${s.name} down`} title="Later in the set (Alt+↓)" disabled={i === sheets.length - 1} onClick={() => move(i, i + 1)}>
+                <button className="rowbtn" aria-label={n$("paper.pages.down", { name: s.name })} title={t("paper.pages.down.tip")} disabled={i === sheets.length - 1} onClick={() => move(i, i + 1)}>
                   ▼
                 </button>
-                <button className="rowbtn" aria-label={`Rename ${s.name}`} title="Rename (F2)" onClick={() => startRename(s)}>
+                <button className="rowbtn" aria-label={n$("paper.pages.rename", { name: s.name })} title={t("paper.pages.rename.tip")} onClick={() => startRename(s)}>
                   ✎
                 </button>
-                <button className="rowbtn" aria-label={`Duplicate ${s.name}`} title="Duplicate: a copy with everything on it, right after it" onClick={() => void L.duplicate(s.id)}>
+                <button className="rowbtn" aria-label={n$("paper.pages.dup", { name: s.name })} title={t("paper.pages.dup.tip")} onClick={() => void L.duplicate(s.id)}>
                   ⧉
                 </button>
-                <button className="rowbtn danger" aria-label={`Delete ${s.name}`} title="Delete this page and what's on it (Undo brings it back)" onClick={() => void L.remove(s.id)}>
+                <button className="rowbtn danger" aria-label={n$("paper.pages.del", { name: s.name })} title={t("paper.pages.del.tip")} onClick={() => void L.remove(s.id)}>
                   ✕
                 </button>
               </span>

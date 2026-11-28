@@ -49,9 +49,20 @@ export function cutFillCommand(tag: string, kind: CutFillKind, style: TagStyleIn
 }
 
 /** A short description for the button's tooltip. */
-export function cutLabel(style: TagStyleInfo | undefined | null): string {
+export function cutLabel(style: TagStyleInfo | undefined | null, t?: (id: string) => string): string {
   const k = cutFillOf(style);
-  const fill = k === "solid" ? `solid ${cutColorOf(style)}` : k === "hatch" ? `hatch ${style?.cut?.hatch?.pattern ?? ""}`.trim() : k === "none" ? "none (outline only)" : "default poché";
+  // `t` is the catalog lookup (the English below is what it says without one)
+  const tr = (id: string, en: string) => (t ? t(id) : en);
+  const fill =
+    k === "solid"
+      ? tr("cutstyle.now.solid", "solid {color}").replace("{color}", cutColorOf(style))
+      : k === "hatch"
+        ? tr("cutstyle.now.hatch", "hatch {pattern}").replace("{pattern}", style?.cut?.hatch?.pattern ?? "").trim()
+        : k === "none"
+          ? tr("cutstyle.now.none", "none (outline only)")
+          : tr("cutstyle.now.auto", "default poché");
   const w = style?.cut?.outline_mm;
-  return `${fill}, outline ${w && w > 0 ? `${w} mm` : "default"}`;
+  return tr("cutstyle.now.outline", "{fill}, outline {w}")
+    .replace("{fill}", fill)
+    .replace("{w}", w && w > 0 ? `${w} mm` : tr("cutstyle.now.default", "default"));
 }

@@ -1,7 +1,8 @@
 // Environments (a sky and a place for the model) and the starter templates.
 import { type Scene } from "./engine";
 import { Icons } from "./icons";
-import { EXAMPLES, TEMPLATES } from "./templates";
+import { EXAMPLES, STARTER_KEYS, TEMPLATES } from "./templates";
+import { useLocale } from "./locale";
 import { type Run } from "./panelkit";
 
 /** Ready-made settings to put a model in. */
@@ -15,26 +16,27 @@ export const ENVIRONMENTS: { id: string; name: string; about: string; look: stri
 ];
 
 export function Environments({ scene, run, onToast }: { scene: Scene; run: Run; onToast: (t: string, bad?: boolean) => void }) {
+  const { t } = useLocale();
   const current = scene.environment ?? null;
   const put = async (id: string) => {
     const r = await run({ cmd: "environment", kind: id });
-    if (r.ok) onToast(id === "none" ? "Environment removed" : `${ENVIRONMENTS.find((e) => e.id === id)?.name}: it's in the Outliner as a locked group (tag "Environment"). ⌘Z takes it back.`);
+    if (r.ok) onToast(id === "none" ? t("env.removed") : t("env.placed").replace("{name}", t(`env.${id}`)));
   };
   return (
     <div className="envs">
-      <p className="muted small">A setting around your model, sized to it. Swap any time; it stays one locked group you can hide.</p>
+      <p className="muted small">{t("env.note")}</p>
       <div className="env-grid">
         {ENVIRONMENTS.map((e) => (
-          <button key={e.id} className={`env-tile ${current === e.id ? "on" : ""}`} onClick={() => put(e.id)} title={e.about} aria-pressed={current === e.id}>
+          <button key={e.id} className={`env-tile ${current === e.id ? "on" : ""}`} onClick={() => put(e.id)} title={t(`env.${e.id}.about`)} aria-pressed={current === e.id}>
             <span className="env-art" style={{ background: e.look }} />
-            <b>{e.name}</b>
-            <span className="small">{e.about}</span>
+            <b>{t(`env.${e.id}`)}</b>
+            <span className="small">{t(`env.${e.id}.about`)}</span>
           </button>
         ))}
       </div>
       {current && (
         <button className="btn small ghost" onClick={() => put("none")}>
-          Remove the environment
+          {t("env.remove")}
         </button>
       )}
     </div>
@@ -43,14 +45,15 @@ export function Environments({ scene, run, onToast }: { scene: Scene; run: Run; 
 
 /** Finished example models: one click opens one (after asking, when there's a model open). */
 export function Examples({ onExample }: { onExample: (name: string, data: string) => void }) {
+  const { t } = useLocale();
   return (
     <div className="tiles">
       {EXAMPLES.map((x) => (
-        <button key={x.name} className="tile" onClick={() => onExample(x.name, x.data)} title={x.about} data-testid={`example-${x.name.toLowerCase()}`}>
+        <button key={x.name} className="tile" onClick={() => onExample(x.name, x.data)} title={t(`${STARTER_KEYS[x.name]}.about`)} data-testid={`example-${x.name.toLowerCase()}`}>
           <span className="tile-art thumb-art">
             <img className="thumb" src={x.thumb} alt="" />
           </span>
-          <span>{x.name}</span>
+          <span>{t(STARTER_KEYS[x.name])}</span>
         </button>
       ))}
     </div>
@@ -62,14 +65,15 @@ export function Templates({ onTemplate }: { onTemplate: (lines: string[]) => voi
 }
 
 function TemplateTiles({ onTemplate }: { onTemplate: (lines: string[]) => void }) {
+  const { t: tl } = useLocale();
   return (
     <div className="tiles">
       {TEMPLATES.map((t) => (
-        <button key={t.name} className="tile" onClick={() => onTemplate(t.lines)} title={t.about}>
+        <button key={t.name} className="tile" onClick={() => onTemplate(t.lines)} title={tl(`${STARTER_KEYS[t.name]}.about`)}>
           <span className="tile-art" style={{ background: t.tint }}>
             <Icons.cube />
           </span>
-          <span>{t.name}</span>
+          <span>{tl(STARTER_KEYS[t.name])}</span>
         </button>
       ))}
     </div>
