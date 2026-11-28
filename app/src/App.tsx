@@ -662,7 +662,10 @@ function ModelingApp() {
       const k = e.key.toLowerCase();
       const onPaper = wsIdRef.current === "layout";
       // typing a number starts a measurement (x too once Move is out: "x5" makes 5 copies)
-      if (!onPaper && !e.metaKey && !e.ctrlKey && /^[0-9.\-x*/]$/.test(e.key) && !((k === "x" || k === "*") && tool !== "move")) {
+      // "[" and "<" too with Move and Line: "[x,y,z]" goes to a point, "<x,y,z>" by that much; x and * with Rotate too
+      const coordKey = (k === "[" || k === "<") && (tool === "move" || tool === "line");
+      const arrayKey = (k === "x" || k === "*") && (tool === "move" || tool === "rotate");
+      if (!onPaper && !e.metaKey && !e.ctrlKey && (/^[0-9.\-/]$/.test(e.key) || coordKey || arrayKey)) {
         setTyped(e.key);
         typedRef.current?.focus();
         e.preventDefault();
@@ -889,6 +892,17 @@ function ModelingApp() {
     setLayout,
     wheelMode,
     setWheelMode,
+    solid: (op: string) => {
+      const label = tr(`menu.solid.${({ outer_shell: "outerShell" } as Record<string, string>)[op] ?? op}`);
+      const solids = [...sel.groups, ...sel.instances];
+      const two = ["subtract", "trim", "split"].includes(op);
+      if (!sel.faces.length && !sel.edges.length && (two ? solids.length === 2 : solids.length >= 2)) {
+        void run({ cmd: "solid", op, ids: solids }).then((r) => r.ok && setSel({ ...EMPTY, groups: (r.groups as number[]) ?? [] }));
+        return;
+      }
+      setSel(EMPTY);
+      api.current?.pickSolids(op, label);
+    },
     setLanguage: setPreference,
     open: {
       restore: () => setShowRestore(true),

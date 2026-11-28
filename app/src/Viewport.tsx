@@ -200,6 +200,8 @@ export default function Viewport(props: Props) {
     selOverride: Sel | null;
     /** a paste waiting for the Move tool: these ids, held on the cursor as a copy */
     pendingGrab?: number[] | null;
+    /** Tools › Solid Tools: waiting for clicks on two solids (the first one picked cuts, for Subtract and Trim) */
+    solidPick?: { op: string; label: string; first: number | null } | null;
     press: { x: number; y: number; fresh: boolean } | null;
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
@@ -1295,6 +1297,7 @@ export default function Viewport(props: Props) {
     if (!t.current) return;
     cancel();
     if (tool === "move") startGrab();
+    st.current.solidPick = null;
     setOrbitButtons();
     drawOverlay(); // the hover preview depends on the tool (red for erase, paint color...)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2274,6 +2277,19 @@ export default function Viewport(props: Props) {
     const lens = parseLengths(s, units);
     const L = live.current;
 
+    // "[x, y, z]": to that point; "<x, y, z>": by that much (SketchUp), for Move and Line
+    const coord = /^([[<])\s*(.*?)\s*([\]>])$/.exec(s);
+    if (coord && (op?.t === "move" || op?.t === "line")) {
+      const v = parseLengths(coord[2], units);
+      if (v.length !== 3) return L.onToast("Type three values: [x, y, z] goes to that point, <x, y, z> goes by that much", true);
+      const vec = new THREE.Vector3(v[0], v[1], v[2]);
+      const from = op.t === "move" ? op.base : op.p0;
+      const to = coord[1] === "[" ? vec : from.clone().add(vec);
+      if (op.t === "line") return void (await commitLine(to));
+      op.delta = to.clone().sub(op.base);
+      return void (await commitMove());
+    }
+
     // Curve: how many pieces between two clicked points ("24" or "24s")
     if (L.tool === "spline") {
       const m = /^(\d+)\s*s?$/i.exec(s);
@@ -2297,11 +2313,20 @@ export default function Viewport(props: Props) {
     // "x5" / "5x" / "/5" right after a copy: an array
     const mult = /^(?:[x*]\s*(\d+)|(\d+)\s*[x*]|\/\s*(\d+))$/i.exec(s);
     const last = st.current.last;
+    if (mult && last?.t === "rotate" && last.src) {
+      // a radial array: x5 makes five copies a step apart, /5 fills the angle with five
+      const n = Number(mult[1] ?? mult[2] ?? mult[3]);
+      const step = mult[3] ? last.angle / n : last.angle;
+      await L.run({ cmd: "undo" });
+      const ids = await rotatedCopies(last.src, last.center, last.n, step, n);
+      if (ids) st.current.last = { ...last, ids };
+      return;
+    }
     if (mult && last?.t === "move" && last.copy) {
       const n = Number(mult[1] ?? mult[2] ?? mult[3]);
       const by = mult[3] ? last.by.clone().divideScalar(n) : last.by.clone();
       await L.run({ cmd: "undo" });
-      await run({ cmd: "array", ids: last.ids, by: arr(by), count: n });
+      await run({ cmd: "array", ids: copyable(last.ids), by: arr(by), count: n });
       return;
     }
     // camera tools: eye height (Position, Walk, Look Around), field of view (Zoom)
@@ -2376,10 +2401,14 @@ export default function Viewport(props: Props) {
         op.bulge = Math.sign(op.bulge || 1) * Math.abs(lens[0]);
         return void (await commitArc());
       // a typed distance goes the way you dragged (in or out), as in SketchUp; a minus sign turns it round
-      case "push":
+      case "push": {
         if (!lens.length) return;
-        op.d = (op.d < 0 ? -1 : 1) * lens[0];
+        // no clear drag either way (a face seen square on, from above): toward the viewer, as SketchUp does
+        const toEye = t.current ? Math.sign(t.current.camera.position.clone().sub(op.origin).dot(op.n)) || 1 : 1;
+        const way = Math.abs(op.d) > 1e-3 ? Math.sign(op.d) : toEye;
+        op.d = way * lens[0];
         return void (await commitPush());
+      }
       case "offset":
         if (!lens.length) return;
         op.d = (op.d < 0 ? -1 : 1) * lens[0];
@@ -2415,8 +2444,12 @@ export default function Viewport(props: Props) {
     } else if (last.t === "move") {
       if (!lens.length) return;
       const by = last.by.clone().normalize().multiplyScalar(lens[0]);
-      await run({ cmd: last.copy ? "duplicate" : "move", ids: last.ids, by: arr(by) });
+      await run({ cmd: last.copy ? "duplicate" : "move", ids: last.copy ? copyable(last.ids) : last.ids, by: arr(by) });
       st.current.last = { ...last, by };
+    } else if (last.t === "rotate" && last.src) {
+      // retype the angle of a rotated copy: the copy again, at the new angle
+      const ids = await rotatedCopies(last.src, last.center, last.n, nums[0], 1);
+      if (ids) st.current.last = { ...last, ids, angle: nums[0] };
     } else if (last.t === "rotate") {
       await run({ cmd: "rotate", ids: last.ids, center: arr(last.center), axis: arr(last.n), angle: nums[0] });
       st.current.last = { ...last, angle: nums[0] };
@@ -2433,6 +2466,11 @@ export default function Viewport(props: Props) {
         cancel();
         startGrab();
       }
+    },
+    pickSolids: (op: string, label: string) => {
+      cancel();
+      st.current.solidPick = { op, label, first: null };
+      live.current.onToast(`${label}: click the first solid${op === "subtract" || op === "trim" ? " (the one that cuts)" : ""}, then the second`);
     },
     cancelOp: () => {
       if (st.current.op) cancel();
@@ -2705,6 +2743,20 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (Math.abs(op.d) < 1e-3) return;
     const d = r4(op.d);
+    if (op.keep && d > 0) {
+      // Option/Ctrl (SketchUp): the starting face stays, as a ring of edges round the sides, and a new face is pulled
+      // out from it. One undo step: the pull, then the old outline drawn back where it was.
+      const opened = await run({ cmd: "begin_batch" });
+      const b = opened && opened.ok !== false ? opened : null;
+      const r = await run({ cmd: "pushpull", face: op.face.id, distance: d });
+      if (r.ok) {
+        const o = op.face.outer;
+        for (let i = 0; i < o.length; i++) await run({ cmd: "line", points: [o[i], o[(i + 1) % o.length]] });
+      }
+      if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
+      if (r.ok) st.current.last = { t: "push", face: op.face.id, d };
+      return;
+    }
     const r = await run({ cmd: "pushpull", face: op.face.id, distance: d });
     if (r.ok) st.current.last = { t: "push", face: op.face.id, d };
   }
@@ -2825,7 +2877,7 @@ export default function Viewport(props: Props) {
     st.current.op = null;
     clearPreview();
     if (op.delta.length() < 1e-6) return;
-    const r = await run({ cmd: op.copy ? "duplicate" : "move", ids: op.ids, by: arr(op.delta) });
+    const r = await run({ cmd: op.copy ? "duplicate" : "move", ids: op.copy ? copyable(op.ids) : op.ids, by: arr(op.delta) });
     if (r.ok) {
       st.current.last = { t: "move", ids: op.ids, by: op.delta.clone(), copy: op.copy };
       if (op.copy) live.current.onToast(tl("vp.copiedHint"));
@@ -2843,15 +2895,46 @@ export default function Viewport(props: Props) {
       await run({ cmd: "guide", point: arr(op.center), direction: arr(dir) });
       return;
     }
-    let ids = op.ids;
     if (op.copy) {
-      // Option / Ctrl: rotate a copy, leave the original
-      const d = await run({ cmd: "duplicate", ids, by: [0, 0, 0] });
-      if (!d.ok) return;
-      ids = d.ids as number[];
+      // Option / Ctrl: rotate a copy, leave the original (one undo step); "x5" right after makes a radial array
+      const ids = await rotatedCopies(op.ids, op.center, op.n, op.angle, 1);
+      if (ids) {
+        st.current.last = { t: "rotate", ids, center: op.center, n: op.n, angle: op.angle, src: op.ids };
+        live.current.onToast("Copied. Type x5 for five copies round the centre, or /5 to fill the angle with five.");
+      }
+      return;
     }
+    const ids = op.ids;
     const r = await run({ cmd: "rotate", ids, center: arr(op.center), axis: arr(op.n), angle: r4(op.angle) });
     if (r.ok) st.current.last = { t: "rotate", ids, center: op.center, n: op.n, angle: op.angle };
+  }
+
+  /** what a copy is made of: a face's edges come with it, so with faces, groups or components picked the edges
+   *  are left out (the engine copies faces, groups and components; a selection by double- or triple-click has edges) */
+  function copyable(ids: number[]): number[] {
+    const s = live.current.scene;
+    if (!s) return ids;
+    const edges = new Set(s.edgeList.map((e) => e.id));
+    const solid = ids.filter((i) => !edges.has(i) || s.faces.some((f) => f.id === i) || s.groups.some((g) => g.id === i) || s.instances.some((x) => x.id === i));
+    return solid.length ? solid : ids;
+  }
+
+  /** `count` copies of `src`, the k-th turned k × `step` degrees about `center`, in one undo step; their ids */
+  async function rotatedCopies(src: number[], center: THREE.Vector3, n: THREE.Vector3, step: number, count: number): Promise<number[] | null> {
+    const opened = await run({ cmd: "begin_batch" });
+    const b = opened && opened.ok !== false ? opened : null;
+    let out: number[] | null = [];
+    for (let k = 1; k <= count && out; k++) {
+      const d = await run({ cmd: "duplicate", ids: copyable(src), by: [0, 0, 0] });
+      if (!d.ok) out = null;
+      else {
+        const ids = d.ids as number[];
+        await run({ cmd: "rotate", ids, center: arr(center), axis: arr(n), angle: r4(step * k) });
+        out.push(...ids);
+      }
+    }
+    if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
+    return out;
   }
 
   async function commitScale() {
@@ -3700,7 +3783,7 @@ export default function Viewport(props: Props) {
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
       if (!h?.face) return;
-      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false };
+      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: e.altKey || e.ctrlKey };
       el.setPointerCapture(e.pointerId);
       return;
     };
@@ -4093,6 +4176,23 @@ export default function Viewport(props: Props) {
       const prev = lastDown.current;
       clicks.current = prev && e.button === prev.button && now - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6 ? clicks.current + 1 : 1;
       lastDown.current = { t: now, x: e.clientX, y: e.clientY, button: e.button };
+      const sp = st.current.solidPick;
+      if (sp && e.button === 0 && !st.current.space) {
+        // Solid Tools (SketchUp): click one solid, then the other
+        const h = pickNear(e);
+        const ent = h ? entityOf(h) : null;
+        if (!ent || (ent.kind !== "groups" && ent.kind !== "instances")) return L.onToast(`${sp.label}: click a solid group or component (Esc stops)`, true);
+        if (sp.first == null) {
+          sp.first = ent.id;
+          L.setSel({ ...EMPTY, [ent.kind]: [ent.id] });
+          return L.onToast(`${sp.label}: now click the second solid`);
+        }
+        if (ent.id === sp.first) return;
+        st.current.solidPick = null;
+        const r = await L.run({ cmd: "solid", op: sp.op, ids: [sp.first, ent.id] });
+        L.setSel(r.ok ? { ...EMPTY, groups: (r.groups as number[]) ?? [] } : EMPTY);
+        return;
+      }
       if (e.button === 0 && !st.current.space && CAMERA_TOOLS.includes(L.tool)) {
         const c = camTool.current;
         el.setPointerCapture(e.pointerId);
@@ -4454,12 +4554,21 @@ export default function Viewport(props: Props) {
       // pick-up click it starts as a copy (above, in downMove)
       if ((e.key === "Alt" || e.key === "Control") && !e.repeat) {
         const op = st.current.op;
-        if ((op?.t === "move" && !op.vertex) || op?.t === "rotate") {
+        if (op?.t === "push") {
+          e.preventDefault();
+          op.keep = !op.keep;
+          live.current.onToast(op.keep ? "Keeps the starting face: a new face is pulled out" : "Push/Pull: no new face");
+        } else if ((op?.t === "move" && !op.vertex) || op?.t === "rotate") {
           e.preventDefault();
           op.copy = !op.copy;
           live.current.onToast(tl(op.copy ? "vp.copyKeep" : "vp.moveNoCopy"));
           if (op.t === "move") live.current.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
         }
+        return;
+      }
+      if (e.key === "Escape" && st.current.solidPick) {
+        st.current.solidPick = null;
+        live.current.onToast("Solid tool stopped");
         return;
       }
       if (e.key === "Escape") {
