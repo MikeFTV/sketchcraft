@@ -51,6 +51,7 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     setLayout: rec("setLayout"),
     wheelMode: "auto",
     setWheelMode: rec("setWheelMode"),
+    solid: rec("solid"),
     setLanguage: rec("setLanguage"),
     open: group("open"),
     checkForUpdates: rec("checkForUpdates"),
