@@ -117,6 +117,19 @@ $status: 33px;
   }
 
   /* the workspace, AI, Themes and Render at the bar's right end */
+  /* in Layout the tool bar is put away, and the paper (opaque, over the model) would cover the workspace switch: the
+     strip with the switch runs the full width as a bar and the paper starts below it (as #306 did for the Web layout) */
+  &.ws-layout .layout-stage {
+    top: $toolbar;
+  }
+
+  &.ws-layout .su-end {
+    left: 0;
+    justify-content: flex-end;
+    background-color: var(--panel);
+    border-bottom: 1px solid $edge;
+  }
+
   .su-end {
     position: absolute;
     top: 0;
