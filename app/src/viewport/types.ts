@@ -247,7 +247,7 @@ export type Op =
   | { t: "free"; pts: THREE.Vector3[]; n: THREE.Vector3; o: THREE.Vector3 }
   /** Axes: the new origin, then the red direction, then green */
   | { t: "axes"; o: THREE.Vector3; x: THREE.Vector3 | null; cur: THREE.Vector3 }
-  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean }
+  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean }
   | { t: "offset"; face: FaceInfo; start: THREE.Vector3; d: number }
   /** Wall pull: the wall the picked face belongs to, and what the engine says moves with it */
   /** Room mode: dragging a room out between two ground corners (a, b); what the engine says about it (null: not asked yet) */
@@ -283,7 +283,7 @@ export interface LabelSpec {
 export type Last =
   | { t: "push"; face: number; d: number }
   | { t: "move"; ids: number[]; by: THREE.Vector3; copy: boolean }
-  | { t: "rotate"; ids: number[]; center: THREE.Vector3; n: THREE.Vector3; angle: number }
+  | { t: "rotate"; ids: number[]; center: THREE.Vector3; n: THREE.Vector3; angle: number; /** a copy was turned: the originals it was made from */ src?: number[] }
   | { t: "scale"; ids: number[]; center: THREE.Vector3; factor: number }
   /** a Tape Measure reading (typing its real length then resizes the model) */
   | { t: "tape"; d: number }

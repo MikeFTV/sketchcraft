@@ -658,7 +658,10 @@ function ModelingApp() {
       const k = e.key.toLowerCase();
       const onPaper = wsIdRef.current === "layout";
       // typing a number starts a measurement (x too once Move is out: "x5" makes 5 copies)
-      if (!onPaper && !e.metaKey && !e.ctrlKey && /^[0-9.\-x*/]$/.test(e.key) && !((k === "x" || k === "*") && tool !== "move")) {
+      // "[" and "<" too with Move and Line: "[x,y,z]" goes to a point, "<x,y,z>" by that much; x and * with Rotate too
+      const coordKey = (k === "[" || k === "<") && (tool === "move" || tool === "line");
+      const arrayKey = (k === "x" || k === "*") && (tool === "move" || tool === "rotate");
+      if (!onPaper && !e.metaKey && !e.ctrlKey && (/^[0-9.\-/]$/.test(e.key) || coordKey || arrayKey)) {
         setTyped(e.key);
         typedRef.current?.focus();
         e.preventDefault();
