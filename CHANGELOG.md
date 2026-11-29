@@ -6,7 +6,23 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-11-28
+
 ### Added
+- **Japanese, and every window in your language.** About 45 windows (Layout, render and timeline, Entity Info,
+  Materials, Outliner, Learn, the import report and more) showed English whatever the language; they now follow it in
+  every language. **日本語** is in the Language menu. All of the new text is machine translated. (#324)
+- **View › Scroll wheel: Auto, Mouse or Trackpad.** Auto now tells a slow mouse wheel from a trackpad swipe (a slow
+  notch used to orbit); Mouse makes every scroll zoom, Trackpad every swipe orbit. In all languages. (#232)
+- **Tools › Solid Tools.** Outer Shell, Union, Intersect, Subtract, Trim and Split, as in SketchUp: with two solids
+  picked it runs on them; otherwise click one solid (the one that cuts, for Subtract and Trim), then the other.
+- **More SketchUp habits.** Push/Pull with Option/Ctrl (held or tapped) keeps the starting face and pulls a new one out.
+  Move and Line take `[x,y,z]` (go to that point) and `<x,y,z>` (go by that much). A rotated copy followed by `x5`
+  makes five copies round the centre, `/5` fills the angle. The Eraser erases everything you drag it over, in one
+  undo step. Double-clicking the scroll wheel centres the view on that spot. A click on an edge with Dimension
+  measures the whole edge. Saved scenes show as tabs on the view bar in every toolbar layout.
+- **SketchUp tags come across** with SketchUp's visibility, on groups and components; faces drawn on a tag come in a
+  group that carries it. SketchUp text labels are placed, with their leader to the point they mark.
 - **Axes on groups and components.** A group or component keeps its own drawing axes. Open it and the Axes tool
   moves its axes, not the model's; drawing, inference and the axis lines use them until you close it. Right-click a
   face and pick **Align axes to this face** to draw straight onto a sloped roof. **Reset axes** on a group or component
@@ -14,11 +30,33 @@ What changed in each SketchCraft release, newest first. The format follows
   `set_axes` with an `id`, and `align_axes`. (#266)
 
 ### Changed
+- **Tools feel like SketchUp's.** A tap of Option/Ctrl during Move or Rotate turns copying on and off. Esc in the
+  Value box also cancels what you were doing. The arrow-key axis locks work before the first click. Make Component
+  leaves the new component selected. Inside a group, Esc clears the pick before it closes the group. A typed
+  Push/Pull or Offset goes the way you dragged (pushing a window into a wall and typing its thickness now makes a
+  hole), and toward you when you didn't drag. Paste puts the copy on the cursor: one click sets it down. `*5` works
+  like `x5`.
+- **Orbiting out of a floor plan takes its cut away.** Plan cuts the model 1.22 m up and looks down; orbiting back
+  into 3D now removes that cut (a note says so, and Undo brings it back), and the views bar says **Floor plan cut at**
+  and **Floor plan ✕**. A section you made yourself stays. (#305)
+- **SketchUp groups come across as groups.** Groups, and components that only hold other parts, become SketchCraft
+  groups nested as in the file, so every part can be opened and edited. (#201)
 - **Clearer messages for models too big to open.** A model whose components multiply past what SketchCraft can draw
   is refused with the components that make it so, how many copies each has, and what to do. A texture left out of a
   SketchUp import now says why: missing from the file, too big, damaged, or over the file's picture budget. (#296)
 
 ### Fixed
+- **Stuck in Layout.** In the Web and Desktop toolbar layouts, Layout's paper covered the top bar, the menus or the
+  workspace switch, so there was no way back to the model. (#306)
+- **SketchUp textures sit where SketchUp puts them.** Each face's own texture placement is read, so wood grain runs
+  along the boards and turned or moved copies keep it (it was a quarter turn off on level faces and shifted on
+  copies). Paint on a whole group or component reaches the faces inside it. TIFF, BMP and GIF pictures load.
+  (#188, #200, #201)
+- **SketchUp 2017 models in one piece.** Many of a 2017 model's components were read as if they were the model itself,
+  so they piled up at the origin and parts were placed from the wrong component; dimension ends inside components
+  landed beside the model. Components a file keeps but doesn't use are left out. (#187)
+- **Copying a face picked with a double-click** (the face and its edges) failed to paste or copy; Move could not pick a
+  group or component up by its corner.
 - **Doors and windows at a wall's corner.** A door or window placed past the end of a wall face, at a corner of a
   closed wall (inside or outside), used to be refused. It now slides along to where both faces of the wall are, clear
   of the corner. At the free end of a wall it can still go right to the end.
@@ -1168,7 +1206,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.11...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...HEAD
+[0.3.12]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.8...v0.3.9
