@@ -6,6 +6,12 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Submenus show again in the desktop app.** In 0.3.12 the View menu grew taller than a laptop-height window, so it
+  scrolls, and the Mac app's web view (WebKit, as in Safari) didn't draw a submenu opened from a scrolled menu. Every
+  View submenu stayed invisible, so **View › Language** couldn't be changed, nor Workspaces, Face style, Background,
+  Toolbar layout or Scroll wheel. Submenus are now drawn on their own, outside the menu they open from.
+
 ## [0.3.12] - 2026-11-28
 
 ### Added
