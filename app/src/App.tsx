@@ -12,6 +12,7 @@ import { exec, execPlugin, inTauri, loadScene, sync, type Reply, type Scene, typ
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
+import { PanelSplitter, usePanelWidths } from "./panelsize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
 import { EntityInfo } from "./entityinfo";
 import { Environments, Examples, Templates } from "./environments";
@@ -980,6 +981,7 @@ function ModelingApp() {
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSidebar(layout);
+  const panelW = usePanelWidths();
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // SketchCraft AI is in labs (labs.ts): hidden unless switched on
   const aiOn = labsAi();
@@ -1292,7 +1294,7 @@ function ModelingApp() {
   );
 
   return (
-    <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`}>
+    <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={panelW.style}>
       {layout === "desktop" ? (
         <header className={`su-top${nativeMenus ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
@@ -1789,6 +1791,17 @@ function ModelingApp() {
       </main>
 
       {!merged && <aside className="panel right">{trayOn && !inLayout ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
+      {layout !== "web" && (
+        <>
+          {/* the panels' inner edges: drag to make them wider or narrower (#338) */}
+          {showSide && !merged && !trayLeft && <PanelSplitter key="l" panel=".app > .panel.left" edge="right" side="left" set={panelW.set} label={tr("panel.resize")} />}
+          {merged ? (
+            showSide && <PanelSplitter key="m" panel=".app > .panel.left" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+          ) : (
+            (ws.showRight || trayLeft) && <PanelSplitter key="r" panel=".app > .panel.right" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+          )}
+        </>
+      )}
     </div>
   );
 }

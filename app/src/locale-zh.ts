@@ -38,6 +38,7 @@ export default {
   "menu.help": "帮助",
   "menu.all": "菜单",
   "menu.render": "渲染…",
+  "panel.resize": "面板宽度：拖动调整，双击恢复",
   "menu.renderBlender": "用 Blender 渲染…",
   "menu.undo": "撤销",
   "menu.redo": "重做",

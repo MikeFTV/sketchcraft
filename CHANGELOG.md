@@ -47,6 +47,9 @@ What changed in each SketchCraft release, newest first. The format follows
 
 - **File › Render with Blender…** opens the Render window and starts Blender's render of the current view right away
   (the same as its Render with Blender button). (#318)
+- **Side panels can be resized.** Drag a side panel's inner edge (the Outliner, the Entity Info side, the Vertical
+  layout's sidebar, the Classic tray) to make it wider or narrower; the arrow keys do it too when the edge has focus,
+  and a double-click puts it back. The width is kept between sessions, from 180 px up to half the window. (#338)
 ### Fixed
 - **Zoom Extents shows loose lines too.** A line with no face near it (a path for Follow Me, a sketch) could end up
   off-screen after Zoom Extents, which only looked at faces. Lines now count, for the whole model and for a selection.

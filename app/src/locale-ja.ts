@@ -38,6 +38,7 @@ export default {
   "menu.help": "ヘルプ",
   "menu.all": "メニュー",
   "menu.render": "レンダリング…",
+  "panel.resize": "パネルの幅: ドラッグで変更、ダブルクリックで元に戻す",
   "menu.renderBlender": "Blenderでレンダリング…",
   "menu.undo": "元に戻す",
   "menu.redo": "やり直し",

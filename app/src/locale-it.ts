@@ -38,6 +38,7 @@ export default {
   "menu.help": "Aiuto",
   "menu.all": "Menu",
   "menu.render": "Render…",
+  "panel.resize": "Larghezza del pannello: trascina per ridimensionare, doppio clic per ripristinare",
   "menu.renderBlender": "Render con Blender…",
   "menu.undo": "Annulla",
   "menu.redo": "Ripeti",

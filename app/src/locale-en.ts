@@ -37,6 +37,7 @@ export default {
   "menu.help": "Help",
   "menu.all": "Menu",
   "menu.render": "Render…",
+  "panel.resize": "Panel width: drag to resize, double-click to reset",
   "menu.renderBlender": "Render with Blender…",
   "menu.undo": "Undo",
   "menu.redo": "Redo",

@@ -38,6 +38,7 @@ export default {
   "menu.help": "Aide",
   "menu.all": "Menu",
   "menu.render": "Rendu…",
+  "panel.resize": "Largeur du panneau : faites glisser pour redimensionner, double-cliquez pour réinitialiser",
   "menu.renderBlender": "Rendu avec Blender…",
   "menu.undo": "Annuler",
   "menu.redo": "Rétablir",

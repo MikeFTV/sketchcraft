@@ -5,7 +5,7 @@
    only when it is switched on: .tray-on, set by App) ---------- */
 
 .app.tray-on {
-  grid-template-columns: 0 1fr clamp(240px, 22vw, 300px);
+  grid-template-columns: 0 1fr var(--right-w, clamp(240px, 22vw, 300px));
 }
 
 .tray {
