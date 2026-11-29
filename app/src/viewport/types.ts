@@ -12,7 +12,7 @@ export type Tool =
   | "position" | "lookaround" | "walk" | "zoomwindow" | "protractor"
   | "wall" | "wallpull" | "room" | "stairs" | "roof" | "column" | "door" | "window"
   | "smoove" | "stamp" | "drape" | "flipedge"
-  | "insertloop" | "inset"
+  | "insertloop" | "inset" | "knife"
   | "plugin";
 
 /** Settings for the building-block tools (lengths in meters). */
@@ -273,6 +273,7 @@ export type Op =
   | { t: "wall"; pts: THREE.Vector3[]; cur: THREE.Vector3 }
   /** Curve: the points clicked so far (a smooth curve goes through them) and the plane they are on */
   | { t: "spline"; pts: THREE.Vector3[]; n: THREE.Vector3; cur: THREE.Vector3 }
+  | { t: "knife"; pts: THREE.Vector3[]; cur: THREE.Vector3 }
   | { t: "stairs"; at: THREE.Vector3; cur: THREE.Vector3 };
 
 export interface LabelSpec {

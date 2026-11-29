@@ -210,6 +210,28 @@ await reload(2);
   check(await until(async () => (await pageScene(p)).faces.length === 1), `Tools › Mesh › Dissolve edges joins the two halves (${(await pageScene(p)).faces.length} faces)`);
 }
 
+// ---- Knife (#317): Tools › Knife, click two opposite corners of a box's top, Backspace / re-click, Enter ------------
+await X({ cmd: 'new' });
+const r5 = await X({ cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] });
+await X({ cmd: 'pushpull', face: r5.face, distance: 2, toward: [0, 0, 1] });
+await reload(6);
+{
+  await pickTool('knife');
+  const click = async (pt) => {
+    const [x, y] = await screen(pt);
+    await p.mouse.move(x, y);
+    await p.mouse.click(x, y);
+    await wait(150);
+  };
+  await click([0, 0, 2]);
+  await click([1, 1, 2]); // a stray point, taken back
+  await p.keyboard.press('Backspace');
+  check(await p.evaluate(() => window.__sketchcraft.current.op?.pts?.length === 1), 'Backspace takes the last knife point back');
+  await click([2, 2, 2]);
+  await p.keyboard.press('Enter');
+  check(await until(async () => (await pageScene(p)).faces.length === 7), `Enter cuts the top corner to corner: 7 faces (${(await pageScene(p)).faces.length})`);
+}
+
 check(problems.length === 0, `no page errors ${problems.join(' | ')}`);
 await b.close();
 console.log(failed ? `${failed} checks failed` : 'all checks passed');

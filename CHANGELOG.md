@@ -29,6 +29,10 @@ What changed in each SketchCraft release, newest first. The format follows
   edge to a point; dissolve edges so the flat faces either side become one. Faces that end up with no area are removed
   and bent ones are folded flat. Agents use `merge_vertices`, `merge_by_distance`, `collapse_edge` and `dissolve`.
   (#316)
+- **Knife.** **Tools › Knife**: click points across faces (they snap to corners, midpoints and edges), Enter cuts.
+  A cut runs straight across each face and on over the edge into the next. **Shift+Enter** cuts through, splitting
+  every face behind along the view as well. Backspace takes the last point back, Esc cancels. Solids stay closed.
+  Agents use `knife`. (#317)
 
 ## [0.3.12] - 2026-11-28
 

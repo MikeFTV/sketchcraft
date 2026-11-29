@@ -262,6 +262,12 @@ export const Icons = {
       <path d="M8 6v6m8-6v5" />
     </Svg>
   ),
+  knife: () => (
+    <Svg>
+      <path d="M4 20 15 9l3 3L7 20z" />
+      <path d="M15 9l3-5 2 2-2 6" />
+    </Svg>
+  ),
   inset: () => (
     <Svg>
       <path d="M3 5h18v14H3z" />

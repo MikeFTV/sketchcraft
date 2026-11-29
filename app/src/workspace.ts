@@ -76,6 +76,7 @@ export const TOOL_INFO: Record<Exclude<Tool, "place" | "plugin">, { name: string
   stamp: { name: "Stamp a pad into terrain", key: "" },
   drape: { name: "Drape lines on terrain", key: "" },
   flipedge: { name: "Flip a terrain edge", key: "" },
+  knife: { name: "Knife: click points across faces, Enter cuts (Shift+Enter cuts through)", key: "" },
   inset: { name: "Inset: click a face (or picked faces), move in, click", key: "" },
   insertloop: { name: "Insert Loop: click an edge to cut loops across its strip of quads", key: "" },
 };

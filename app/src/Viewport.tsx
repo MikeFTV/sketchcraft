@@ -2967,6 +2967,17 @@ export default function Viewport(props: Props) {
     if (op?.error) live.current.onToast(tl("vp.placedNoOpening").replace("{error}", () => String(op.error)), true);
   }
 
+  /** Knife: cut along the points clicked; `through` also cuts every face behind, along the view */
+  async function commitKnife(through: boolean) {
+    const op = st.current.op;
+    if (op?.t !== "knife") return;
+    st.current.op = null;
+    clearPreview();
+    if (op.pts.length < 2) return;
+    const dir = t.current ? t.current.camera.getWorldDirection(new THREE.Vector3()) : null;
+    await run({ cmd: "knife", points: op.pts.map(arr), ...(through ? { through: true, ...(dir ? { direction: arr(dir) } : {}) } : {}) });
+  }
+
   async function commitInset(depth = 0) {
     const op = st.current.op;
     if (op?.t !== "inset") return;
@@ -3170,6 +3181,15 @@ export default function Viewport(props: Props) {
       else showSnap(sn);
       setLive([{ p: last.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(last)) }]);
       L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(last)));
+      return;
+    };
+    const moveKnife = ({ e, L, E, op, lock }: MoveArgs<"knife">) => {
+      const last = op.pts[op.pts.length - 1];
+      const sn = infer(E, e, { anchor: last, lock });
+      op.cur = sn.p;
+      T.preview.add(polyline([...op.pts, op.cur], 0xe0453a));
+      showSnap(sn);
+      L.onMeasure(tl("vp.m.distance"), fmt(last.distanceTo(op.cur)));
       return;
     };
     const moveSpline = ({ e, L, E, op, lock }: MoveArgs<"spline">) => {
@@ -3692,6 +3712,8 @@ export default function Viewport(props: Props) {
           return moveFree({ e, L: L as Live, E, op, lock });
         case "rect":
           return moveRect({ e, L: L as Live, E, op, lock });
+        case "knife":
+          return moveKnife({ e, L: L as Live, E, op, lock });
         case "circle":
           return moveCircle({ e, L: L as Live, E, op, lock });
         case "arc":
@@ -4094,6 +4116,21 @@ export default function Viewport(props: Props) {
       st.current.op = { t: "wall", pts: [sn.p], cur: sn.p };
       return;
     };
+    const downKnife = async ({ e, L, E, op }: DownArgs) => {
+      if (op?.t === "knife") {
+        // a double-click ends the cut there
+        if (clicks.current >= 2) return void (await commitKnife(e.shiftKey));
+        const last = op.pts[op.pts.length - 1];
+        const sn = infer(E, e, { anchor: last, lock: st.current.lock });
+        if (sn.p.distanceTo(last) > 1e-4) op.pts.push(sn.p);
+        st.current.lock = null;
+        return;
+      }
+      const sn = infer(E, e, {});
+      if (!sn.face && sn.kind !== "endpoint" && sn.kind !== "midpoint" && sn.kind !== "on-edge") return L.onToast(tl("vp.clickKnife"), true);
+      st.current.op = { t: "knife", pts: [sn.p], cur: sn.p };
+      return;
+    };
     const downSpline = async ({ e, E, op }: DownArgs) => {
       if (op?.t === "spline") {
         // a click on the first point closes the curve; a double-click ends it where it is
@@ -4468,6 +4505,8 @@ export default function Viewport(props: Props) {
           return downFlipedge({ e, L: L as Live, E, op, sel });
         case "insertloop":
           return downInsertLoop({ e, L: L as Live, E, op, sel });
+        case "knife":
+          return downKnife({ e, L: L as Live, E, op, sel });
         case "column":
           return downColumn({ e, L: L as Live, E, op, sel });
         case "door":
@@ -4701,6 +4740,19 @@ export default function Viewport(props: Props) {
         }
         if (e.key === "Enter") return exitCage();
         if (!e.metaKey && !e.ctrlKey && ed.key(e)) return;
+      }
+      // Knife: Enter cuts (Shift+Enter cuts through to the back), Backspace takes the last point back
+      if (e.key === "Enter" && st.current.op?.t === "knife") {
+        e.preventDefault();
+        void commitKnife(e.shiftKey);
+        return;
+      }
+      if (e.key === "Backspace" && st.current.op?.t === "knife") {
+        e.preventDefault();
+        const op = st.current.op;
+        if (op.pts.length > 1) op.pts.pop();
+        else cancel();
+        return;
       }
       if (e.key === "Enter" && st.current.op?.t === "spline") {
         e.preventDefault();
