@@ -258,7 +258,7 @@ await tab('Model').click();
 // The Web layout runs the model under its top bar, and the opaque paper once covered the bar too: no menus, no workspace
 // switch, and (the workspace being remembered) stuck there after a restart. In each layout, go to Layout by the File menu;
 // the menus, and the workspace tabs where the layout has them, must be what is on top, and they must take you back to
-// Model. (The Desktop layout has no tabs: its way back is View > Workspaces.)
+// Model. (The Desktop layout has a Workspace drop-down instead of tabs; it must be on top too, and take you back.)
 for (const layout of ['floating', 'classic', 'side', 'web', 'desktop']) {
   await p.evaluate((l) => localStorage.setItem('sketchcraft.layout', l), layout);
   await p.reload();
@@ -274,10 +274,11 @@ for (const layout of ['floating', 'classic', 'side', 'web', 'desktop']) {
       if (!r.width) return null; // hidden on a narrow window (the menus still have it)
       return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     };
-    return { menus: reach('[role="menuitem"]'), tabs: reach('.ws-switch button.on') };
+    return { menus: reach('[role="menuitem"]'), tabs: reach('.ws-switch button.on'), dropdown: reach('select.su-ws') };
   });
-  check(onTop.menus === true && onTop.tabs !== false, `${layout} layout: the menus and the workspace tabs are above the paper (${JSON.stringify(onTop)})`);
+  check(onTop.menus === true && onTop.tabs !== false && onTop.dropdown !== false, `${layout} layout: the menus and the workspace tabs or drop-down are above the paper (${JSON.stringify(onTop)})`);
   if (onTop.tabs) await tab('Model').click();
+  else if (onTop.dropdown) await p.locator('select.su-ws').selectOption('model');
   else {
     await p.getByRole('menuitem', { name: 'View', exact: true }).click();
     await p.getByRole('menuitem', { name: 'Workspaces' }).hover();

@@ -111,17 +111,19 @@ impl Slot {
 enum Obj {
     Vertex(DVec3),
     Edge { a: Slot, b: Slot, soft: bool },
-    Face { loops: Vec<Slot>, material: u32, normal: DVec3 },
+    Face { loops: Vec<Slot>, material: u32, layer: u32, normal: DVec3, tex: Option<Box<TexRec>> },
     Loop { uses: Vec<Slot> },
     EdgeUse { edge: Slot, reversed: bool, loop_ref: u32 },
     Curve,
-    Instance { def: Slot, m: [f64; 13] },
+    Instance { def: Slot, m: [f64; 13], material: u32, layer: u32 },
     Font,
     /// a text label: found and read, not placed (`screen`: fixed to the window, not to the model)
-    Text { screen: bool, text: String },
+    /// a label: on the screen, or pointing at `anchor` (a point, or a vertex by object index) with its words `leader` away
+    Text { screen: bool, text: String, anchor: DimEnd, path: Vec<u32>, leader: DVec3 },
     /// a linear dimension: where each end is, the text typed over the measured one (usually empty), and the
     /// direction and distance it is drawn offset from the measured points (inches)
-    Dim { ends: [DimEnd; 2], text: String, dir: DVec3, dist: f64 },
+    /// `paths`: for each end, the placements down to the definition its point is in (outermost first; empty: this list)
+    Dim { ends: [DimEnd; 2], paths: [Vec<u32>; 2], text: String, dir: DVec3, dist: f64, layer: u32 },
 }
 
 /// One end of a dimension: a vertex of the model (by object index), or a free point.
@@ -152,6 +154,8 @@ struct Reader<'a> {
     log: bool,
     jc: Vec<(u32, Option<Kind>)>,
     jo: Vec<(u32, Option<Obj>)>,
+    /// the texture placement the last attribute container held (a face's, read in its header)
+    tex: Option<Box<TexRec>>,
 }
 
 type R<T> = std::result::Result<T, Fail>;
@@ -331,8 +335,12 @@ impl<'a> Reader<'a> {
             self.id_field()?;
             self.skip(4)?;
             if kind == Kind::AttrTexCoords {
-                // 24 doubles of mapping, two lists of 4-double points (a count each), 8 bytes
-                self.skip(24 * 8)?;
+                // a face's texture placement (see `TexRec`): 24 doubles of mapping, then for the front and the back a
+                // list of 4-double pins (a count each), then 8 bytes
+                let mut m = [0.0f64; 24];
+                for v in &mut m {
+                    *v = self.f64()?;
+                }
                 for _ in 0..2 {
                     let n = self.u32()? as usize;
                     if n > 4096 {
@@ -341,6 +349,7 @@ impl<'a> Reader<'a> {
                     self.skip(n * 32)?;
                 }
                 self.skip(8)?;
+                self.tex = m.iter().all(|v| v.is_finite() && v.abs() < 1e9).then(|| Box::new(TexRec { m }));
                 continue;
             }
             // a named set: its name, [key, type, value]... up to an empty key, a u32
@@ -440,9 +449,13 @@ impl<'a> Reader<'a> {
                 Obj::Curve
             }
             Kind::Face => {
+                self.tex = None;
                 self.head()?;
+                let tex = self.tex.take();
                 self.need(10)?;
                 let material = u16::from_le_bytes([self.d[self.p], self.d[self.p + 1]]) as u32;
+                // the drawing element's tag: a u16 map index at byte 8 (0: the default; see `layers`)
+                let layer = u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32;
                 self.skip(10)?;
                 let normal = DVec3::new(self.f64()?, self.f64()?, self.f64()?);
                 let _d = self.f64()?;
@@ -458,7 +471,7 @@ impl<'a> Reader<'a> {
                     loops.push(self.obj()?);
                 }
                 self.u16()?; // back material
-                Obj::Face { loops, material, normal }
+                Obj::Face { loops, material, layer, normal, tex }
             }
             Kind::Loop => {
                 self.head()?;
@@ -523,6 +536,11 @@ impl<'a> Reader<'a> {
             Kind::Unknown | Kind::AttrContainer | Kind::AttrNamed | Kind::AttrTexCoords => return Err(Fail),
             Kind::Instance => {
                 self.head()?;
+                // the drawing-element header, as a face's: its material first (a u16 map index, 0 for none), which
+                // the faces inside left at the default take (SketchUp's paint on a whole group or component)
+                self.need(10)?;
+                let material = u16::from_le_bytes([self.d[self.p], self.d[self.p + 1]]) as u32;
+                let layer = u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32;
                 self.skip(10)?;
                 let def = self.obj()?;
                 let mut m = [0.0; 13];
@@ -536,7 +554,7 @@ impl<'a> Reader<'a> {
                 if !self.old {
                     self.skip(16)?; // its GUID
                 }
-                Obj::Instance { def, m }
+                Obj::Instance { def, m, material, layer }
             }
         })
     }
@@ -561,12 +579,17 @@ impl<'a> Reader<'a> {
         if kind > 16 || self.u32()? != 4 {
             return Err(Fail);
         }
-        self.skip(24)?;
-        self.plain_ref()?;
-        self.end_path()?;
-        for _ in 0..6 {
-            self.coord()?;
+        // what the label points at: a point, or (the point left at zero) a vertex; then where the words sit from it
+        // (inches) and three more doubles (a direction; checked on SketchUp 6's shed, #200)
+        let point = DVec3::new(self.f64()?, self.f64()?, self.f64()?);
+        let vertex = self.plain_ref()?;
+        let path = self.end_path()?;
+        let mut six = [0.0; 6];
+        for v in &mut six {
+            *v = self.coord()?;
         }
+        let anchor = if point == DVec3::ZERO && vertex != 0 { DimEnd::Vertex(vertex) } else { DimEnd::Free(point) };
+        let leader = DVec3::new(six[0], six[1], six[2]);
         // the counts and flags before the text vary; the text starts at the first string marker
         let end = (self.p + 40).min(self.d.len());
         let at = (self.p..end).find(|&i| self.d.get(i..i + 3) == Some(b"\xff\xfe\xff")).ok_or(Fail)?;
@@ -584,7 +607,7 @@ impl<'a> Reader<'a> {
             }
             self.p += 1;
         }
-        Ok(Obj::Text { screen, text })
+        Ok(Obj::Text { screen, text, anchor, path, leader })
     }
 
     /// What follows an annotation end's first slot (the vertex or edge it sits on): a second slot, then two
@@ -592,25 +615,32 @@ impl<'a> Reader<'a> {
     /// empty in SketchUp 7 files (10 bytes: a null and two zero counts); a 2017 file fills them in when the end sits
     /// on something inside a component, and writes a path's instances out in full the first time one comes up
     /// (#187).
-    fn end_path(&mut self) -> R<()> {
+    /// Returns the placements of the first path that has any (outermost first), by object index: the end's point
+    /// is in the innermost one's definition.
+    fn end_path(&mut self) -> R<Vec<u32>> {
         match self.obj()? {
             Slot::New(i) if !matches!(self.objects.get(&i), Some(Obj::Vertex(_) | Obj::Edge { .. })) => return Err(Fail),
             _ => {}
         }
+        let mut path = Vec::new();
         for _ in 0..2 {
             let n = self.u32()?;
             if n > 64 {
                 return Err(Fail);
             }
+            let mut this = Vec::new();
             for _ in 0..n {
                 match self.obj()? {
                     Slot::Null => return Err(Fail),
                     Slot::New(i) if !matches!(self.objects.get(&i), Some(Obj::Instance { .. })) => return Err(Fail),
-                    _ => {}
+                    Slot::New(i) | Slot::Ref(i) => this.push(i),
                 }
             }
+            if path.is_empty() {
+                path = this;
+            }
         }
-        Ok(())
+        Ok(path)
     }
 
     /// A plain reference: a u16, or 0x7FFF and a u32 once there are 32767+ objects.
@@ -635,6 +665,8 @@ impl<'a> Reader<'a> {
     ///   a double (zero in SketchUp 7 files, 0 or ±1 in 2017 ones), u32 3 (or 1).
     fn dim_linear(&mut self) -> R<Obj> {
         self.head()?;
+        self.need(10)?;
+        let layer = u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32;
         self.skip(10)?;
         let mut text = self.cstring()?;
         if text.len() > 2000 {
@@ -651,7 +683,8 @@ impl<'a> Reader<'a> {
             return Err(Fail);
         }
         let mut ends = [DimEnd::Free(DVec3::ZERO); 2];
-        for e in &mut ends {
+        let mut paths: [Vec<u32>; 2] = [Vec::new(), Vec::new()];
+        for (e, path) in ends.iter_mut().zip(paths.iter_mut()) {
             // the end's kind: 2 in SketchUp 7 files, 4 on some ends in a 2017 one (#187), as a label's
             if self.u32()? > 16 {
                 return Err(Fail);
@@ -667,7 +700,7 @@ impl<'a> Reader<'a> {
                 Slot::New(i) if matches!(self.objects.get(&i), Some(Obj::Vertex(_) | Obj::Edge { .. })) => i,
                 Slot::New(_) => return Err(Fail),
             };
-            self.end_path()?;
+            *path = self.end_path()?;
             *e = if v == 0 { DimEnd::Free(p) } else { DimEnd::Vertex(v) };
         }
         let mut f = [0.0; 6];
@@ -680,7 +713,7 @@ impl<'a> Reader<'a> {
         let closing = |at: usize| self.d.get(at..at + 4).is_some_and(|b| matches!(u32::from_le_bytes([b[0], b[1], b[2], b[3]]), 1 | 3));
         if closing(self.p + 8) && self.coord().is_ok() {
             self.u32()?;
-            return Ok(Obj::Dim { ends, text, dir: DVec3::new(f[0], f[1], f[2]), dist });
+            return Ok(Obj::Dim { ends, paths, text, dir: DVec3::new(f[0], f[1], f[2]), dist, layer });
         }
         for _ in 0..16 {
             if self.d.get(self.p) == Some(&3) {
@@ -693,7 +726,7 @@ impl<'a> Reader<'a> {
         if self.u32()? != 3 {
             return Err(Fail);
         }
-        Ok(Obj::Dim { ends, text, dir: DVec3::new(f[0], f[1], f[2]), dist })
+        Ok(Obj::Dim { ends, paths, text, dir: DVec3::new(f[0], f[1], f[2]), dist, layer })
     }
 
     fn kind(&self, s: Slot) -> Option<&Obj> {
@@ -771,6 +804,10 @@ pub struct Entities {
     pub faces: Vec<SkpFace>,
     pub lines: Vec<(DVec3, DVec3, bool)>,
     pub instances: Vec<(u32, DMat4)>,
+    /// each placement's own material (the same order as `instances`; 0 or missing: none)
+    pub instance_materials: Vec<u32>,
+    /// each placement's tag, by map index (the same order; 0 or missing: the default)
+    pub instance_layers: Vec<u32>,
     /// dimensions (inches)
     pub dims: Vec<SkpDim>,
     /// dimension records the file had that couldn't be placed (an end on a vertex that isn't in this list)
@@ -785,6 +822,10 @@ pub struct SkpText {
     /// screen text: fixed to the window, with no point in the model
     pub screen: bool,
     pub text: String,
+    /// what a label points at (inches), when the file says
+    pub at: Option<DVec3>,
+    /// where its words sit from that point (inches)
+    pub leader: DVec3,
 }
 
 /// A linear dimension as the file has it: the two points it measures, and where its line is drawn.
@@ -796,6 +837,18 @@ pub struct SkpDim {
     pub offset: DVec3,
     /// text typed over the measured length (empty: none)
     pub text: String,
+    /// its tag, by map index (0: the default)
+    pub layer: u32,
+}
+
+/// Where a face's picture sits (the face's CAttributeTexCoords). The first 9 doubles map a point of the face's
+/// plane, (a, b) in inches along SketchUp's axes for that plane (`texture_axes`), to the picture, in inches:
+/// [u, v, w] = a * m[0..3] + b * m[3..6] + m[6..9], u and v divided by w. (The rest of the record: the back's mapping,
+/// and Position Texture's pins, the corners of one tile, which the mapping already holds.) Worked out from SketchUp 6
+/// and 8 furniture (#201): with these axes a plank's grain runs along the board on 89 of 98 of them.
+#[derive(Debug, Clone)]
+pub struct TexRec {
+    pub m: [f64; 24],
 }
 
 #[derive(Debug, Clone)]
@@ -803,6 +856,12 @@ pub struct SkpFace {
     pub outer: Vec<DVec3>,
     pub holes: Vec<Vec<DVec3>>,
     pub material: u32,
+    /// the face's front, as the file gives it
+    pub normal: DVec3,
+    /// where the picture sits on the front (the file's 2D mapping; None: SketchUp's default place). See `texture_map`.
+    pub map: Option<[f64; 9]>,
+    /// its tag, by map index (0: the default)
+    pub layer: u32,
 }
 
 #[derive(Debug, Default)]
@@ -817,6 +876,34 @@ pub struct SkpFile {
     pub textured: HashSet<u32>,
     /// the names of the file's tags (layers), where the reader finds them
     pub tags: Vec<String>,
+    /// the tags drawing elements name, by map index: (name, hidden in SketchUp). Empty when the reader couldn't number
+    /// them; the default tag (Layer0) isn't in it.
+    pub layers: HashMap<u32, (String, bool)>,
+}
+
+/// A placement's transform as the file stores it: the basis as three rows (checked on a 2016 file: read as columns, a
+/// rotated part's corners touch its neighbours' 57 times in 4,538, as rows 1,066 times; glam takes columns, the same
+/// fix #71 made in the modern reader), then the translation and a scale.
+fn placement_matrix(m: &[f64; 13]) -> DMat4 {
+    DMat4::from_cols(
+        DVec4::new(m[0], m[3], m[6], 0.0),
+        DVec4::new(m[1], m[4], m[7], 0.0),
+        DVec4::new(m[2], m[5], m[8], 0.0),
+        DVec4::new(m[9], m[10], m[11], if m[12].abs() > 1e-12 { m[12] } else { 1.0 }),
+    )
+}
+
+/// Where a point given in the innermost definition of `path` (placements by object index, outermost first) sits in
+/// the list the path starts from; None when a step isn't a placement this reader knows.
+fn through(r: &Reader, path: &[u32], p: DVec3) -> Option<DVec3> {
+    let mut t = DMat4::IDENTITY;
+    for i in path {
+        match r.objects.get(i) {
+            Some(Obj::Instance { m, .. }) => t *= placement_matrix(m),
+            _ => return None,
+        }
+    }
+    Some(t.transform_point3(p))
 }
 
 fn resolve(r: &Reader, items: &[Slot]) -> Entities {
@@ -835,7 +922,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
             continue;
         }
         match r.objects.get(&idx) {
-            Some(Obj::Face { loops, material, normal }) => {
+            Some(Obj::Face { loops, material, layer, normal, tex }) => {
                 let mut rings = Vec::new();
                 for l in loops {
                     let Some(Obj::Loop { uses }) = r.kind(*l) else { continue };
@@ -858,42 +945,56 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                     if geom::newell(&outer).dot(*normal) < 0.0 {
                         outer.reverse();
                     }
-                    out.faces.push(SkpFace { outer, holes: rings, material: *material });
+                    let map = tex.as_ref().map(|t| {
+                        let mut m = [0.0; 9];
+                        m.copy_from_slice(&t.m[..9]);
+                        m
+                    });
+                    out.faces.push(SkpFace { outer, holes: rings, material: *material, layer: *layer, normal: *normal, map });
                 }
             }
-            Some(Obj::Text { screen, text }) => {
+            Some(Obj::Text { screen, text, anchor, path, leader }) => {
                 if out.texts.len() < MAX_DIMS {
-                    out.texts.push(SkpText { screen: *screen, text: text.clone() });
+                    // a label with a leader: the point it points at (a vertex of this list's geometry, or a free point)
+                    let at = match anchor {
+                        DimEnd::Free(p) => (*p != DVec3::ZERO).then_some(*p),
+                        DimEnd::Vertex(v) => match r.objects.get(v) {
+                            Some(Obj::Vertex(p)) => Some(*p),
+                            _ => None,
+                        },
+                    };
+                    // a point inside a component: through the placements down to it
+                    let at = at.and_then(|p| through(r, path, p)).filter(|_| !*screen && leader.is_finite());
+                    out.texts.push(SkpText { screen: *screen, text: text.clone(), at, leader: *leader });
                 }
             }
-            Some(Obj::Dim { ends, text, dir, dist }) => {
-                let at = |e: &DimEnd| match e {
-                    DimEnd::Free(p) => Some(*p),
-                    DimEnd::Vertex(v) => match r.objects.get(v) {
-                        Some(Obj::Vertex(p)) => Some(*p),
-                        _ => None,
-                    },
+            Some(Obj::Dim { ends, paths, text, dir, dist, layer }) => {
+                // an end on something inside a component is in that component's own space: through the placements
+                // down to it, or the dimension lands beside the model (a 2017 site plan's, #187)
+                let at = |e: &DimEnd, path: &[u32]| {
+                    let p = match e {
+                        DimEnd::Free(p) => Some(*p),
+                        DimEnd::Vertex(v) => match r.objects.get(v) {
+                            Some(Obj::Vertex(p)) => Some(*p),
+                            _ => None,
+                        },
+                    }?;
+                    through(r, path, p)
                 };
-                match (at(&ends[0]), at(&ends[1])) {
+                match (at(&ends[0], &paths[0]), at(&ends[1], &paths[1])) {
                     (Some(a), Some(b)) if out.dims.len() < MAX_DIMS => {
                         let d = if dir.length() > 1e-9 { dir.normalize() } else { DVec3::ZERO };
-                        out.dims.push(SkpDim { a, b, offset: d * *dist, text: text.clone() });
+                        out.dims.push(SkpDim { a, b, offset: d * *dist, text: text.clone(), layer: *layer });
                     }
                     _ => out.dims_skipped += 1,
                 }
             }
-            Some(Obj::Instance { def, m }) => {
+            Some(Obj::Instance { def, m, material, layer }) => {
                 if let Some(d) = def.index() {
-                    // The file stores the basis as three rows (checked on a 2016 file: read as columns, a
-                    // rotated part's corners touch its neighbours' 57 times in 4,538, as rows 1,066 times);
-                    // glam takes columns, the same fix #71 made in the modern reader.
-                    let t = DMat4::from_cols(
-                        DVec4::new(m[0], m[3], m[6], 0.0),
-                        DVec4::new(m[1], m[4], m[7], 0.0),
-                        DVec4::new(m[2], m[5], m[8], 0.0),
-                        DVec4::new(m[9], m[10], m[11], if m[12].abs() > 1e-12 { m[12] } else { 1.0 }),
-                    );
+                    let t = placement_matrix(m);
                     out.instances.push((d, t));
+                    out.instance_materials.push(*material);
+                    out.instance_layers.push(*layer);
                 }
             }
             _ => {}
@@ -1008,7 +1109,8 @@ struct RawTexture {
 }
 
 fn picture_magic(d: &[u8], at: usize) -> bool {
-    d.get(at..at + 4).is_some_and(|m| m.starts_with(b"\xff\xd8\xff") || m == b"\x89PNG" || m.starts_with(b"BM") || m.starts_with(b"GIF8"))
+    // JPEG, PNG, BMP, GIF, and TIFF (either byte order; SketchUp 6's own materials, such as its asphalt shingles, #200)
+    d.get(at..at + 4).is_some_and(|m| m.starts_with(b"\xff\xd8\xff") || m == b"\x89PNG" || m.starts_with(b"BM") || m.starts_with(b"GIF8") || m == b"MM\x00*" || m == b"II*\x00")
 }
 
 /// The picture a textured material holds, from where its kind (u16) ends at `p`: a few bytes (an object tag), then
@@ -1077,7 +1179,7 @@ fn next_record(d: &[u8], from: usize, limit: usize, tag: Option<u16>, newf: bool
                 if u16::from_le_bytes([d[i], d[i + 1]]) != t {
                     return false;
                 }
-                let mut probe = Reader { d, p: i + 2, counter: count + 1, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old: false, log: false, jc: Vec::new(), jo: Vec::new() };
+                let mut probe = Reader { d, p: i + 2, counter: count + 1, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old: false, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
                 probe.head().is_ok() && probe.cstring().is_ok()
             }
             None => {
@@ -1095,16 +1197,21 @@ fn next_record(d: &[u8], from: usize, limit: usize, tag: Option<u16>, newf: bool
 }
 
 /// The tags (layers) of a classic file, by name: the objects of the CLayer class, one after another.
-fn layer_names(d: &[u8], newf: bool) -> Vec<String> {
+/// Each tag: its name, the map index drawing elements name it by (the CLayer class's index, from the tag the second
+/// one is written with, plus its place; checked on a 2017 file, #187, where all 1,303 tagged placements name one), and
+/// whether SketchUp hides it (the byte after the name: 1, on its "dimensions" and "cut" tags).
+fn layer_names(d: &[u8], newf: bool) -> (Vec<String>, HashMap<u32, (String, bool)>) {
     let headers = class_headers(d);
-    let Some(&(hoff, _)) = headers.iter().find(|(_, n)| n == "CLayer") else { return Vec::new() };
+    let Some(&(hoff, _)) = headers.iter().find(|(_, n)| n == "CLayer") else { return (Vec::new(), HashMap::new()) };
     let (mut names, mut p, mut count, mut tag) = (Vec::new(), hoff + 6 + 6, 2u32, None::<u16>);
+    let mut found: Vec<(u32, String, bool)> = Vec::new();
     for _ in 0..4096 {
-        let mut r = Reader { d, p, counter: count, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old: false, log: false, jc: Vec::new(), jo: Vec::new() };
+        let mut r = Reader { d, p, counter: count, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old: false, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
         if r.head().is_err() {
             break;
         }
         let Ok(name) = r.cstring() else { break };
+        found.push((count, name.clone(), d.get(r.p) == Some(&1)));
         names.push(name);
         count = r.counter + 1;
         let from = r.p;
@@ -1115,7 +1222,11 @@ fn layer_names(d: &[u8], newf: bool) -> Vec<String> {
         tag.get_or_insert(u16::from_le_bytes([d[next], d[next + 1]]));
         p = next + 2;
     }
-    names
+    let numbered = match tag {
+        Some(t) => found.into_iter().filter(|(_, n, _)| n != "Layer0").map(|(c, n, h)| (((t & 0x7FFF) as u32) + c - 1, (n, h))).collect(),
+        None => HashMap::new(),
+    };
+    (names, numbered)
 }
 
 /// Materials: each is [tag][attributes (usually none), from 2017 an id][name][u16 type][RGBA]...; textured ones
@@ -1139,7 +1250,7 @@ fn materials(d: &[u8], newf: bool) -> (HashMap<u32, (String, [f32; 3])>, HashMap
     for _ in 0..4096 {
         let rel = count;
         count += 1;
-        let mut r = Reader { d, p, counter: count, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old: false, log: false, jc: Vec::new(), jo: Vec::new() };
+        let mut r = Reader { d, p, counter: count, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old: false, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
         if r.head().is_err() {
             break;
         }
@@ -1328,7 +1439,7 @@ fn parse_items<'a>(mut r: Reader<'a>, n: usize, budget: usize, tries: &mut usize
                                 return None;
                             }
                             let want = rest - skipped;
-                            let fresh = || Reader { d, p: q, counter: counter + extra, classes: classes.clone(), names: HashMap::new(), objects: objects.clone(), depth: 0, newf, old, log: false, jc: Vec::new(), jo: Vec::new() };
+                            let fresh = || Reader { d, p: q, counter: counter + extra, classes: classes.clone(), names: HashMap::new(), objects: objects.clone(), depth: 0, newf, old, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
                             // cheap check first: the next few items must parse on their own
                             let (k2, ok) = parse_prefix(fresh(), want.min(4));
                             if ok.is_none() || k2 < want.min(4) {
@@ -1360,7 +1471,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
         bail!("not a SketchUp file");
     }
     let mut file = SkpFile::default();
-    let mut r = Reader { d, p: 0x20, counter: 0, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf: false, old: false, log: false, jc: Vec::new(), jo: Vec::new() };
+    let mut r = Reader { d, p: 0x20, counter: 0, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf: false, old: false, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
     file.version = r.cstring().unwrap_or_default();
     let major: u32 = file.version.trim_start_matches('{').split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0);
     let newf = major >= 17;
@@ -1390,7 +1501,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
     let (mats, mut pics, textured) = materials(d, newf);
     file.materials = mats;
     file.textured = textured;
-    file.tags = layer_names(d, newf);
+    (file.tags, file.layers) = layer_names(d, newf);
     let geometry_tag = |known: &HashMap<u32, Kind>, t: u16, i: usize| -> bool {
         if t == 0xFFFF {
             let n = d.get(i + 4..i + 6).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize).unwrap_or(0);
@@ -1399,10 +1510,10 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
         t & 0x8000 != 0 && matches!(known.get(&((t & 0x7FFF) as u32)), Some(Kind::Edge | Kind::Face | Kind::Instance))
     };
 
-    let new_reader = |known: &HashMap<u32, Kind>, at: usize, base: u32| Reader { d, p: at, counter: base, classes: known.clone(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old, log: false, jc: Vec::new(), jo: Vec::new() };
+    let new_reader = |known: &HashMap<u32, Kind>, at: usize, base: u32| Reader { d, p: at, counter: base, classes: known.clone(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
     // Pick the starting index from the cleanly-parsing prefix, then parse fully
     // (skipping undecodable items) with that one.
-    let try_bases = |known: &HashMap<u32, Kind>, at: usize, n: u32, bases: &mut dyn Iterator<Item = u32>| -> Option<(Reader, Vec<Slot>, usize)> {
+    let try_bases = |known: &HashMap<u32, Kind>, at: usize, n: u32, bases: &mut dyn Iterator<Item = u32>| -> Option<(Reader, Vec<Slot>, usize, u32)> {
         // every item takes at least two bytes (a short reference): a count the rest of the file can't hold is
         // a number read from the middle of something else (a double's high bytes, a long reference), #187
         if n as usize > d.len().saturating_sub(at) / 2 {
@@ -1444,13 +1555,16 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
         if count == 0 {
             return None;
         }
-        Some((r, items, good))
+        Some((r, items, good, base))
     };
 
     let mut i = 0usize;
     let mut last_counter = 1u32;
     // per definition: the object count when the previous list ended (its own object comes after)
     let mut floors: HashMap<u32, u32> = HashMap::new();
+    // lists with no definition header the reader knows: the model's own is the last one in the file; a 2017 file's
+    // definitions whose header carries more than the reader expects come out this way too, before it (#187)
+    let mut unheaded: Vec<(Entities, u32, u32)> = Vec::new();
     while i + 12 < d.len() {
         if gave_up() {
             break;
@@ -1464,7 +1578,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
         let n = u32::from_le_bytes(d[i + 6..i + 10].try_into().unwrap());
         let t = u16::from_le_bytes([d[i + 10], d[i + 11]]);
         if z == 0 && (1..=2_000_000).contains(&n) && x > 0 && x < 0x7FFF_FFFF && geometry_tag(&known, t, i + 10) {
-            if let Some((r, items, _)) = try_bases(&known, i + 10, n, &mut [x + 1, x + 2, x + 3].into_iter()) {
+            if let Some((r, items, _, _)) = try_bases(&known, i + 10, n, &mut [x + 1, x + 2, x + 3].into_iter()) {
                 for (k, v) in &r.classes {
                     known.insert(*k, *v);
                 }
@@ -1477,7 +1591,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
                 let name = (r.p..(r.p + 48).min(d.len().saturating_sub(4)))
                     .find(|&k| &d[k..k + 3] == b"\xff\xfe\xff")
                     .and_then(|k| {
-                        let mut nr = Reader { d, p: k, counter: 0, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old, log: false, jc: Vec::new(), jo: Vec::new() };
+                        let mut nr = Reader { d, p: k, counter: 0, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf, old, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
                         nr.cstring().ok()
                     })
                     .unwrap_or_default();
@@ -1494,7 +1608,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
             if let Some(xd) = def_header_id(d, i) {
                 let t = u16::from_le_bytes([d[i + 4], d[i + 5]]);
                 if geometry_tag(&known, t, i + 4) {
-                    if let Some((r, items, _)) = try_bases(&known, i + 4, x, &mut [xd + 1, xd + 2, xd + 3].into_iter()) {
+                    if let Some((r, items, _, _)) = try_bases(&known, i + 4, x, &mut [xd + 1, xd + 2, xd + 3].into_iter()) {
                         for (k, v) in &r.classes {
                             known.insert(*k, *v);
                         }
@@ -1519,20 +1633,37 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
             t0 == 0xFFFF && d.get(i + 10..i + 10 + nl).is_some_and(|nm| matches!(nm, b"CDimensionLinear" | b"CText"))
         };
         if (1..=2_000_000).contains(&n0) && (geometry_tag(&known, t0, i + 4) || opens_with_note()) && i > 0x100 {
-            if let Some((r, items, _)) = try_bases(&known, i + 4, n0, &mut (last_counter..last_counter.saturating_add(8192))) {
+            if let Some((r, items, _, base)) = try_bases(&known, i + 4, n0, &mut (last_counter..last_counter.saturating_add(8192))) {
                 for (k, v) in &r.classes {
                     known.insert(*k, *v);
                 }
+                let floor = last_counter;
                 last_counter = last_counter.max(r.counter);
                 if std::env::var_os("SKP_DEBUG").is_some() {
-                    eprintln!("root list @{i:#x} n={n0} end={:#x} base={:#x}", r.p, r.counter);
+                    eprintln!("root list @{i:#x} n={n0} end={:#x} counter={:#x} base={base:#x}", r.p, r.counter);
                 }
-                file.roots.push(resolve(&r, &items));
+                unheaded.push((resolve(&r, &items), base, floor));
                 i = r.p;
                 continue;
             }
         }
         i += 1;
+    }
+    // the last list is the model's own; the ones before it are definitions (placed by where they start, as the others
+    // are: their own object comes just before their list); one nothing places is a component SketchUp keeps unused
+    let mut maybe_defs: Vec<u32> = Vec::new();
+    if let Some((own, _, _)) = unheaded.pop() {
+        for (ents, base, floor) in unheaded.drain(..) {
+            let key = base.saturating_sub(1);
+            if key == 0 || file.definitions.contains_key(&key) {
+                file.roots.push(ents);
+                continue;
+            }
+            file.definitions.insert(key, (String::new(), ents));
+            floors.insert(key, floor);
+            maybe_defs.push(key);
+        }
+        file.roots.push(own);
     }
     if gave_up() {
         bail!("this SketchUp file looks damaged: SketchCraft couldn't make sense of its contents");
@@ -1549,7 +1680,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
         while i + 12 < d.len() && file.roots.len() < 16 && !gave_up() && !out_of_time() {
             let n = u32::from_le_bytes(d[i..i + 4].try_into().unwrap());
             if (1..=10_000).contains(&n) && annotation_tag(i + 4) {
-                if let Some((r, items, _)) = try_bases(&known, i + 4, n, &mut (1..8192)) {
+                if let Some((r, items, _, _)) = try_bases(&known, i + 4, n, &mut (1..8192)) {
                     file.roots.push(resolve(&r, &items));
                     i = r.p.max(i + 1);
                     continue;
@@ -1591,6 +1722,15 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
     for ents in &mut file.roots {
         for (d, _) in &mut ents.instances {
             *d = fix(*d);
+        }
+    }
+    {
+        let placed: HashSet<u32> = file.definitions.values().map(|d| &d.1).chain(file.roots.iter()).flat_map(|e| e.instances.iter().map(|(d, _)| *d)).collect();
+        for k in maybe_defs {
+            if !placed.contains(&k) {
+                // nothing places it: a component SketchUp keeps in the file unused (its "In Model" list), not drawn
+                file.definitions.remove(&k);
+            }
         }
     }
     // a lone material has no second one to learn its map index from: it is the one the faces name, if they name one
@@ -1636,36 +1776,16 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
     let mut summary = ImportSummary { version: file.version.clone(), ..Default::default() };
     let mut dims_skipped = 0usize;
     let mut texts = 0usize;
+    let mut screen_notes: Vec<String> = Vec::new();
     let s = DMat4::from_scale(DVec3::splat(INCH));
     let s_inv = DMat4::from_scale(DVec3::splat(1.0 / INCH));
 
-    // definitions -> components (geometry in meters)
-    let mut def_ids: HashMap<u32, Id> = HashMap::new();
-    for (&key, (_, ents)) in &file.definitions {
-        let id = m.new_id();
-        def_ids.insert(key, id);
-        let _ = ents;
-        let label = file.definitions[&key].0.clone();
-        let label = if label.is_empty() { format!("{name} part {}", def_ids.len()) } else { label };
-        m.definitions.insert(id, Definition { name: label, model: Default::default(), attrs: Default::default(), source: None, cuts: false, face_me: false });
-    }
-    for (&key, (_, ents)) in &file.definitions {
-        let mut dm = Model::default();
-        summary.faces += fill(&mut dm, ents, &file);
-        for (child, t) in &ents.instances {
-            if let Some(&cid) = def_ids.get(child) {
-                let iid = dm.new_id();
-                dm.instances.insert(iid, Instance { parent: None, def: cid, name: "part".into(), transform: s * *t * s_inv, tag: None, hidden: false, attrs: Default::default() });
-            }
-        }
-        // materials live on the document too, so the app can show their images
-        for (k, mat) in &dm.materials {
-            m.materials.entry(k.clone()).or_insert(mat.clone());
-        }
-        let id = def_ids[&key];
-        m.definitions.get_mut(&id).unwrap().model = std::sync::Arc::new(dm);
-    }
-
+    // How SketchUp's structure comes across (#201). A group (a definition SketchUp names "Group#n") and a component
+    // that only holds other placements become SketchCraft groups, nested as in the file, so every part inside can be
+    // opened and edited (SketchCraft opens one component at a time, not one inside another); the other components stay
+    // components, placed in those groups. Paint on a group or a placement goes onto the faces inside left at the default
+    // (a component painted differently in different places gets a copy for each paint).
+    let mut b = Build { file: &file, defs: HashMap::new(), needs: HashMap::new(), faces: 0, placed: 0 };
     // the model's own entities
     let gid = m.begin_group(name.to_string());
     let base = DMat4::from_translation(at);
@@ -1673,17 +1793,37 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
     let mut root_faces = 0;
     let mut attach_budget = ATTACH_WORK;
     for root in &file.roots {
-        let mut tmp = Model::default();
-        let n = fill(&mut tmp, root, &file);
+        let before = b.faces;
+        b.fill_into(m, root, gid, base, None);
+        let n = b.faces - before;
+        b.faces = before;
         root_faces += n;
         summary.faces += n;
-        merge_into(m, &tmp, gid, base);
         let to_world = |p: DVec3| at + p * INCH;
-        summary.skipped_annotations += root.dims_skipped + root.texts.len();
+        summary.skipped_annotations += root.dims_skipped;
         dims_skipped += root.dims_skipped;
-        texts += root.texts.len();
         for t in &root.texts {
-            summary.screen_texts += t.screen as usize;
+            let words: String = t.text.chars().take(2000).collect();
+            // a label with a leader: its words where SketchUp shows them, the leader to the point it marks (#200)
+            if let Some(p) = t.at {
+                let (tip, words_at) = (to_world(p), to_world(p + t.leader));
+                if tip.is_finite() && words_at.is_finite() && !words.trim().is_empty() {
+                    let id = m.new_id();
+                    m.annotations.push(Annotation::Text { id, at: words_at, text: words, leader: (t.leader.length() > 1e-9).then_some(tip) });
+                    summary.labels += 1;
+                    continue;
+                }
+            }
+            // screen text (pinned to SketchUp's window): set above the model once it is all in, below
+            if t.screen {
+                summary.screen_texts += 1;
+                if !words.trim().is_empty() {
+                    screen_notes.push(words);
+                }
+                continue;
+            }
+            summary.skipped_annotations += 1;
+            texts += 1;
             if summary.skipped_labels.len() < MAX_LISTED_LABELS {
                 summary.skipped_labels.push(t.text.chars().take(200).collect());
             }
@@ -1691,6 +1831,12 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
         // what one attempt to attach an end costs (a walk over the vertices, then the edges)
         let cost = 2 * geometry_size(m) + 1;
         for dim in &root.dims {
+            // a dimension on a tag SketchUp hides (a set of construction dimensions, say) is left out: SketchCraft's
+            // dimensions carry no tag, so it would show
+            if file.layers.get(&dim.layer).is_some_and(|(_, hidden)| *hidden) {
+                summary.hidden_dimensions += 1;
+                continue;
+            }
             let (a, b, off) = (to_world(dim.a), to_world(dim.b), dim.offset * INCH);
             if !(a.is_finite() && b.is_finite() && off.is_finite()) {
                 continue;
@@ -1719,23 +1865,33 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
                 summary.labels += 1;
             }
         }
-        for (child, t) in &root.instances {
-            if let Some(&cid) = def_ids.get(child) {
-                let iid = m.new_id();
-                m.instances.insert(iid, Instance { parent: None, def: cid, name: format!("{name} part"), transform: base * s * *t * s_inv, tag: None, hidden: false, attrs: Default::default() });
-                placed += 1;
-            }
+        for (i, (child, t)) in root.instances.iter().enumerate() {
+            let own = root.instance_materials.get(i).copied().filter(|k| file.materials.contains_key(k));
+            b.place(m, *child, base * s * *t * s_inv, gid, own, root.instance_layers.get(i).copied().unwrap_or(0), 0);
         }
     }
+    placed += b.placed;
     m.active_group = None;
     if placed == 0 && root_faces == 0 {
         // nothing in the model's own list draws (no list found, or only loose
         // lines): show every definition that nothing else places
         let used: HashSet<u32> = file.definitions.values().flat_map(|(_, e)| e.instances.iter().map(|(d, _)| *d)).collect();
-        for key in file.definitions.keys().filter(|k| !used.contains(k)) {
-            let iid = m.new_id();
-            m.instances.insert(iid, Instance { parent: None, def: def_ids[key], name: name.to_string(), transform: base, tag: None, hidden: false, attrs: Default::default() });
-            placed += 1;
+        let before = b.placed;
+        for &key in file.definitions.keys().filter(|k| !used.contains(k)) {
+            b.place(m, key, base, gid, None, 0, 0);
+        }
+        placed += b.placed - before;
+    }
+    summary.faces += b.faces;
+    // screen texts: SketchUp pins them to its window, SketchCraft has no such place, so they stand above the model's
+    // back left corner, one over the other, where they can be read and moved
+    if !screen_notes.is_empty() {
+        // a model with nothing in it: at the import point
+        let (lo, hi) = m.world_bounds().unwrap_or((at, at));
+        for (i, words) in screen_notes.into_iter().enumerate() {
+            let id = m.new_id();
+            m.annotations.push(Annotation::Text { id, at: DVec3::new(lo.x, hi.y, hi.z + 0.3 + 0.3 * i as f64), text: words, leader: None });
+            summary.labels += 1;
         }
     }
     summary.report = build_report(&file, &summary, dims_skipped, texts);
@@ -1744,6 +1900,162 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
     summary.placed = placed;
     summary.group = gid;
     Ok(summary)
+}
+
+/// The most faces groups may be unfolded into (a group SketchUp copied many times is a copy of its geometry each time);
+/// past it, groups come across as components (placed, not copied) like the rest.
+const MAX_UNFOLDED_FACES: usize = 1_000_000;
+/// How deep placements may nest (a damaged file could loop).
+const MAX_NESTING: usize = 64;
+
+/// Turns the file's definitions and placements into components and groups (see `import`).
+struct Build<'f> {
+    file: &'f SkpFile,
+    /// components made so far: (the file's definition, the paint its default faces take) -> component
+    defs: HashMap<(u32, Option<u32>), Id>,
+    /// whether a definition has faces left at the default anywhere inside (so a placement's paint matters)
+    needs: HashMap<u32, bool>,
+    /// faces made in components and unfolded groups
+    faces: usize,
+    /// the model's own placements (a group unfolded or a component placed, at the top: what `placed` reports)
+    placed: usize,
+}
+
+impl Build<'_> {
+    /// A tag the file names (by map index), recorded on `m` with SketchUp's visibility; None for the default tag.
+    fn tag(&self, m: &mut Model, layer: u32) -> Option<String> {
+        let (name, hidden) = self.file.layers.get(&layer)?;
+        m.tags.entry(name.clone()).or_insert(!*hidden);
+        Some(name.clone())
+    }
+
+    /// A list's untagged faces (with its loose lines), and its faces on each tag: SketchCraft tags groups and
+    /// components, not faces, so faces drawn on a tag come across in a group of their own carrying it.
+    fn split(&self, e: &Entities) -> (Entities, Vec<(u32, Entities)>) {
+        let mut plain = Entities { lines: e.lines.clone(), ..Default::default() };
+        let mut tagged: BTreeMap<u32, Entities> = BTreeMap::new();
+        for f in &e.faces {
+            if self.file.layers.contains_key(&f.layer) {
+                tagged.entry(f.layer).or_default().faces.push(f.clone());
+            } else {
+                plain.faces.push(f.clone());
+            }
+        }
+        (plain, tagged.into_iter().collect())
+    }
+
+    /// Fill a list's faces into `m` (inside `parent`, at `t`): the untagged ones in `parent` itself, the tagged ones in
+    /// a group per tag inside it.
+    fn fill_into(&mut self, m: &mut Model, e: &Entities, parent: Id, t: DMat4, paint: Option<u32>) {
+        let file = self.file;
+        let (plain, tagged) = self.split(e);
+        let mut tmp = Model::default();
+        self.faces += fill(&mut tmp, &plain, file, paint);
+        merge_into(m, &tmp, parent, t);
+        for (layer, ents) in tagged {
+            let Some(name) = self.tag(m, layer) else { continue };
+            let gid = m.new_id();
+            m.groups.insert(gid, crate::model::Group { name: name.clone(), parent: Some(parent), tag: Some(name), ..Default::default() });
+            let mut tmp = Model::default();
+            self.faces += fill(&mut tmp, &ents, file, paint);
+            merge_into(m, &tmp, gid, t);
+        }
+    }
+
+    /// A group: SketchUp's own groups, and components that hold only other placements (wrappers such as a whole bed)
+    fn is_group(&self, key: u32) -> bool {
+        self.file.definitions.get(&key).is_some_and(|(n, e)| n.starts_with("Group#") || (e.faces.is_empty() && !e.instances.is_empty()))
+    }
+
+    fn needs_paint(&mut self, key: u32, depth: usize) -> bool {
+        if let Some(&n) = self.needs.get(&key) {
+            return n;
+        }
+        self.needs.insert(key, false); // a loop in a damaged file ends here
+        let Some((_, e)) = self.file.definitions.get(&key) else { return false };
+        let mats = &self.file.materials;
+        let mut n = e.faces.iter().any(|f| !mats.contains_key(&f.material));
+        if !n && depth < MAX_NESTING {
+            let kids: Vec<u32> = e.instances.iter().enumerate().filter(|(i, _)| !e.instance_materials.get(*i).is_some_and(|k| mats.contains_key(k))).map(|(_, (c, _))| *c).collect();
+            n = kids.into_iter().any(|c| self.needs_paint(c, depth + 1));
+        }
+        self.needs.insert(key, n);
+        n
+    }
+
+    /// The component for a definition with the faces left at the default painted `paint`.
+    fn component(&mut self, m: &mut Model, key: u32, paint: Option<u32>, depth: usize) -> Option<Id> {
+        let paint = paint.filter(|_| self.needs_paint(key, depth));
+        if let Some(&id) = self.defs.get(&(key, paint)) {
+            return Some(id);
+        }
+        let file = self.file;
+        let (label, ents) = file.definitions.get(&key)?;
+        let id = m.new_id();
+        self.defs.insert((key, paint), id);
+        let label = if label.is_empty() { format!("Component {}", self.defs.len()) } else { label.clone() };
+        m.definitions.insert(id, Definition { name: label, model: Default::default(), attrs: Default::default(), source: None, cuts: false, face_me: false });
+        let mut dm = Model::default();
+        let (plain, tagged) = self.split(ents);
+        self.faces += fill(&mut dm, &plain, file, paint);
+        for (layer, part) in tagged {
+            let Some(name) = self.tag(&mut dm, layer) else { continue };
+            let gid = dm.begin_group(name.clone());
+            dm.groups.get_mut(&gid).unwrap().tag = Some(name);
+            self.faces += fill(&mut dm, &part, file, paint);
+            dm.active_group = None;
+        }
+        if depth < MAX_NESTING {
+            for (i, (child, t)) in ents.instances.iter().enumerate() {
+                let own = ents.instance_materials.get(i).copied().filter(|k| file.materials.contains_key(k)).or(paint);
+                if let Some(cid) = self.component(m, *child, own, depth + 1) {
+                    let tag = self.tag(&mut dm, ents.instance_layers.get(i).copied().unwrap_or(0));
+                    let iid = dm.new_id();
+                    let s = DMat4::from_scale(DVec3::splat(INCH));
+                    dm.instances.insert(iid, Instance { parent: None, def: cid, name: "part".into(), transform: s * *t * s.inverse(), tag, hidden: false, attrs: Default::default() });
+                }
+            }
+        }
+        for (k, v) in &dm.tags {
+            m.tags.entry(k.clone()).or_insert(*v);
+        }
+        // materials live on the document too, so the app can show their images
+        for (k, mat) in &dm.materials {
+            m.materials.entry(k.clone()).or_insert(mat.clone());
+        }
+        m.definitions.get_mut(&id).unwrap().model = std::sync::Arc::new(dm);
+        Some(id)
+    }
+
+    /// A placement of `key` at `t` (metres, in the model) inside group `parent`: a group unfolded there, or a component
+    /// placed there.
+    fn place(&mut self, m: &mut Model, key: u32, t: DMat4, parent: Id, paint: Option<u32>, layer: u32, depth: usize) {
+        let file = self.file;
+        let Some((label, ents)) = file.definitions.get(&key) else { return };
+        let tag = self.tag(m, layer);
+        if self.is_group(key) && depth < MAX_NESTING && self.faces < MAX_UNFOLDED_FACES {
+            let gid = m.new_id();
+            let name = if label.starts_with("Group#") || label.is_empty() { "Group".to_string() } else { label.clone() };
+            // the group keeps the placement's axes, as SketchUp's do (editing it draws on them)
+            let (o, x, y) = (t.w_axis.truncate(), t.x_axis.truncate().normalize_or_zero(), t.y_axis.truncate().normalize_or_zero());
+            let axes = (x.length() > 0.5 && y.length() > 0.5 && x.dot(y).abs() < 1e-6).then(|| [o.to_array(), x.to_array(), y.to_array()]);
+            m.groups.insert(gid, crate::model::Group { name, parent: Some(parent), axes, tag, ..Default::default() });
+            self.placed += (depth == 0) as usize;
+            self.fill_into(m, ents, gid, t, paint);
+            let s = DMat4::from_scale(DVec3::splat(INCH));
+            for (i, (child, ct)) in ents.instances.iter().enumerate() {
+                let own = ents.instance_materials.get(i).copied().filter(|k| file.materials.contains_key(k)).or(paint);
+                self.place(m, *child, t * s * *ct * s.inverse(), gid, own, ents.instance_layers.get(i).copied().unwrap_or(0), depth + 1);
+            }
+            return;
+        }
+        if let Some(cid) = self.component(m, key, paint, depth) {
+            let iid = m.new_id();
+            let name = if label.is_empty() { "part".to_string() } else { label.clone() };
+            m.instances.insert(iid, Instance { parent: Some(parent), def: cid, name, transform: t, tag, hidden: false, attrs: Default::default() });
+            self.placed += (depth == 0) as usize;
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -1764,6 +2076,8 @@ pub struct ImportSummary {
     pub dimensions_unattached: usize,
     /// of the skipped annotations, screen texts (fixed to the window, so with no place in the model)
     pub screen_texts: usize,
+    /// dimensions left out because SketchUp hides their tag
+    pub hidden_dimensions: usize,
     /// the words of the text labels left out (the first `MAX_LISTED_LABELS`), so they can be added by hand
     pub skipped_labels: Vec<String>,
     /// what came across and what did not, for the person to read (the app's report after an import)
@@ -1815,22 +2129,25 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
         let items = if said.is_empty() { lost.clone() } else { said };
         skip("textures", Some(lost.len()), "the picture is missing, too big or can't be read, so the material keeps its color", items);
     }
-    let labels = texts.saturating_sub(s.screen_texts);
+    let labels = texts;
     if labels > 0 {
         skip("text labels", Some(labels), "SketchUp text isn't placed in the model yet; the words are listed so you can add them by hand", s.skipped_labels.clone());
     }
     if s.screen_texts > 0 {
-        skip("screen texts", Some(s.screen_texts), "they are fixed to SketchUp's window, so they have no place in the model", Vec::new());
+        skip("screen texts", Some(s.screen_texts), "SketchUp pins them to its window; they are set above the model as labels instead", Vec::new());
     }
     if dims_skipped > 0 {
         skip("dimensions", Some(dims_skipped), "an end sits on geometry that wasn't read, so they can't be placed", Vec::new());
+    }
+    if s.hidden_dimensions > 0 {
+        skip("dimensions on hidden tags", Some(s.hidden_dimensions), "SketchUp hides their tags; SketchCraft's dimensions can't be tagged, so they are left out rather than shown", Vec::new());
     }
     if s.dimensions_unattached > 0 {
         skip("dimension ends", Some(s.dimensions_unattached), "they sit on nothing that came across, so those dimensions keep fixed points and don't follow edits", Vec::new());
     }
     // the default tag is always there; any other one is the person's
     let tags: Vec<String> = file.tags.iter().filter(|t| !t.is_empty() && t.as_str() != "Layer0").cloned().collect();
-    if !tags.is_empty() {
+    if !tags.is_empty() && file.layers.is_empty() {
         skip("tags", Some(tags.len()), "SketchUp tags (layers) aren't imported yet, so everything lands untagged", tags.into_iter().take(MAX_LISTED_LABELS).collect());
     }
     r
@@ -1850,18 +2167,22 @@ fn geometry_size(m: &Model) -> usize {
     m.instances.values().fold(own, |n, i| n.saturating_add(m.definitions.get(&i.def).map_or(0, |d| d.model.vertices.len() + d.model.edges.len())))
 }
 
-/// Add faces and loose lines (inches -> meters) to a model, in bulk.
-fn fill(m: &mut Model, e: &Entities, file: &SkpFile) -> usize {
+/// Add faces and loose lines (inches -> meters) to a model, in bulk. `inherit`: the material a face left at the default
+/// takes (the paint on the group or component it is in, SketchUp's way), laid out on SketchUp's default axes.
+fn fill(m: &mut Model, e: &Entities, file: &SkpFile, inherit: Option<u32>) -> usize {
+    // the material each face shows, and whether it is the face's own (with the face's own texture mapping)
+    let shown = |f: &SkpFace| if file.materials.contains_key(&f.material) { (Some(f.material), true) } else { (inherit.filter(|k| file.materials.contains_key(k)), false) };
     let mut keys: HashMap<u32, String> = HashMap::new();
     for f in &e.faces {
-        if keys.contains_key(&f.material) {
+        let Some(mat) = shown(f).0 else { continue };
+        if keys.contains_key(&mat) {
             continue;
         }
-        if let Some((name, rgb)) = file.materials.get(&f.material) {
+        if let Some((name, rgb)) = file.materials.get(&mat) {
             let key = format!("skp:{name}");
-            let texture = file.textures.get(&f.material).map(|t| crate::model::Texture { data: t.data.clone(), width: t.tile, height: t.tile * t.aspect, project: None, origin: None });
+            let texture = file.textures.get(&mat).map(|t| crate::model::Texture { data: t.data.clone(), width: t.tile, height: t.tile * t.aspect, project: None, origin: None });
             m.materials.entry(key.clone()).or_insert(crate::model::Material { color: *rgb, texture, opacity: 1.0, ..Default::default() });
-            keys.insert(f.material, key);
+            keys.insert(mat, key);
         }
     }
     let group = m.active_group;
@@ -1869,12 +2190,49 @@ fn fill(m: &mut Model, e: &Entities, file: &SkpFile) -> usize {
     for f in &e.faces {
         let outer: Vec<DVec3> = f.outer.iter().map(|p| *p * INCH).collect();
         let holes: Vec<Vec<DVec3>> = f.holes.iter().map(|h| h.iter().map(|p| *p * INCH).collect()).collect();
-        mesh.face(&outer, &holes, keys.get(&f.material).cloned());
+        // a textured face keeps its picture's place at each corner, in its own definition's space, so the picture turns
+        // and moves with every placement of the component (SketchUp's axes and the face's own mapping, `texture_map`)
+        let (mat, own) = shown(f);
+        let key = mat.and_then(|k| keys.get(&k).cloned());
+        match mat.and_then(|k| file.textures.get(&k)).map(|t| (t.tile, t.tile * t.aspect)) {
+            Some(tile) => {
+                let map = texture_map(f.normal, if own { f.map } else { None }, tile);
+                mesh.face_mapped(&outer, &holes, key, Some(&map));
+            }
+            None => mesh.face(&outer, &holes, key),
+        }
     }
     for (a, b, soft) in &e.lines {
         mesh.line(*a * INCH, *b * INCH, *soft);
     }
     mesh.finish().0
+}
+
+/// The axes SketchUp lays a face's picture along by default (and its mapping's (a, b) are measured on): on a face
+/// that looks up or down, red and green; on any other, level along the face (blue x the normal) and up it.
+pub fn texture_axes(n: DVec3) -> (DVec3, DVec3) {
+    let n = n.normalize_or_zero();
+    if n.z.abs() > 0.999 {
+        return (DVec3::X, DVec3::Y);
+    }
+    let u = DVec3::Z.cross(n).normalize();
+    (u, n.cross(u))
+}
+
+/// Where a point (metres, in the face's own definition) lands on the picture, in tiles: SketchUp's axes for the face's
+/// plane, then its mapping when the file gives one (in inches; see `TexRec`), over the tile's size (metres).
+pub fn texture_map(normal: DVec3, map: Option<[f64; 9]>, tile: (f64, f64)) -> impl Fn(DVec3) -> [f32; 2] {
+    let (u_ax, v_ax) = texture_axes(normal);
+    let m = map.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    let (w, h) = (tile.0.max(1e-9), tile.1.max(1e-9));
+    move |p: DVec3| {
+        let (a, b) = (p.dot(u_ax) / INCH, p.dot(v_ax) / INCH);
+        let q = a * m[2] + b * m[5] + m[8];
+        let q = if q.abs() > 1e-9 { q } else { 1.0 };
+        let u = (a * m[0] + b * m[3] + m[6]) / q;
+        let v = (a * m[1] + b * m[4] + m[7]) / q;
+        [(u * INCH / w) as f32, (v * INCH / h) as f32]
+    }
 }
 
 /// Copy a model's geometry into `m` under group `gid`, transformed.
@@ -1891,15 +2249,31 @@ fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4) {
     for (k, mat) in &src.materials {
         m.materials.entry(k.clone()).or_insert(mat.clone());
     }
+    // a mirroring placement (a left leg copied from a right one) turns faces inside out: their loops are reversed back
+    let mirrored = t.determinant() < 0.0;
+    let ring = |r: &Vec<Id>| -> Vec<Id> {
+        let mut v: Vec<Id> = r.iter().map(|v| map[v]).collect();
+        if mirrored {
+            v.reverse();
+        }
+        v
+    };
+    let corners = |r: &Vec<[f32; 2]>| -> Vec<[f32; 2]> {
+        let mut v = r.clone();
+        if mirrored {
+            v.reverse();
+        }
+        v
+    };
     for f in src.faces.values() {
         m.insert_face(Face {
-            outer: f.outer.iter().map(|v| map[v]).collect(),
-            holes: f.holes.iter().map(|h| h.iter().map(|v| map[v]).collect()).collect(),
+            outer: ring(&f.outer),
+            holes: f.holes.iter().map(ring).collect(),
             material: f.material.clone(),
             group: Some(gid),
             hidden: false,
             tex: None,
-            uv: None,
+            uv: f.uv.as_ref().map(|u| crate::model::FaceUv { outer: corners(&u.outer), holes: u.holes.iter().map(corners).collect() }),
             vcol: None,
             uv2: None,
         });
