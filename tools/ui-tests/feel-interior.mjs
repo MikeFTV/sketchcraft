@@ -129,7 +129,8 @@ await story('lenses and walking', async () => {
   await p.keyboard.up('ArrowUp');
   await wait(200);
   const b = await eye();
-  check(Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.2 && near(b[2], a[2], 0.05), `Walk, hold ↑: you walk forward, at the same height (moved ${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(2)} m, height ${a[2].toFixed(2)} -> ${b[2].toFixed(2)})`);
+  // you walk at eye height (the default 1.68 m): where the walk started from (the view's height) doesn't matter
+  check(Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.2 && near(b[2], 1.68, 0.05), `Walk, hold ↑: you walk forward, at eye height (moved ${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(2)} m, height ${a[2].toFixed(2)} -> ${b[2].toFixed(2)})`);
   void busy;
   void makeChair;
 });
