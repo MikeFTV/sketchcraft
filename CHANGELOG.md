@@ -6,11 +6,62 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Select edge loops and rings, grow and shrink the selection.** With Select, **Option/Alt+click** an edge to add its
+  edge loop (round a cylinder's rim, along a row of a grid, the four top edges of a box) and **Option/Alt+Shift+click**
+  to add its ring (the edges across a strip of quads). **Edit › Grow selection** (⌘= / Ctrl+=) and **Shrink
+  selection** (⌘- / Ctrl+-) take a step of neighbours. Agents use `select_loop`, `select_ring` and `select_grow`.
+  (#312)
+- **Insert Loop on ordinary geometry.** **Tools › Insert Loop**: hover an edge to see the loop it would cut across
+  its strip of four-sided faces, click to cut it. Type a count first (`3`) for that many evenly spaced loops, or a
+  fraction (`0.25`) for one loop that far along. Round a pushed cylinder, along the sides of a box, across a grid;
+  closed solids stay closed, paint follows the split faces, and Undo is one step. Agents use `insert_loop`. (#313)
+- **Inset.** **Tools › Inset**: click a face, move in and click, or type a distance (`0.1`), or a distance and a depth
+  (`0.1, -0.05`) to inset and sink it in one step: panels, window frames, buttons, recesses. Click one of several
+  picked faces to inset them as one region (no wall between neighbours); hold Option/Alt at that click to inset each
+  on its own. Solids stay closed and paint carries to the border. Agents use `inset`. (#314)
+- **Push/Pull several faces at once.** Pick faces (a loop, a ring, every other side of a cylinder), then Push/Pull one
+  of them: they all go, as one block along their average normal with walls only round its outline; hold Shift at
+  that click to push each along its own normal. Typed distances work as for one face. Agents use `extrude_faces`.
+  (#315)
+- **Tools › Mesh: merge, merge by distance, collapse, dissolve.** Merge the picked points (or the ends of picked edges)
+  at their centre; merge every point within 0.1 mm of another (for messy SketchUp, OBJ and FBX imports); collapse an
+  edge to a point; dissolve edges so the flat faces either side become one. Faces that end up with no area are removed
+  and bent ones are folded flat. Agents use `merge_vertices`, `merge_by_distance`, `collapse_edge` and `dissolve`.
+  (#316)
+- **Knife.** **Tools › Knife**: click points across faces (they snap to corners, midpoints and edges), Enter cuts.
+  A cut runs straight across each face and on over the edge into the next. **Shift+Enter** cuts through, splitting
+  every face behind along the view as well. Backspace takes the last point back, Esc cancels. Solids stay closed.
+  Agents use `knife`. (#317)
+- **Follow Me is easier to find and use.** It's named **Follow Me: sweep (extrude) a profile along a path**, so
+  searching for "sweep" or "extrude" finds it. With nothing picked, click the profile first and then the path: a line,
+  arc or curve that needn't touch the profile (a loose line takes every line joined to it). The profile moves to the
+  path's start, square to it, so a circle drawn anywhere and a 3D polyline make a clean closed pipe. Selecting the
+  path first still works, as in SketchUp. Agents use `follow_me` with `align: true`. (#319)
+- **Render with Blender.** File › Render… has a **Render with Blender** button: the same view, size, quality and sun,
+  rendered by Blender's Cycles in the background (on the graphics card when there is one), with progress, Stop and
+  Save PNG. SketchCraft finds Blender in the usual places (or `SKETCHCRAFT_BLENDER`); without it, the button says where
+  to get it. The script Blender runs, `blender_render.py`, ships with the app and is short and commented. Glass and
+  glowing materials now export to .glb as glass and lights, so they read right in Blender and other glTF viewers.
+  (#318)
+- **File › Render with Blender…** opens the Render window and starts Blender's render of the current view right away
+  (the same as its Render with Blender button). (#318)
+- **Side panels can be resized.** Drag a side panel's inner edge (the Outliner, the Entity Info side, the Vertical
+  layout's sidebar, the Classic tray) to make it wider or narrower; the arrow keys do it too when the edge has focus,
+  and a double-click puts it back. The width is kept between sessions, from 180 px up to half the window. (#338)
+- **The tool bar can be made taller.** Along the bottom or the top, drag the small handle on the bar's edge for a
+  second (or third) row of tools, so fewer of them are under "more"; a double-click shows every tool, and again goes
+  back to one row. The rows are kept between sessions. (#338)
+- **The paint color sits beside the Paint Bucket** in the tool bar, in every layout, so the tool and the color it
+  paints with are together. (#338)
+
 ### Fixed
 - **Submenus show again in the desktop app.** In 0.3.12 the View menu grew taller than a laptop-height window, so it
   scrolls, and the Mac app's web view (WebKit, as in Safari) didn't draw a submenu opened from a scrolled menu. Every
   View submenu stayed invisible, so **View › Language** couldn't be changed, nor Workspaces, Face style, Background,
   Toolbar layout or Scroll wheel. Submenus are now drawn on their own, outside the menu they open from.
+- **Zoom Extents shows loose lines too.** A line with no face near it (a path for Follow Me, a sketch) could end up
+  off-screen after Zoom Extents, which only looked at faces. Lines now count, for the whole model and for a selection.
 
 ## [0.3.12] - 2026-11-28
 

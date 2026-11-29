@@ -22,7 +22,7 @@ $status: 33px;
 
   /* the tray is the right column (and takes the left panel's place: the column stays, at 0) */
   &.tray-on {
-    grid-template-columns: 0 minmax(0, 1fr) clamp(260px, 30vw, 440px);
+    grid-template-columns: 0 minmax(0, 1fr) var(--right-w, clamp(260px, 30vw, 440px));
   }
 
   .su-top {

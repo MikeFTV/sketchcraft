@@ -30,7 +30,7 @@ input {
 
 .app {
   display: grid;
-  grid-template-columns: 248px 1fr 272px;
+  grid-template-columns: var(--left-w, 248px) 1fr var(--right-w, 272px);
   grid-template-rows: 52px 1fr;
   height: 100%;
 }

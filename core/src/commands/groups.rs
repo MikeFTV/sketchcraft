@@ -135,6 +135,18 @@ impl Engine {
                 let (faces, edges) = m.connected(id, all)?;
                 json!({"faces": faces, "edges": edges})
             }
+            Command::SelectLoop { edge, face, toward } => json!({"edges": m.select_loop(edge, face, toward.map(v3))?}),
+            Command::SelectRing { edge } => {
+                let (edges, closed) = m.select_ring_closed(edge)?;
+                json!({"edges": edges, "closed": closed})
+            }
+            Command::SelectGrow { ids, shrink, steps } => {
+                if steps > 1000 {
+                    bail!("grow or shrink by at most 1000 steps at once");
+                }
+                let (faces, edges, points) = m.select_grow(&ids, shrink, steps)?;
+                json!({"faces": faces, "edges": edges, "points": points})
+            }
             Command::SameAs { material, tag, by } => {
                 let ctx = m.active_group;
                 if by == "tag" {

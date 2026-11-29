@@ -5,6 +5,92 @@ use super::*;
 
 impl Engine {
     pub(super) fn run_rendering(&mut self, cmd: Command) -> Result<Value> {
+        match cmd {
+            Command::BlenderInfo { blender } => {
+                return Ok(match crate::blender::find(blender.as_deref()) {
+                    Some(p) => match crate::blender::version(&p) {
+                        Ok(v) => json!({"found": true, "path": p, "version": v}),
+                        Err(e) => json!({"found": false, "path": p, "error": e.to_string()}),
+                    },
+                    None => json!({"found": false, "get": "https://www.blender.org/download/"}),
+                });
+            }
+            Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, sky_strength, exposure, denoise, ground, ground_color, background, opts } => {
+                let Some(path) = crate::blender::find(blender.as_deref()) else {
+                    bail!("Blender isn't installed where SketchCraft looks. Get it free from blender.org/download, or point SketchCraft at it.");
+                };
+                let laid = self.laid_out_view().map(|v| v.model);
+                let model: &Model = laid.as_ref().unwrap_or(&self.model);
+                if date.is_some() || time.is_some() {
+                    let s = sun_at(model, date.as_deref(), time.as_deref(), utc_offset)?;
+                    if s.altitude < 1.0 {
+                        bail!("the sun is down then ({:.0}° below the horizon); pick a daytime hour", -s.altitude);
+                    }
+                    sun_azimuth = Some(s.azimuth);
+                    sun_altitude = s.altitude;
+                }
+                let camera = crate::pt::camera(model, &opts);
+                let az = sun_azimuth.unwrap_or_else(|| {
+                    // the photoreal render's three-quarter light: over the camera's right shoulder
+                    let back = glam::DVec3::from(camera.eye) - glam::DVec3::from(camera.target);
+                    back.x.atan2(back.y).to_degrees() + 45.0
+                });
+                let sun = crate::pt::sun_dir(az, sun_altitude);
+                let mut extra = json!({
+                    "sun_strength": sun_strength.clamp(0.0, 100.0), "sky_strength": sky_strength.clamp(0.0, 10.0),
+                    "exposure": exposure.clamp(0.01, 64.0), "denoise": denoise, "ground": ground,
+                });
+                if let Some(c) = ground_color.as_deref() {
+                    extra["ground_color"] = json!(hex_rgb(c)?);
+                }
+                if let Some(c) = background.as_deref() {
+                    extra["background"] = json!(hex_rgb(c)?);
+                }
+                // a new render replaces the last (stopping it if it's still going)
+                self.blender_job = None;
+                let job = crate::blender::start(crate::blender::Setup {
+                    blender: &path,
+                    model,
+                    eye: camera.eye,
+                    target: camera.target,
+                    fov: camera.fov,
+                    sun: sun.to_array(),
+                    width: opts.width.clamp(16, 8192),
+                    height: opts.height.clamp(16, 8192),
+                    samples: samples.clamp(1, 16384),
+                    extra,
+                })?;
+                self.blender_job = Some(job);
+                return Ok(json!({"started": true, "blender": path, "samples": samples.clamp(1, 16384)}));
+            }
+            Command::BlenderStatus => {
+                let Some(job) = self.blender_job.as_mut() else { return Ok(json!({"running": false})) };
+                let ended = job.poll().cloned();
+                let p = job.progress.lock().map(|p| p.clone()).unwrap_or_default();
+                let mut r = json!({"running": ended.is_none(), "sample": p.sample, "samples": p.samples, "stage": p.stage, "seconds": job.started.elapsed().as_secs_f64()});
+                match ended {
+                    Some(Ok(())) => {
+                        r["image"] = json!(job.image()?);
+                        if job.blend.is_file() {
+                            r["blend"] = json!(job.blend);
+                        }
+                    }
+                    Some(Err(e)) => r["error"] = json!(e),
+                    None => {}
+                }
+                return Ok(r);
+            }
+            Command::BlenderStop => {
+                if let Some(job) = self.blender_job.as_mut() {
+                    job.stop();
+                }
+                return Ok(json!({}));
+            }
+            other => return self.run_rendering_model(other),
+        }
+    }
+
+    fn run_rendering_model(&mut self, cmd: Command) -> Result<Value> {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Photoreal { out, samples, bounces, mut sun_azimuth, mut sun_altitude, sun_strength, denoise, exposure, sky_strength, background, ground, ground_color, warmth, date, time, utc_offset, progressive, opts } => {

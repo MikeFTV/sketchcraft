@@ -5,11 +5,11 @@
 
 .app {
   &.no-left {
-    grid-template-columns: 0 1fr 272px;
+    grid-template-columns: 0 1fr var(--right-w, 272px);
   }
 
   &.no-right {
-    grid-template-columns: 248px 1fr 0;
+    grid-template-columns: var(--left-w, 248px) 1fr 0;
   }
 
   &.no-left.no-right {
@@ -41,7 +41,7 @@
   }
 
   &.panels-right {
-    grid-template-columns: minmax(0, 1fr) clamp(185px, 24vw, 288px);
+    grid-template-columns: minmax(0, 1fr) var(--right-w, clamp(185px, 24vw, 288px));
     grid-template-rows: 52px minmax(0, 3fr) minmax(0, 2fr);
 
     &.no-left.no-right {

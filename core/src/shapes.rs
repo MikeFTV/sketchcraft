@@ -106,6 +106,35 @@ impl Model {
 
     /// Sweep a profile face along a path (cornice along a roof edge, a handrail,
     /// a curb). `closed` paths connect back to the start. Returns the new faces.
+    /// Move a profile face to the start of a path (its end nearer the profile; a closed path's corner nearest it),
+    /// turned square to the path there, centred on it. Follow Me's "the profile needn't touch the path".
+    pub fn align_profile(&mut self, fid: Id, path: &[DVec3], closed: bool) -> Result<()> {
+        if path.len() < 2 {
+            bail!("the path needs at least two points");
+        }
+        let prof = self.pts(&self.face(fid)?.outer.clone());
+        let (pn, pc) = (geom::newell(&prof), geom::centroid(&prof));
+        let (start, next) = if closed {
+            let i = (0..path.len()).min_by(|&i, &j| path[i].distance(pc).total_cmp(&path[j].distance(pc))).unwrap();
+            (path[i], path[(i + 1) % path.len()])
+        } else if path.last().unwrap().distance(pc) < path[0].distance(pc) {
+            (path[path.len() - 1], path[path.len() - 2])
+        } else {
+            (path[0], path[1])
+        };
+        let dir = (next - start).normalize_or_zero();
+        if dir == DVec3::ZERO || pn == DVec3::ZERO {
+            bail!("the path or the profile has no direction");
+        }
+        // turn the profile's normal onto the path's direction (either way round: the side it already faces), then put
+        // its centre on the path's start
+        let to = if pn.dot(dir) < 0.0 { -dir } else { dir };
+        let q = glam::DQuat::from_rotation_arc(pn, to);
+        let t = glam::DMat4::from_translation(start) * glam::DMat4::from_quat(q) * glam::DMat4::from_translation(-pc);
+        self.transform(&[fid], t)?;
+        Ok(())
+    }
+
     pub fn follow_me(&mut self, fid: Id, path: &[DVec3], closed: bool) -> Result<Vec<Id>> {
         let f = self.face(fid)?.clone();
         let mut w: Vec<DVec3> = path.to_vec();
