@@ -221,7 +221,7 @@ export default function Viewport(props: Props) {
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
   // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current });
+  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live });
 
   // ---------------------------------------------------------------- setup
   useEffect(() => {
@@ -3682,6 +3682,12 @@ export default function Viewport(props: Props) {
           await L.run({ cmd: "close" });
           return;
         }
+      }
+      // Option/Alt+click on an edge adds its edge loop, with Shift its ring (as Alt adds anything else to the selection)
+      if (he != null && e.altKey && !e.ctrlKey && !e.metaKey) {
+        const r = await exec(e.shiftKey ? { cmd: "select_ring", edge: he } : { cmd: "select_loop", edge: he });
+        if (r.ok) L.setSel(combine(sel, { ...EMPTY, edges: r.edges as number[] }, "add"));
+        return;
       }
       if (he != null) return L.setSel(combine(sel, { ...EMPTY, edges: curveOf(he) }, selMode(e)));
       if (h) {

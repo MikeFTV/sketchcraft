@@ -103,6 +103,8 @@ export const MENUS: Menu[] = [
       SEP,
       act("edit.selectall", "menu.selectAll"),
       act("edit.selectnone", "menu.selectNone"),
+      act("edit.growsel", "menu.growSel"),
+      act("edit.shrinksel", "menu.shrinkSel"),
       SEP,
       act("edit.group", "menu.group"),
       act("edit.makecomponent", "menu.component"),

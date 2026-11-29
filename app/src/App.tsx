@@ -626,6 +626,12 @@ function ModelingApp() {
       instances: inGroup == null && scene.editing == null ? scene.instances.map((i) => i.id) : [],
     });
   };
+  /** Edit › Grow / Shrink selection: the selected faces and edges, one step of neighbours more (or fewer) */
+  const growSelection = async (shrink: boolean) => {
+    if (!sel.faces.length && !sel.edges.length) return;
+    const r = await exec({ cmd: "select_grow", ids: [...sel.faces, ...sel.edges], shrink });
+    if (r.ok) setSel({ ...sel, faces: (r.faces as number[]) ?? [], edges: (r.edges as number[]) ?? [] });
+  };
   /** Make Component (SketchUp's G) from the selected faces and groups */
   const makeComponent = async () => {
     const ids = [...sel.faces, ...sel.groups];
@@ -745,6 +751,8 @@ function ModelingApp() {
       { id: "edit.pasteinplace", label: tr("menu.pasteInPlace"), hint: hn("menu.edit", "palette.d.pasteInPlace"), run: () => void paste(true) },
       { id: "edit.selectall", label: tr("palette.selectAll"), hint: tr("menu.edit"), run: selectAll },
       { id: "edit.selectnone", label: tr("palette.selectNone"), hint: tr("menu.edit"), run: () => setSel(EMPTY) },
+      { id: "edit.growsel", label: tr("menu.growSel"), hint: tr("menu.edit"), run: () => void growSelection(false) },
+      { id: "edit.shrinksel", label: tr("menu.shrinkSel"), hint: tr("menu.edit"), run: () => void growSelection(true) },
       { id: "edit.delete", label: tr("menu.delete"), hint: hn("menu.edit", "palette.d.selection"), run: () => void deleteSelection() },
       { id: "edit.makecomponent", label: tr("palette.makeComponent"), hint: hn("menu.edit", "palette.d.selFacesGroups"), run: () => void makeComponent() },
       { id: "edit.unhide", label: tr("menu.unhide"), hint: tr("menu.edit"), run: () => void run({ cmd: "unhide" }) },
@@ -807,7 +815,7 @@ function ModelingApp() {
 
   /** the menu bar: the same handlers the keys, the command search and the buttons use */
   const menuCtx: MenuCtx = {
-    selection: { total: selIds(sel).length, faces: sel.faces.length, groups: sel.groups.length, instances: sel.instances.length },
+    selection: { total: selIds(sel).length, faces: sel.faces.length, edges: sel.edges.length, groups: sel.groups.length, instances: sel.instances.length },
     canPaste: clip.current != null,
     editing: scene?.activeGroup != null || scene?.editing != null,
     section,
@@ -843,6 +851,7 @@ function ModelingApp() {
       delete: () => void deleteSelection(),
       selectAll: selectAll,
       selectNone: () => setSel(EMPTY),
+      grow: (shrink) => void growSelection(shrink),
       group: () => void groupSelection(),
       component: () => void makeComponent(),
       explode: () => void explodeSelection(),

@@ -183,6 +183,8 @@ export const MENU_COMMANDS: CommandDef[] = [
   c("edit.pasteinplace", "Paste in place", "Edit", "Mod+Shift+V"),
   c("edit.selectall", "Select All", "Edit", "Mod+A"),
   c("edit.selectnone", "Select None", "Edit", "Mod+T"),
+  c("edit.growsel", "Grow selection", "Edit", "Mod+="),
+  c("edit.shrinksel", "Shrink selection", "Edit", "Mod+-"),
   c("edit.delete", "Delete", "Edit", "Delete"),
   c("edit.makecomponent", "Make Component", "Edit", "G"),
   c("edit.unhide", "Unhide all", "Edit", "Mod+Shift+H"),

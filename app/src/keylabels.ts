@@ -10,7 +10,7 @@ const EXISTING: Record<string, string> = {
   "file.new": "app.newModel", "file.open": "menu.open", "file.save": "menu.save", "file.saveas": "menu.saveAs", "file.import": "palette.import",
   "file.render": "menu.render", "file.timeline": "menu.timeline", "edit.undo": "menu.undo", "edit.redo": "menu.redo", "edit.cut": "menu.cut",
   "edit.copy": "menu.copy", "edit.paste": "menu.paste", "edit.pasteinplace": "menu.pasteInPlace", "edit.selectall": "palette.selectAll",
-  "edit.selectnone": "palette.selectNone", "edit.delete": "menu.delete", "edit.makecomponent": "palette.makeComponent", "edit.unhide": "menu.unhide",
+  "edit.selectnone": "palette.selectNone", "edit.growsel": "menu.growSel", "edit.shrinksel": "menu.shrinkSel", "edit.delete": "menu.delete", "edit.makecomponent": "palette.makeComponent", "edit.unhide": "menu.unhide",
   "edit.clearguides": "menu.clearGuides", "view.iso": "dialog.view.iso", "view.top": "paper.insp.topView", "view.hidden": "palette.hidden",
   "view.xray": "menu.xray", "view.shadows": "menu.shadows", "view.edges": "menu.edges", "view.vertexcolors": "menu.vertexColors",
   "view.parallel": "menu.parallel", "view.hiderest": "menu.hideRest", "view.laidout": "menu.layOutParts", "win.themes": "menu.themes",

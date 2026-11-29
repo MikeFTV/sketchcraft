@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// Mesh selection (#312): Option/Alt+click on an edge adds its edge loop, Option/Alt+Shift+click its ring, and
+// Edit › Grow / Shrink selection (Mod+= / Mod+-) take a step of neighbours. In a real browser against the dev page and
+// bridge, on a scratch model: SKETCHCRAFT_DOC must be set (run it through tools/ui-tests/run.mjs).
+import { launch, PAGE, pageExec, pageScene } from '../demos/lib.mjs';
+
+if (!process.env.SKETCHCRAFT_DOC) {
+  console.error('Set SKETCHCRAFT_DOC to a scratch model path (and run the bridge with the same).');
+  process.exit(2);
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = 0;
+const check = (ok, what) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+  if (!ok) failed++;
+};
+
+const b = await launch();
+const problems = [];
+const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
+const p = await ctx.newPage();
+p.on('pageerror', (e) => problems.push(String(e)));
+await p.goto(PAGE);
+await p.waitForSelector('.viewport canvas');
+await wait(600);
+const X = (c) => pageExec(p, c);
+const until = async (fn, ms = 6000) => {
+  for (let t = 0; t < ms; t += 150) {
+    if (await fn()) return true;
+    await wait(150);
+  }
+  return false;
+};
+/** the app's selection, as the viewport has it (dev builds) */
+const sel = () => p.evaluate(() => window.__sketchcraftLive.current.sel);
+const screen = (pt) =>
+  p.evaluate(([x, y, z]) => {
+    const T = window.__sketchcraftView.current;
+    const v = T.camera.position.clone().set(x, y, z).project(T.camera);
+    const r = T.renderer.domElement.getBoundingClientRect();
+    return [r.left + (v.x * 0.5 + 0.5) * r.width, r.top + (-v.y * 0.5 + 0.5) * r.height];
+  }, pt);
+/** where the camera is */
+const eye = () => p.evaluate(() => window.__sketchcraftView.current.camera.position.toArray());
+const reload = async (faces) => {
+  await p.reload();
+  await p.waitForSelector('.viewport canvas');
+  await p.locator('.views button', { hasText: 'fit' }).first().click();
+  await until(async () => (await pageScene(p)).faces.length === faces);
+  await wait(400);
+  await p.keyboard.press('Space'); // Select
+};
+const mid = (e) => [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2, (e.a[2] + e.b[2]) / 2];
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const altClick = async (pt, shift = false) => {
+  const [x, y] = await screen(pt);
+  await p.keyboard.down('Alt');
+  if (shift) await p.keyboard.down('Shift');
+  await p.mouse.click(x, y);
+  if (shift) await p.keyboard.up('Shift');
+  await p.keyboard.up('Alt');
+};
+
+// ---- a pushed 16-sided cylinder: Alt+click a rim edge selects all 16 rim edges ---------------------------------
+await X({ cmd: 'new' });
+const c = await X({ cmd: 'circle', center: [0, 0, 0], radius: 1, segments: 16 });
+await X({ cmd: 'pushpull', face: c.face, distance: 2, toward: [0, 0, 1] });
+await reload(18);
+{
+  const s = await pageScene(p);
+  const at = await eye();
+  // the top rim edge nearest the camera
+  const rim = s.edgeList.filter((e) => e.a[2] > 1.99 && e.b[2] > 1.99).sort((x, y) => dist(mid(x), at) - dist(mid(y), at))[0];
+  await altClick(mid(rim));
+  const ok = await until(async () => (await sel()).edges.length === 16);
+  check(ok, `Option/Alt+click on a rim edge selects its loop: all 16 rim edges (${(await sel()).edges.length})`);
+  const ids = new Set((await sel()).edges);
+  check(s.edgeList.filter((e) => ids.has(e.id)).every((e) => e.a[2] > 1.99 && e.b[2] > 1.99), 'and only rim edges, all at the top');
+
+}
+
+// ---- a 7 x 7 grid: Grow twice from the middle face gives a 5 x 5 patch, Shrink goes back ------------------------
+await X({ cmd: 'new' });
+for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) await X({ cmd: 'rect', from: [i, j, 0], to: [i + 1, j + 1, 0] });
+await reload(49);
+{
+  const [x, y] = await screen([3.5, 3.5, 0]);
+  await p.mouse.click(x, y);
+  check(await until(async () => (await sel()).faces.length === 1), 'a click selects the middle face');
+  await p.keyboard.press('ControlOrMeta+=');
+  check(await until(async () => (await sel()).faces.length === 9), `Mod+= grows it to 3 x 3 (${(await sel()).faces.length})`);
+  await p.keyboard.press('ControlOrMeta+=');
+  check(await until(async () => (await sel()).faces.length === 25), `and again to 5 x 5 (${(await sel()).faces.length})`);
+  await p.keyboard.press('ControlOrMeta+-');
+  check(await until(async () => (await sel()).faces.length === 9), `Mod+- shrinks it back to 3 x 3 (${(await sel()).faces.length})`);
+  // the Edit menu has both
+  await p.getByRole('menubar').getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  check((await p.locator('[data-action="edit.growsel"]').isEnabled()) && (await p.locator('[data-action="edit.shrinksel"]').isEnabled()), 'Edit has Grow selection and Shrink selection');
+  await p.locator('[data-action="edit.growsel"]').click();
+  check(await until(async () => (await sel()).faces.length === 25), 'Edit › Grow selection grows it');
+  // Option/Alt+Shift+click on an edge adds its ring: across the strip of squares, 8 edges from y = 0 to 7
+  await p.keyboard.press('Escape');
+  await until(async () => (await sel()).faces.length === 0);
+  await altClick([2.5, 3, 0], true);
+  check(await until(async () => (await sel()).edges.length === 8), `Option/Alt+Shift+click on an edge selects its ring (${(await sel()).edges.length} of 8)`);
+}
+
+check(problems.length === 0, `no page errors ${problems.join(' | ')}`);
+await b.close();
+console.log(failed ? `${failed} checks failed` : 'all checks passed');
+process.exit(failed ? 1 : 0);

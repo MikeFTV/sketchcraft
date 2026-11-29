@@ -16,7 +16,7 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     });
   const group = (name: string) => rec(name) as never;
   const ctx = {
-    selection: { total: 2, faces: 1, groups: 1, instances: 1 },
+    selection: { total: 2, faces: 1, edges: 0, groups: 1, instances: 1 },
     canPaste: true,
     editing: true,
     section: true,
@@ -131,18 +131,24 @@ describe("the menus", () => {
 
 describe("what is available", () => {
   it("greys out Cut, Copy, Delete, Group and Hide with nothing selected, and Paste with nothing copied", () => {
-    const { ctx } = stub({ selection: { total: 0, faces: 0, groups: 0, instances: 0 }, canPaste: false });
+    const { ctx } = stub({ selection: { total: 0, faces: 0, edges: 0, groups: 0, instances: 0 }, canPaste: false });
     const a = buildMenuActions(ctx);
     for (const id of ["edit.cut", "edit.copy", "edit.delete", "edit.hide", "edit.group", "edit.makecomponent", "edit.explode", "edit.paste", "edit.pasteinplace", "edit.selectnone"]) expect(a[id].enabled, id).toBe(false);
     for (const id of ["edit.undo", "edit.selectall", "edit.unhide", "file.new"]) expect(a[id].enabled, id).toBe(true);
   });
 
+  it("turns on Grow and Shrink selection only with faces or edges picked", () => {
+    expect(buildMenuActions(stub({ selection: { total: 1, faces: 0, edges: 0, groups: 1, instances: 0 } }).ctx)["edit.growsel"].enabled).toBe(false);
+    expect(buildMenuActions(stub({ selection: { total: 2, faces: 0, edges: 2, groups: 0, instances: 0 } }).ctx)["edit.growsel"].enabled).toBe(true);
+    expect(buildMenuActions(stub({ selection: { total: 1, faces: 1, edges: 0, groups: 0, instances: 0 } }).ctx)["edit.shrinksel"].enabled).toBe(true);
+  });
+
   it("turns on Explode only for components, and Group for loose faces or several things", () => {
-    const one = buildMenuActions(stub({ selection: { total: 1, faces: 0, groups: 1, instances: 0 } }).ctx);
+    const one = buildMenuActions(stub({ selection: { total: 1, faces: 0, edges: 0, groups: 1, instances: 0 } }).ctx);
     expect(one["edit.explode"].enabled).toBe(false);
     expect(one["edit.group"].enabled).toBe(false);
     expect(one["edit.makecomponent"].enabled).toBe(true);
-    const inst = buildMenuActions(stub({ selection: { total: 1, faces: 0, groups: 0, instances: 1 } }).ctx);
+    const inst = buildMenuActions(stub({ selection: { total: 1, faces: 0, edges: 0, groups: 0, instances: 1 } }).ctx);
     expect(inst["edit.explode"].enabled).toBe(true);
   });
 

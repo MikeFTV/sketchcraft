@@ -20,7 +20,7 @@ export interface MenuAction {
 /** everything the menus read from the app, and every handler they call */
 export interface MenuCtx {
   // the state the menus look at
-  selection: { total: number; faces: number; groups: number; instances: number };
+  selection: { total: number; faces: number; edges: number; groups: number; instances: number };
   canPaste: boolean;
   /** inside a group or component that is open for editing */
   editing: boolean;
@@ -61,6 +61,8 @@ export interface MenuCtx {
     delete: () => void;
     selectAll: () => void;
     selectNone: () => void;
+    /** one step of neighbours more (or fewer) for the selected faces and edges */
+    grow: (shrink: boolean) => void;
     group: () => void;
     component: () => void;
     explode: () => void;
@@ -148,6 +150,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("edit.delete", c.edit.delete, model && has);
   add("edit.selectall", c.edit.selectAll, model);
   add("edit.selectnone", c.edit.selectNone, model && has);
+  add("edit.growsel", () => c.edit.grow(false), model && (sel.faces > 0 || sel.edges > 0));
+  add("edit.shrinksel", () => c.edit.grow(true), model && (sel.faces > 0 || sel.edges > 0));
   add("edit.group", c.edit.group, model && (sel.faces > 0 || sel.groups + sel.instances > 1));
   add("edit.makecomponent", c.edit.component, model && (sel.faces > 0 || sel.groups > 0));
   add("edit.explode", c.edit.explode, model && sel.instances > 0);

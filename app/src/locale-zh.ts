@@ -47,6 +47,8 @@ export default {
   "menu.delete": "删除",
   "menu.selectAll": "全选",
   "menu.selectNone": "取消选择",
+  "menu.growSel": "扩大选择",
+  "menu.shrinkSel": "缩小选择",
   "menu.group": "创建组",
   "menu.component": "创建组件…",
   "menu.explode": "炸开",

@@ -47,6 +47,8 @@ export default {
   "menu.delete": "削除",
   "menu.selectAll": "すべて選択",
   "menu.selectNone": "選択を解除",
+  "menu.growSel": "選択範囲を拡大",
+  "menu.shrinkSel": "選択範囲を縮小",
   "menu.group": "グループを作成",
   "menu.component": "コンポーネントを作成…",
   "menu.explode": "分解",

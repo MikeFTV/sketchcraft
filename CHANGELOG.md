@@ -6,6 +6,13 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Select edge loops and rings, grow and shrink the selection.** With Select, **Option/Alt+click** an edge to add its
+  edge loop (round a cylinder's rim, along a row of a grid, the four top edges of a box) and **Option/Alt+Shift+click**
+  to add its ring (the edges across a strip of quads). **Edit › Grow selection** (⌘= / Ctrl+=) and **Shrink
+  selection** (⌘- / Ctrl+-) take a step of neighbours. Agents use `select_loop`, `select_ring` and `select_grow`.
+  (#312)
+
 ## [0.3.12] - 2026-11-28
 
 ### Added

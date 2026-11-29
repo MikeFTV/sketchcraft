@@ -47,6 +47,8 @@ export default {
   "menu.delete": "Löschen",
   "menu.selectAll": "Alles auswählen",
   "menu.selectNone": "Auswahl aufheben",
+  "menu.growSel": "Auswahl vergrößern",
+  "menu.shrinkSel": "Auswahl verkleinern",
   "menu.group": "Gruppe erstellen",
   "menu.component": "Komponente erstellen…",
   "menu.explode": "Auflösen",
