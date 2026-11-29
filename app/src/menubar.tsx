@@ -9,13 +9,24 @@
 // Where the eight names don't fit beside the top bar's buttons (a phone, a tablet upright, a narrow window) they fold
 // into one Menu whose items are the eight menus, each a submenu.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { isMac, isTypingTarget } from "./keymap";
 import { keyText, useKeymap } from "./keymapstore";
 import { useLocale } from "./locale";
 import { shortToolName, type Menu, type MenuItem } from "./menumodel";
 import type { MenuAction } from "./menuactions";
 import { useEscapeToClose } from "./sheet";
+
+// A submenu is drawn on <body>, not inside the menu it opens from: that menu scrolls when it is taller than the window,
+// and WebKit (the desktop app's web view, Safari) does not paint a fixed-position box inside a scrolled box, though it
+// still takes clicks there. So 0.3.12's View menu, grown past a laptop window's height, showed none of its submenus.
+// A submenu and the item that opens it find each other by id instead of by being next to each other.
+const subOf = (trigger: Element | null) => {
+  const id = trigger?.getAttribute("aria-controls");
+  return id ? document.getElementById(id) : null;
+};
+const triggerOf = (menu: HTMLElement) => (menu.dataset.trigger ? document.getElementById(menu.dataset.trigger) : null);
 
 /** a command a plugin adds (shown under File > Plugins) */
 export interface PluginEntry {
@@ -132,7 +143,7 @@ export function MenuBar({ menus: all, actions, plugins, onOpenPlugins }: {
     } else if (key === "ArrowRight") {
       e.preventDefault();
       if (el.getAttribute("aria-haspopup") === "menu") {
-        if (el.getAttribute("aria-expanded") === "true") (el.nextElementSibling as HTMLElement | null)?.querySelector<HTMLElement>(ITEMS)?.focus();
+        if (el.getAttribute("aria-expanded") === "true") subOf(el)?.querySelector<HTMLElement>(ITEMS)?.focus();
         else el.click(); // opens its submenu and focuses its first item
       } else if (open !== null) {
         openMenu((open + 1) % menus.length, "first");
@@ -140,7 +151,7 @@ export function MenuBar({ menus: all, actions, plugins, onOpenPlugins }: {
       }
     } else if (key === "ArrowLeft") {
       e.preventDefault();
-      const trigger = menu.previousElementSibling as HTMLElement | null;
+      const trigger = triggerOf(menu);
       if (menu.dataset.sub && trigger) {
         trigger.focus();
         trigger.click(); // closes it
@@ -194,7 +205,7 @@ export function MenuBar({ menus: all, actions, plugins, onOpenPlugins }: {
 }
 
 /** one menu's list of items (the drop-down of a name, or a submenu) */
-function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub }: {
+function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub, id, trigger: triggerId }: {
   label: string;
   items: MenuItem[];
   actions: Record<string, MenuAction>;
@@ -203,18 +214,22 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub }
   focusFirst?: "first" | "last" | null;
   top?: boolean;
   sub?: boolean;
+  /** a submenu: its own id, and the id of the item that opens it */
+  id?: string;
+  trigger?: string;
 }) {
   const { t } = useLocale();
   const root = useRef<HTMLDivElement>(null);
   const [openSub, setOpenSub] = useState<string | null>(null);
   const [place, setPlace] = useState<CSSProperties | undefined>(undefined);
+  const uid = useId();
 
   useLayoutEffect(() => {
     const list = root.current;
     if (!list) return;
     if (sub) {
       // a submenu is fixed beside its name (a scrolling menu would clip it); on the left when there's no room on the right
-      const trigger = list.previousElementSibling as HTMLElement;
+      const trigger = (triggerId && document.getElementById(triggerId)) || list;
       const r = trigger.getBoundingClientRect();
       const parent = (trigger.closest("[role='menu']") ?? trigger).getBoundingClientRect();
       const w = list.offsetWidth;
@@ -227,18 +242,20 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub }
       const found = [...list.querySelectorAll<HTMLElement>(ITEMS)].filter((x) => x.closest("[role='menu']") === list);
       (focusFirst === "first" ? found[0] : found[found.length - 1])?.focus();
     }
-  }, [sub, focusFirst]);
+  }, [sub, focusFirst, triggerId]);
 
   const visible = (items: MenuItem[]) => items.filter((it) => !("id" in it) || !actions[it.id]?.hidden);
   // no separator at the start or end, none twice in a row
   const shown = visible(items).filter((it, i, all) => !("sep" in it) || (i > 0 && i < all.length - 1 && !("sep" in all[i - 1])));
 
-  return (
+  const list = (
     <div
       ref={root}
       role="menu"
+      id={id}
       aria-label={label}
       data-sub={sub ? "1" : undefined}
+      data-trigger={sub ? triggerId : undefined}
       className={`menubar-menu ${top ? "top" : "sub"}`}
       style={sub ? { ...(place ?? { visibility: "hidden" }) } : undefined}
     >
@@ -255,14 +272,17 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub }
         if ("items" in it) {
           const name = t(it.label);
           const isOpen = openSub === it.label;
+          const [bid, mid] = [`${uid}b${n}`, `${uid}m${n}`];
           return [
             <button
               key={`b${it.label}`}
+              id={bid}
               type="button"
               role="menuitem"
               className={`mi ${isOpen ? "on" : ""}`}
               aria-haspopup="menu"
               aria-expanded={isOpen}
+              aria-controls={isOpen ? mid : undefined}
               onClick={(e) => {
                 // a mouse click keeps it open: hovering already opened it, and the click must not shut it again
                 // (e.detail is 0 for Enter/Space, which does toggle)
@@ -271,7 +291,7 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub }
                 if (!isOpen) {
                   // the submenu mounts on the next render: focus its first item then
                   const btn = e.currentTarget;
-                  requestAnimationFrame(() => (btn.nextElementSibling as HTMLElement | null)?.querySelector<HTMLElement>(ITEMS)?.focus());
+                  requestAnimationFrame(() => subOf(btn)?.querySelector<HTMLElement>(ITEMS)?.focus());
                 }
               }}
               onPointerEnter={(e) => e.pointerType === "mouse" && setOpenSub(it.label)}
@@ -280,7 +300,7 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub }
               <span className="mi-label">{name}</span>
               <span className="mi-caret" aria-hidden="true">▸</span>
             </button>,
-            isOpen && <MenuList key={`m${it.label}`} label={name} items={it.items} actions={actions} plugins={plugins} done={done} sub />,
+            isOpen && <MenuList key={`m${it.label}`} label={name} items={it.items} actions={actions} plugins={plugins} done={done} sub id={mid} trigger={bid} />,
           ];
         }
         const a = actions[it.id];
@@ -307,4 +327,5 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub }
       })}
     </div>
   );
+  return sub ? createPortal(list, document.body) : list;
 }
