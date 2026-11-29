@@ -378,3 +378,268 @@ impl Model {
         })
     }
 }
+
+/// What a merge did.
+#[derive(Default, Debug)]
+pub struct Merged {
+    /// points merged away into another
+    pub points: usize,
+    /// faces that collapsed (fewer than three corners, or no area) and were removed
+    pub faces_removed: usize,
+    /// edges that collapsed or doubled up and were removed
+    pub edges_removed: usize,
+}
+
+/// The default tolerance of Merge by distance, in meters.
+pub const MERGE_DISTANCE: f64 = 1e-4;
+/// The largest tolerance Merge by distance takes (bigger would fold whole models up).
+pub const MAX_MERGE_DISTANCE: f64 = 1.0;
+
+impl Model {
+    /// The points named by `ids` (points themselves, or the ends of edges), in the order given, each once.
+    fn points_of(&self, ids: &[Id]) -> Result<Vec<Id>> {
+        let mut out: Vec<Id> = vec![];
+        for &id in ids {
+            let add: Vec<Id> = if self.vertices.contains_key(&id) {
+                vec![id]
+            } else if let Some(e) = self.edges.get(&id) {
+                vec![e.a, e.b]
+            } else if let Some(f) = self.faces.get(&id) {
+                f.loops().flatten().copied().collect()
+            } else {
+                bail!("{id} isn't a point, edge or face");
+            };
+            for v in add {
+                if !out.contains(&v) {
+                    out.push(v);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Merge each cluster of points into its first, placed at the given point; faces and edges follow, and what
+    /// collapses (a face down to a line or a point, an edge to a point, two edges onto one) is removed. Faces left
+    /// bent are folded into flat triangles, as Move does.
+    pub(crate) fn merge_clusters(&mut self, clusters: &[(Vec<Id>, DVec3)]) -> Merged {
+        let mut to: HashMap<Id, Id> = HashMap::new();
+        let mut reps: BTreeSet<Id> = BTreeSet::new();
+        for (c, at) in clusters {
+            let Some(&r) = c.first() else { continue };
+            reps.insert(r);
+            if let Some(v) = self.vertices.get_mut(&r) {
+                v.p = *at;
+            }
+            for &v in &c[1..] {
+                if v != r {
+                    to.insert(v, r);
+                }
+            }
+        }
+        let mut out = Merged { points: to.len(), ..Default::default() };
+        let map = |v: &mut Id| {
+            if let Some(&r) = to.get(v) {
+                *v = r;
+            }
+        };
+        // faces: corners renamed, repeats in a row dropped, too-small loops gone
+        let mut dead = vec![];
+        for (&fid, f) in self.faces.iter_mut() {
+            if !f.loops().flatten().any(|v| to.contains_key(v) || reps.contains(v)) {
+                continue;
+            }
+            let mut fix = |l: &mut Vec<Id>| {
+                l.iter_mut().for_each(map);
+                l.dedup();
+                while l.len() > 1 && l.first() == l.last() {
+                    l.pop();
+                }
+            };
+            let before = f.outer.len();
+            fix(&mut f.outer);
+            for h in f.holes.iter_mut() {
+                fix(h);
+            }
+            f.holes.retain(|h| h.len() >= 3);
+            if f.outer.len() < 3 {
+                dead.push(fid);
+            } else if f.outer.len() != before {
+                // per-corner data no longer lines up with the corners
+                f.uv = None;
+                f.uv2 = None;
+                f.vcol = None;
+            }
+        }
+        for fid in dead {
+            self.faces.remove(&fid);
+            out.faces_removed += 1;
+        }
+        // edges: renamed; collapsed and doubled ones go
+        let mut seen: HashMap<(Id, Id), Id> = HashMap::new();
+        let mut drop = vec![];
+        for (&eid, e) in self.edges.iter_mut() {
+            map(&mut e.a);
+            map(&mut e.b);
+            if e.a == e.b {
+                drop.push(eid);
+            } else if let Some(&first) = seen.get(&key(e.a, e.b)) {
+                let _ = first;
+                drop.push(eid);
+            } else {
+                seen.insert(key(e.a, e.b), eid);
+            }
+        }
+        for e in drop {
+            self.edges.remove(&e);
+            out.edges_removed += 1;
+        }
+        for v in to.keys() {
+            self.vertices.remove(v);
+        }
+        // faces with no area left, then bent ones folded flat
+        let flat_gone: Vec<Id> = self.faces.iter().filter(|(_, f)| f.outer.iter().any(|v| reps.contains(v))).map(|(&k, _)| k).filter(|&k| self.face_area(k) < 1e-12).collect();
+        for fid in flat_gone {
+            self.faces.remove(&fid);
+            out.faces_removed += 1;
+        }
+        self.fold(&reps);
+        out
+    }
+
+    /// Merge points (or the ends of edges, or a face's corners) into one, at their centre, at the first given or at
+    /// the last.
+    pub fn merge_vertices(&mut self, ids: &[Id], at: &str) -> Result<Merged> {
+        let pts = self.points_of(ids)?;
+        if pts.len() < 2 {
+            bail!("pick two or more points (or edges) to merge");
+        }
+        let group = self.vertices[&pts[0]].group;
+        if pts.iter().any(|v| self.vertices[v].group != group) {
+            bail!("the points are in different groups: merge points within one group");
+        }
+        let target = match at {
+            "center" | "centre" => pts.iter().map(|&v| self.p(v)).sum::<DVec3>() / pts.len() as f64,
+            "first" => self.p(pts[0]),
+            "last" => self.p(*pts.last().unwrap()),
+            o => bail!("merge at center, first or last (got {o:?})"),
+        };
+        self.check_unlocked(&pts)?;
+        self.keep_sound(false, |m| Ok(m.merge_clusters(&[(pts.clone(), target)])))
+    }
+
+    /// Shrink an edge to a point at its middle.
+    pub fn collapse_edge(&mut self, edge: Id) -> Result<Merged> {
+        let Some(e) = self.edges.get(&edge) else { bail!("{edge} isn't an edge: pick an edge to collapse") };
+        let (a, b) = (e.a, e.b);
+        self.check_unlocked(&[edge])?;
+        let mid = (self.p(a) + self.p(b)) / 2.0;
+        self.keep_sound(false, |m| Ok(m.merge_clusters(&[(vec![a, b], mid)])))
+    }
+
+    /// Merge every two points closer than `distance` (in the same group), each cluster at its first point. `ids`
+    /// limits it to those faces', edges' and points' points (none: everything in the open group or the model).
+    pub fn merge_by_distance(&mut self, ids: Option<&[Id]>, distance: f64) -> Result<Merged> {
+        if !(distance > 0.0 && distance <= MAX_MERGE_DISTANCE) {
+            bail!("the merge distance is between 0 and {MAX_MERGE_DISTANCE} m (got {distance})");
+        }
+        let pts: Vec<Id> = match ids {
+            Some(ids) if !ids.is_empty() => self.points_of(ids)?,
+            _ => self.vertices.iter().filter(|(_, v)| v.group == self.active_group).map(|(&k, _)| k).collect(),
+        };
+        self.check_unlocked(&pts)?;
+        // a grid of cells `distance` wide: near points are in the same or a neighbouring cell
+        let cell = |p: DVec3| [(p.x / distance).floor() as i64, (p.y / distance).floor() as i64, (p.z / distance).floor() as i64];
+        let mut grid: HashMap<(Option<Id>, [i64; 3]), Vec<usize>> = HashMap::new();
+        for (i, &v) in pts.iter().enumerate() {
+            grid.entry((self.vertices[&v].group, cell(self.p(v)))).or_default().push(i);
+        }
+        let mut root: Vec<usize> = (0..pts.len()).collect();
+        fn find(r: &mut [usize], mut i: usize) -> usize {
+            while r[i] != i {
+                r[i] = r[r[i]];
+                i = r[i];
+            }
+            i
+        }
+        for (i, &v) in pts.iter().enumerate() {
+            if i % 4096 == 0 {
+                self.check_deadline()?;
+            }
+            let (g, c) = (self.vertices[&v].group, cell(self.p(v)));
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let Some(near) = grid.get(&(g, [c[0] + dx, c[1] + dy, c[2] + dz])) else { continue };
+                        for &j in near {
+                            if j > i && self.p(pts[j]).distance(self.p(v)) <= distance {
+                                let (x, y) = (find(&mut root, i), find(&mut root, j));
+                                if x != y {
+                                    root[x.max(y)] = x.min(y);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut clusters: std::collections::BTreeMap<usize, Vec<Id>> = Default::default();
+        for i in 0..pts.len() {
+            let r = find(&mut root, i);
+            clusters.entry(r).or_default().push(pts[i]);
+        }
+        let clusters: Vec<(Vec<Id>, DVec3)> = clusters.into_values().filter(|c| c.len() > 1).map(|c| { let at = self.p(c[0]); (c, at) }).collect();
+        if clusters.is_empty() {
+            return Ok(Merged::default());
+        }
+        self.keep_sound(false, |m| Ok(m.merge_clusters(&clusters)))
+    }
+
+    /// Dissolve edges (join the two flat faces either side into one, as erasing the edge does) and points (a point
+    /// between just two lines running straight on is taken out, joining them). What can't be dissolved is left and
+    /// counted. Returns (dissolved, left).
+    pub fn dissolve(&mut self, ids: &[Id]) -> Result<(usize, usize)> {
+        if ids.is_empty() {
+            bail!("pick the edges or points to dissolve");
+        }
+        self.check_unlocked(ids)?;
+        self.keep_sound(false, |m| {
+            let (mut done, mut left) = (0, 0);
+            for &id in ids {
+                if let Some(e) = m.edges.get(&id).cloned() {
+                    let fs = m.faces_using_edge(e.a, e.b);
+                    let flat = fs.len() == 2 && m.normal(fs[0]).dot(m.normal(fs[1])) > 1.0 - 1e-9 && {
+                        let n = m.normal(fs[0]);
+                        let p0 = m.p(m.faces[&fs[0]].outer[0]);
+                        m.faces[&fs[1]].outer.iter().all(|&v| (m.p(v) - p0).dot(n).abs() < 1e-6)
+                    };
+                    if flat {
+                        m.delete(&[id])?;
+                        done += 1;
+                    } else {
+                        left += 1;
+                    }
+                } else if m.vertices.contains_key(&id) {
+                    let at: Vec<Id> = m.edges.iter().filter(|(_, e)| e.a == id || e.b == id).map(|(&k, _)| k).collect();
+                    let straight = at.len() == 2 && {
+                        let other = |k: Id| { let e = &m.edges[&k]; if e.a == id { e.b } else { e.a } };
+                        let (a, b) = (m.p(other(at[0])), m.p(other(at[1])));
+                        let v = m.p(id);
+                        (a - v).normalize().dot((b - v).normalize()) < -1.0 + 1e-9
+                    };
+                    if straight {
+                        let e = &m.edges[&at[0]];
+                        let nb = if e.a == id { e.b } else { e.a };
+                        let to = m.p(nb);
+                        m.merge_clusters(&[(vec![nb, id], to)]);
+                        done += 1;
+                    } else {
+                        left += 1;
+                    }
+                } else {
+                    bail!("{id} isn't an edge or a point");
+                }
+            }
+            Ok((done, left))
+        })
+    }
+}

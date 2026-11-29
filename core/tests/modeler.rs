@@ -418,3 +418,83 @@ fn extrude_faces_pushes_in_and_refuses_nonsense() {
     assert_eq!(run(&mut e, json!({"cmd":"extrude_faces","faces":[top],"distance":1,"mode":"sideways"}))["ok"], false);
     assert_eq!(run(&mut e, json!({"cmd":"extrude_faces","faces":[],"distance":1}))["ok"], false);
 }
+
+// ----- #316 merge, collapse, dissolve -----------------------------------------------------------------------------
+
+#[test]
+fn merge_by_distance_mends_a_box_with_a_doubled_corner() {
+    let mut e = Engine::default();
+    ok(&mut e, json!({"cmd":"new"}));
+    // a unit box face by face; the top's (1,1,1) corner is 0.0001 m off
+    let c = 1.0001;
+    for pts in [
+        json!([[0,0,0],[0,1,0],[1,1,0],[1,0,0]]),
+        json!([[0,0,1],[1,0,1],[c,1,1],[0,1,1]]),
+        json!([[0,0,0],[1,0,0],[1,0,1],[0,0,1]]),
+        json!([[1,0,0],[1,1,0],[1,1,1],[1,0,1]]),
+        json!([[1,1,0],[0,1,0],[0,1,1],[1,1,1]]),
+        json!([[0,1,0],[0,0,0],[0,0,1],[0,1,1]]),
+    ] {
+        ok(&mut e, json!({"cmd":"polygon","points":pts}));
+    }
+    assert_eq!(e.model.vertices.len(), 9);
+    let r = ok(&mut e, json!({"cmd":"merge_by_distance","distance":0.001}));
+    assert_eq!(r["merged"], 1, "{r}");
+    assert_eq!(e.model.vertices.len(), 8);
+    assert!(e.model.faces.keys().all(|&f| e.model.face_area(f) > 1e-9), "no zero-area faces");
+    assert_eq!(bad_edges(&e), 0, "the box is closed now");
+    // nothing near: nothing happens
+    let r = ok(&mut e, json!({"cmd":"merge_by_distance"}));
+    assert_eq!(r["merged"], 0);
+}
+
+#[test]
+fn collapsing_a_top_edge_of_a_cube_gives_a_closed_wedge() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let edge = edge_near(&e, [0.5, 0.0, 1.0]);
+    let r = ok(&mut e, json!({"cmd":"collapse_edge","edge":edge}));
+    assert_eq!(r["merged"], 1, "{r}");
+    assert_eq!(e.model.vertices.len(), 7);
+    assert_eq!(bad_edges(&e), 0, "still closed");
+    assert!(e.model.faces.keys().all(|&f| e.model.face_area(f) > 1e-9));
+    assert!(e.model.faces.keys().all(|&f| e.model.is_flat(f)), "every face flat (bent ones folded)");
+    ok(&mut e, json!({"cmd":"undo"}));
+    assert_eq!(e.model.vertices.len(), 8);
+}
+
+#[test]
+fn dissolving_the_diagonal_of_a_split_rectangle_leaves_one_face() {
+    let mut e = Engine::default();
+    ok(&mut e, json!({"cmd":"new"}));
+    ok(&mut e, json!({"cmd":"rect","from":[0,0,0],"to":[2,1,0]}));
+    ok(&mut e, json!({"cmd":"line","points":[[0,0,0],[2,1,0]]}));
+    assert_eq!(e.model.faces.len(), 2);
+    let diag = edge_near(&e, [1.0, 0.5, 0.0]);
+    let r = ok(&mut e, json!({"cmd":"dissolve","ids":[diag]}));
+    assert_eq!(r["dissolved"], 1, "{r}");
+    assert_eq!(e.model.faces.len(), 1);
+    // a box's edge has bent faces either side: left alone
+    let mut e = Engine::default();
+    cube(&mut e);
+    let edge = edge_near(&e, [0.5, 0.0, 1.0]);
+    let r = ok(&mut e, json!({"cmd":"dissolve","ids":[edge]}));
+    assert_eq!(r["left"], 1);
+    assert_eq!(e.model.faces.len(), 6);
+}
+
+#[test]
+fn merge_points_at_first_last_or_centre() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let top = face_near(&e, [0.5, 0.5, 1.0]);
+    let corners = e.model.faces[&top].outer.clone();
+    let (a, b) = (corners[0], corners[1]);
+    let pa = p(&e, a);
+    let r = ok(&mut e, json!({"cmd":"merge_vertices","ids":[a, b],"at":"first"}));
+    assert_eq!(r["merged"], 1);
+    assert!(e.model.vertices.values().any(|v| v.p.distance(pa) < 1e-12));
+    assert_eq!(bad_edges(&e), 0);
+    assert_eq!(run(&mut e, json!({"cmd":"merge_vertices","ids":[a],"at":"first"}))["ok"], false);
+    assert_eq!(run(&mut e, json!({"cmd":"merge_by_distance","distance":5}))["ok"], false);
+}

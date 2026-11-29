@@ -9,6 +9,13 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Weld { edges } => json!({"curve": m.weld(&edges)?}),
+            Command::MergeVertices { ids, at } => merged(m.merge_vertices(&ids, at.as_deref().unwrap_or("center"))?),
+            Command::MergeByDistance { ids, distance } => merged(m.merge_by_distance(ids.as_deref(), distance.unwrap_or(crate::meshedit::MERGE_DISTANCE))?),
+            Command::CollapseEdge { edge } => merged(m.collapse_edge(edge)?),
+            Command::Dissolve { ids } => {
+                let (dissolved, left) = m.dissolve(&ids)?;
+                json!({"dissolved": dissolved, "left": left})
+            }
             Command::ExtrudeFaces { faces, distance, mode } => {
                 let individual = match mode.as_deref() {
                     None | Some("region") => false,
@@ -185,4 +192,8 @@ impl Engine {
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
     }
+}
+
+fn merged(r: crate::meshedit::Merged) -> Value {
+    json!({"merged": r.points, "faces_removed": r.faces_removed, "edges_removed": r.edges_removed})
 }

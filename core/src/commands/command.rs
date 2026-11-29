@@ -1052,6 +1052,25 @@ pub enum Command {
         #[serde(default)]
         mode: Option<String>,
     },
+    /// Merge points into one: `ids` are points, or edges and faces for their corners; `at` "center" (default), "first"
+    /// or "last". What collapses (faces with no area, edges of no length, doubled edges) is removed.
+    MergeVertices {
+        ids: Vec<Id>,
+        #[serde(default)]
+        at: Option<String>,
+    },
+    /// Merge every two points within `distance` (default 0.0001 m, at most 1 m), among `ids`' points or everything
+    /// in the open group: tidies near-duplicate points left by imports.
+    MergeByDistance {
+        #[serde(default)]
+        ids: Option<Vec<Id>>,
+        #[serde(default)]
+        distance: Option<f64>,
+    },
+    /// Shrink an edge to a point at its middle.
+    CollapseEdge { edge: Id },
+    /// Dissolve edges (the flat faces either side become one) and points (between two lines running straight on).
+    Dissolve { ids: Vec<Id> },
     /// The edge ring through an edge: the edges across from each other over a strip of quads. Read-only.
     SelectRing { edge: Id },
     /// Grow (or with `shrink`, shrink) a selection of faces, edges or points by `steps` (default 1): faces by the
