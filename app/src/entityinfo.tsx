@@ -20,8 +20,8 @@ export function EntityInfo({ scene, sel, run }: { scene: Scene; sel: Sel; run: R
   const len = edges.reduce((a, e) => a + Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1], e.b[2] - e.a[2]), 0);
   const title =
     groups.length + insts.length + faces.length + edges.length === 1
-      ? groups[0]?.name ?? insts[0]?.name ?? (faces[0] ? t("entity.face").replace("{id}", String(faces[0].id)) : t("entity.edge").replace("{id}", String(edges[0].id)))
-      : t("entity.nSelected").replace("{n}", String(selIds(sel).length));
+      ? groups[0]?.name ?? insts[0]?.name ?? (faces[0] ? t("entity.face").replace("{id}", () => String(String(faces[0].id))) : t("entity.edge").replace("{id}", () => String(String(edges[0].id))))
+      : t("entity.nSelected").replace("{n}", () => String(String(selIds(sel).length)));
   const taggable = [...sel.groups, ...sel.instances];
   // one group or component: is it a solid, and its volume (SketchUp's "Solid Group")
   const [solid, setSolid] = useState<{ id: number; volume: number | null } | null>(null);
@@ -92,7 +92,7 @@ export function EntityInfo({ scene, sel, run }: { scene: Scene; sel: Sel; run: R
         <label className="field">
           <span>{t("entity.ifcType")}</span>
           <select value={scene.classes?.[String(taggable[0])] ?? ""} onChange={(e) => run({ cmd: "classify", ids: taggable, class: e.target.value })}>
-            <option value="">{`(${t("entity.guess").replace("{type}", guessIfc(groups[0]?.name ?? insts[0]?.name ?? ""))})`}</option>
+            <option value="">{`(${t("entity.guess").replace("{type}", () => String(guessIfc(groups[0]?.name ?? insts[0]?.name ?? "")))})`}</option>
             {IFC_TYPES.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -287,7 +287,7 @@ function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
         }}
         data-testid="entity-name-input"
       />
-      {ai && labsAi() && <span className="muted small" data-testid="entity-ai-name">{t("entity.aiCalls").replace("{name}", ai)}</span>}
+      {ai && labsAi() && <span className="muted small" data-testid="entity-ai-name">{t("entity.aiCalls").replace("{name}", () => String(ai))}</span>}
     </label>
   );
 }

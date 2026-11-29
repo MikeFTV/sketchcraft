@@ -284,8 +284,17 @@ async function http<T>(path: string, body?: unknown, retry = true): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+/** The model's revision, from the engine's last reply (it moves on every change, undo and redo, whoever made it; a
+ *  question such as "info" leaves it): a step a tool remembers to repeat ("x5", a retyped length) is only repeated
+ *  while the model is still as that step left it. */
+let rev = -1;
+export const modelRevision = () => rev;
+const noteRev = (r: Reply): Reply => {
+  if (typeof r?.rev === "number") rev = r.rev;
+  return r;
+};
 /** Run an engine command as the person using the app. */
-export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("exec", { cmd }) : http<Reply>("/exec", cmd));
+export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("exec", { cmd }) : http<Reply>("/exec", cmd)).then(noteRev);
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or
@@ -293,7 +302,7 @@ export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("
  * through here, never through `exec`.
  */
 export const execPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
-  inTauri ? invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null }) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd);
+  (inTauri ? invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null }) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
 export const loadScene = () => (inTauri ? invoke<Scene>("scene") : http<Scene>("/scene"));
 export const sync = () => (inTauri ? invoke<boolean>("sync") : http<boolean>("/sync"));
 

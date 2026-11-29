@@ -185,12 +185,14 @@ impl Model {
         let edges = |m: &Model| kids(m, self).into_iter().map(|(k, c, _)| (k as *const Model, c)).collect::<Vec<_>>();
         info.insert(root, (edges(self), own(self)));
         done.insert(root, false);
-        let mut stack: Vec<(*const Model, &Model, usize)> = vec![(root, self, 0)];
-        while let Some(&(p, m, next)) = stack.last() {
-            let ks = kids(m, self);
-            if next < ks.len() {
-                stack.last_mut().unwrap().2 += 1;
-                let (km, _, name) = ks[next];
+        // each model's children listed once, with it on the stack (listing them at every step was quadratic in a model
+        // with many placements: an import's refusal took minutes; hardening for 0.3.12)
+        let mut stack: Vec<(*const Model, Vec<(&Model, usize, &str)>, usize)> = vec![(root, kids(self, self), 0)];
+        while let Some((p, ks, next)) = stack.last_mut() {
+            let p = *p;
+            if *next < ks.len() {
+                let (km, _, name) = ks[*next];
+                *next += 1;
                 let kp = km as *const Model;
                 names.entry(kp).or_insert(name);
                 match done.get(&kp) {
@@ -203,7 +205,7 @@ impl Model {
                 }
                 done.insert(kp, false);
                 info.insert(kp, (edges(km), own(km)));
-                stack.push((kp, km, 0));
+                stack.push((kp, kids(km, self), 0));
             } else {
                 stack.pop();
                 done.insert(p, true);

@@ -55,14 +55,14 @@ export function cutLabel(style: TagStyleInfo | undefined | null, t?: (id: string
   const tr = (id: string, en: string) => (t ? t(id) : en);
   const fill =
     k === "solid"
-      ? tr("cutstyle.now.solid", "solid {color}").replace("{color}", cutColorOf(style))
+      ? tr("cutstyle.now.solid", "solid {color}").replace("{color}", () => String(cutColorOf(style)))
       : k === "hatch"
-        ? tr("cutstyle.now.hatch", "hatch {pattern}").replace("{pattern}", style?.cut?.hatch?.pattern ?? "").trim()
+        ? tr("cutstyle.now.hatch", "hatch {pattern}").replace("{pattern}", () => String(style?.cut?.hatch?.pattern ?? "")).trim()
         : k === "none"
           ? tr("cutstyle.now.none", "none (outline only)")
           : tr("cutstyle.now.auto", "default poché");
   const w = style?.cut?.outline_mm;
   return tr("cutstyle.now.outline", "{fill}, outline {w}")
-    .replace("{fill}", fill)
-    .replace("{w}", w && w > 0 ? `${w} mm` : tr("cutstyle.now.default", "default"));
+    .replace("{fill}", () => String(fill))
+    .replace("{w}", () => String(w && w > 0 ? `${w} mm` : tr("cutstyle.now.default", "default")));
 }

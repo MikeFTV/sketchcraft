@@ -33,8 +33,8 @@ function figureToday(choice: FigureChoice): FigureChoice {
 export function skippedText(list: string[], t?: (id: string) => string): string {
   const shown = list.slice(0, 3).join("; ");
   if (t) {
-    const more = list.length > 3 ? t("usefiles.skippedMore").replace("{n}", String(list.length - 3)) : "";
-    return t(list.length === 1 ? "usefiles.skippedOne" : "usefiles.skippedMany").replace("{n}", String(list.length)).replace("{list}", shown).replace("{more}", more);
+    const more = list.length > 3 ? t("usefiles.skippedMore").replace("{n}", () => String(String(list.length - 3))) : "";
+    return t(list.length === 1 ? "usefiles.skippedOne" : "usefiles.skippedMany").replace("{n}", () => String(String(list.length))).replace("{list}", () => String(shown)).replace("{more}", () => String(more));
   }
   return `${list.length} picture${list.length === 1 ? " was" : "s were"} left out: ${shown}${list.length > 3 ? `; and ${list.length - 3} more` : ""}.`;
 }

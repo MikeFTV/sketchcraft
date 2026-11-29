@@ -260,7 +260,7 @@ export type Op =
   | { t: "tpaint"; mat: string; pts: [number, number, number][]; radius: number; erase: boolean; run: TPaintRun }
   | { t: "vpaint"; targets: number[]; pts: [number, number, number][]; radius: number; erase: boolean }
   /** Eraser: press, drag over edges (each one marked), let go: all of them in one step */
-  | { t: "erase"; ids: number[]; face: number | null; shift: boolean; soften: boolean }
+  | { t: "erase"; ids: number[]; marked: Set<number>; face: number | null; shift: boolean; soften: boolean }
   | { t: "move"; base: THREE.Vector3; ids: number[]; delta: THREE.Vector3; copy: boolean; vertex?: { far: THREE.Vector3[] } }
   | { t: "rotate"; center: THREE.Vector3; n: THREE.Vector3; ref: THREE.Vector3 | null; angle: number; ids: number[]; copy?: boolean }
   | { t: "scale"; center: THREE.Vector3; start: THREE.Vector3; factor: number; ids: number[] }

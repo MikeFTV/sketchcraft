@@ -65,7 +65,7 @@ export function PositionPanel({ scene, face, run, api, onClose, onToast }: { sce
           if (c !== "none") {
             const r = await run(c);
             applied.current = r.ok;
-            if (!r.ok) onToast(t("pos.cantpin").replace("{err}", r.error ?? ""), true);
+            if (!r.ok) onToast(t("pos.cantpin").replace("{err}", () => String(r.error ?? "")), true);
           }
         }
       } finally {
@@ -98,7 +98,7 @@ export function PositionPanel({ scene, face, run, api, onClose, onToast }: { sce
     void readBase(face, false, t).then((b) => {
       if (!live) return;
       if (typeof b === "string") {
-        onToast(t("pos.cantpin").replace("{err}", b), true);
+        onToast(t("pos.cantpin").replace("{err}", () => String(b)), true);
         onClose();
       } else setBase(b);
     });
@@ -196,7 +196,7 @@ export function PositionPanel({ scene, face, run, api, onClose, onToast }: { sce
   };
   const reset = async () => {
     const b = await readBase(face, true, t);
-    if (typeof b === "string") return onToast(t("pos.cantpin").replace("{err}", b), true);
+    if (typeof b === "string") return onToast(t("pos.cantpin").replace("{err}", () => String(b)), true);
     resetFirst.current = true;
     setBase(b);
     baseRef.current = b;

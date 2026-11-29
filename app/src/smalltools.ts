@@ -9,7 +9,7 @@ type Reply = Record<string, unknown>;
 const count = (v: unknown) => (typeof v === "number" ? v : Array.isArray(v) ? v.length : 0);
 
 function list(parts: { id: string; n: number }[], t: Tr): string {
-  return parts.filter((p) => p.n > 0).map((p) => t(p.id).replace("{n}", String(p.n))).join(", ");
+  return parts.filter((p) => p.n > 0).map((p) => t(p.id).replace("{n}", () => String(String(p.n)))).join(", ");
 }
 
 // ---- make faces ----------------------------------------------------------------------------------------------------
@@ -45,11 +45,11 @@ export function makeFacesSummary(r: Reply, t: Tr): { text: string; bad: boolean 
   const bent = count(r.non_planar) > 0;
   if (!count(r.created) && !count(r.split)) {
     if (count(r.existing) > 0 && !left) return { text: t("makefaces.already"), bad: false };
-    const why = left ? ` ${t("makefaces.left").replace("{list}", left)}` : "";
+    const why = left ? ` ${t("makefaces.left").replace("{list}", () => String(left))}` : "";
     return { text: `${t("makefaces.none")}${why}${bent ? ` ${t("makefaces.flattenFirst")}` : ""}`, bad: bent };
   }
-  const said = t("makefaces.made").replace("{list}", made);
-  return left ? { text: `${said} ${t("makefaces.left").replace("{list}", left)}${bent ? ` ${t("makefaces.flattenFirst")}` : ""}`, bad: bent } : { text: said, bad: false };
+  const said = t("makefaces.made").replace("{list}", () => String(made));
+  return left ? { text: `${said} ${t("makefaces.left").replace("{list}", () => String(left))}${bent ? ` ${t("makefaces.flattenFirst")}` : ""}`, bad: bent } : { text: said, bad: false };
 }
 
 // ---- flatten --------------------------------------------------------------------------------------------------------
@@ -82,5 +82,5 @@ export function flattenSummary(r: Reply, height: string, t: Tr): { text: string;
     t
   );
   if (!parts) return { text: t("flatten.same"), bad: false };
-  return { text: t("flatten.done").replace("{z}", height).replace("{list}", parts), bad: false };
+  return { text: t("flatten.done").replace("{z}", () => String(height)).replace("{list}", () => String(parts)), bad: false };
 }

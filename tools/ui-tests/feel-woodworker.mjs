@@ -120,6 +120,27 @@ await story('spokes: Rotate a copy, then x5', async () => {
   await key('ControlOrMeta+z');
   s = await scene();
   check(s.faces.length === 6, `one undo takes the whole ring of copies back (${s.faces.length / 6} boxes)`);
+  // hardening (R0312-A01): a slip like "x2000" is refused with a word, not minutes of copying with Undo off
+  await key('q');
+  await p.keyboard.down('Alt');
+  await click([0, 0, 0]);
+  await p.keyboard.up('Alt');
+  await click([2, 0, 0]);
+  await move([1.4, 1.4, 0]);
+  await type('60');
+  await until((s) => s.faces.length >= 12);
+  await type('x2000');
+  s = await scene();
+  check(s.faces.length === 12, `"x2000" is refused: still one copy (${s.faces.length / 6} boxes)`);
+  check((await p.locator('.toast', { hasText: '360' }).count()) > 0, 'and a note says how many an array can make');
+  // hardening (R0312-A02): draw something else, then "x3": the rectangle is not undone, no copies are made
+  await key('r');
+  await click([5, 5, 0]);
+  await click([6, 6, 0]);
+  s = await until((s) => s.faces.length === 13);
+  await type('x3');
+  s = await scene();
+  check(s.faces.length === 13, `"x3" after drawing something else does nothing: the rectangle stays (${s.faces.length} faces)`);
 });
 
 await story('an edge profile with Follow Me', async () => {

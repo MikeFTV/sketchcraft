@@ -32,14 +32,14 @@ export function TexturePaintPanel({ scene, settings, set, radius, sel, color, ru
         if (!st.ok) return void onToast(String(st.error ?? ""), true);
         const without = (st.without as number[]) ?? [];
         if (without.length || st.overlap || st.outside) {
-          const why = [without.length ? t("tp.needs.without").replace("{n}", String(without.length)) : "", st.overlap ? t("tp.needs.overlap") : "", st.outside ? t("tp.needs.outside") : ""].filter(Boolean).join(" ");
+          const why = [without.length ? t("tp.needs.without").replace("{n}", () => String(String(without.length))) : "", st.overlap ? t("tp.needs.overlap") : "", st.outside ? t("tp.needs.outside") : ""].filter(Boolean).join(" ");
           return setNeeds(why);
         }
       }
       const r = await run({ cmd: "texture_paint_new", faces: ids, size, unwrap, base: base === "material" ? "material" : color });
       if (r.ok) {
         setNeeds(null);
-        onToast(t("tp.created").replace("{name}", String(r.material)));
+        onToast(t("tp.created").replace("{name}", () => String(String(r.material))));
       }
     } finally {
       setBusy(false);

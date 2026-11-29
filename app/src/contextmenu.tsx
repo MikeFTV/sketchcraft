@@ -79,7 +79,7 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
         const n = r.walls as number;
         const layers = (r.layers as string[]) ?? [];
         const w = (r.windows as number) ?? 0;
-        onToast?.(n || w ? `${n === 1 ? tr("context.raised.one") : tr("context.raised.many").replace("{n}", String(n))}${w ? ` ${w === 1 ? tr("context.raised.win1") : tr("context.raised.winN").replace("{n}", String(w))}` : ""}${layers.length ? ` ${tr("context.raised.from").replace("{layers}", layers.join(", "))}` : ""}` : tr("context.noWalls"));
+        onToast?.(n || w ? `${n === 1 ? tr("context.raised.one") : tr("context.raised.many").replace("{n}", () => String(String(n)))}${w ? ` ${w === 1 ? tr("context.raised.win1") : tr("context.raised.winN").replace("{n}", () => String(String(w)))}` : ""}${layers.length ? ` ${tr("context.raised.from").replace("{layers}", () => String(layers.join(", ")))}` : ""}` : tr("context.noWalls"));
       },
     });
   }
@@ -94,7 +94,7 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
   // the drawing axes on this face (a pitched roof): the open group's or component's, else the model's (#266)
   if (sel.faces.length === 1 && !sel.groups.length && !sel.instances.length && !sel.edges.length) {
     const whose = tr(scene.editing != null ? "context.whose.component" : scene.activeGroup != null ? "context.whose.group" : "context.whose.model");
-    items.push({ label: "Align axes to this face", labelId: "context.alignAxes", run: () => run({ cmd: "align_axes", face: sel.faces[0] }).then((r) => r.ok && onToast?.(tr("context.axesOnFace").replace("{whose}", whose))) });
+    items.push({ label: "Align axes to this face", labelId: "context.alignAxes", run: () => run({ cmd: "align_axes", face: sel.faces[0] }).then((r) => r.ok && onToast?.(tr("context.axesOnFace").replace("{whose}", () => String(whose)))) });
   }
   // Select ›: what's connected, what shares the paint, what shares the tag
   const pickInto = (r: Reply) => r.ok && setSel({ ...EMPTY, faces: (r.faces as number[]) ?? [], edges: (r.edges as number[]) ?? [], groups: (r.groups as number[]) ?? [], instances: (r.instances as number[]) ?? [] });
@@ -103,24 +103,24 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
     items.push({ label: "Select all connected", labelId: "context.selectConnected", run: () => exec({ cmd: "connected", id: seed, all: true }).then(pickInto) });
     if (sel.faces.length) {
       const mat = scene.faces.find((f) => f.id === sel.faces[0])?.material ?? null;
-      items.push({ label: mat ? `Select all painted ${mat.replace(/^[a-z]+:/, "")}` : "Select all unpainted faces", labelText: mat ? tr("context.selectPainted").replace("{material}", mat.replace(/^[a-z]+:/, "")) : tr("context.selectUnpainted"), run: () => exec({ cmd: "same_as", by: "material", material: mat }).then(pickInto) });
+      items.push({ label: mat ? `Select all painted ${mat.replace(/^[a-z]+:/, "")}` : "Select all unpainted faces", labelText: mat ? tr("context.selectPainted").replace("{material}", () => String(mat.replace(/^[a-z]+:/, ""))) : tr("context.selectUnpainted"), run: () => exec({ cmd: "same_as", by: "material", material: mat }).then(pickInto) });
     }
   }
   if (one && (sel.groups.length || sel.instances.length)) {
     const tag = sel.groups.length ? scene.groups.find((g) => g.id === ids[0])?.tag : scene.instances.find((i) => i.id === ids[0])?.tag;
-    if (tag) items.push({ label: `Select all on tag "${tag}"`, labelText: tr("context.selectTag").replace("{tag}", tag), run: () => exec({ cmd: "same_as", by: "tag", tag }).then(pickInto) });
+    if (tag) items.push({ label: `Select all on tag "${tag}"`, labelText: tr("context.selectTag").replace("{tag}", () => String(tag)), run: () => exec({ cmd: "same_as", by: "tag", tag }).then(pickInto) });
   }
   // a matched photo onto these faces, as textures (SketchUp's Project Photo)
   if (sel.faces.length || sel.groups.length)
     for (const v of scene.views.filter((x) => x.photo).slice(0, 4))
       items.push({
         label: `Project photo "${v.name}"`,
-        labelText: tr("context.projectPhoto").replace("{name}", v.name),
+        labelText: tr("context.projectPhoto").replace("{name}", () => String(v.name)),
         run: () =>
           run({ cmd: "project_photo", view: v.name, ids: [...sel.faces, ...sel.groups] }).then((r) => {
             if (!r.ok) return;
             const n = (r.faces as number[]).length;
-            onToast?.(`${n === 1 ? tr("context.photoProjected.one") : tr("context.photoProjected.many").replace("{n}", String(n))}${r.away ? `; ${tr("context.photoAway").replace("{n}", String(r.away))}` : ""}`);
+            onToast?.(`${n === 1 ? tr("context.photoProjected.one") : tr("context.photoProjected.many").replace("{n}", () => String(String(n)))}${r.away ? `; ${tr("context.photoAway").replace("{n}", () => String(String(r.away)))}` : ""}`);
           }),
       });
   if (sel.faces.length || sel.groups.length) {

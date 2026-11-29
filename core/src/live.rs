@@ -662,7 +662,13 @@ impl Live {
 
     /// `from`: the plugin the app is running this for (named by the app, never by the plugin).
     pub fn exec_as_from(&mut self, caller: &Caller, cmd: &Value, from: Option<&str>) -> Value {
-        self.exec_attempt(caller, cmd, from, 0)
+        let mut r = self.exec_attempt(caller, cmd, from, 0);
+        // the model's revision after the command (it moves on every change, undo and redo, whoever made it): a client
+        // that remembers a step to repeat ("x5", a retyped length) repeats it only while nothing has changed since
+        if let Some(o) = r.as_object_mut() {
+            o.insert("rev".into(), json!(self.engine.revision()));
+        }
+        r
     }
 
     /// One try at a command. When another program saves between the moment this one read the file and the moment it would

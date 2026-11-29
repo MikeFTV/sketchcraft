@@ -160,7 +160,7 @@ export function Text3dDialog({ scene, run, camera, onClose, onToast }: { scene: 
       const at = [c.target[0] - (right[0] * width) / 2, c.target[1] - (right[1] * width) / 2, flat ? 0 : Math.max(0, c.target[2] - h / 2)];
       const r = await run({ cmd: "text_3d", rings: scaled, at, right, up, depth: d, name: `3D Text: ${text.split("\n")[0].slice(0, 24)}` });
       if (r.ok) {
-        onToast(d ? tr("text3d.done.deep").replace("{h}", formatLength(h, units)).replace("{d}", formatLength(d, units)) : tr("text3d.done").replace("{h}", formatLength(h, units)));
+        onToast(d ? tr("text3d.done.deep").replace("{h}", () => String(formatLength(h, units))).replace("{d}", () => String(formatLength(d, units))) : tr("text3d.done").replace("{h}", () => String(formatLength(h, units))));
         onClose();
       } else onToast(String(r.error), true);
     } finally {

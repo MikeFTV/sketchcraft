@@ -1785,7 +1785,7 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
     // opened and edited (SketchCraft opens one component at a time, not one inside another); the other components stay
     // components, placed in those groups. Paint on a group or a placement goes onto the faces inside left at the default
     // (a component painted differently in different places gets a copy for each paint).
-    let mut b = Build { file: &file, defs: HashMap::new(), needs: HashMap::new(), faces: 0, placed: 0 };
+    let mut b = Build { file: &file, defs: HashMap::new(), needs: HashMap::new(), faces: 0, placed: 0, groups: 0, made: 0, left_out: 0, welds: HashMap::new(), path: Vec::new() };
     // the model's own entities
     let gid = m.begin_group(name.to_string());
     let base = DMat4::from_translation(at);
@@ -1883,6 +1883,7 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
         placed += b.placed - before;
     }
     summary.faces += b.faces;
+    summary.parts_left_out = b.left_out;
     // screen texts: SketchUp pins them to its window, SketchCraft has no such place, so they stand above the model's
     // back left corner, one over the other, where they can be read and moved
     if !screen_notes.is_empty() {
@@ -1902,9 +1903,17 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
     Ok(summary)
 }
 
-/// The most faces groups may be unfolded into (a group SketchUp copied many times is a copy of its geometry each time);
-/// past it, groups come across as components (placed, not copied) like the rest.
-const MAX_UNFOLDED_FACES: usize = 1_000_000;
+/// The most faces an import may make in groups and component copies (a group SketchUp copied many times is a copy of
+/// its geometry each time, and a component painted differently in different places a copy per paint); past it, groups
+/// come across as components (placed, not copied) and a component keeps one copy whatever it is painted.
+const MAX_UNFOLDED_FACES: usize = 300_000;
+/// The most groups an import may unfold: groups that only hold groups make no faces, so faces alone don't bound them
+/// (a 593-byte file of six levels, ten each, made a million; hardening for 0.3.12). Past it, components, as above.
+const MAX_UNFOLDED_GROUPS: usize = 20_000;
+/// The most groups and placements an import makes in the model: past the groups' budget their parts are placed one by
+/// one, and a file can list millions of them (twenty thousand groups of a hundred each). The rest are left out, and the
+/// import report says how many.
+const MAX_PLACEMENTS: usize = 200_000;
 /// How deep placements may nest (a damaged file could loop).
 const MAX_NESTING: usize = 64;
 
@@ -1919,6 +1928,15 @@ struct Build<'f> {
     faces: usize,
     /// the model's own placements (a group unfolded or a component placed, at the top: what `placed` reports)
     placed: usize,
+    /// groups unfolded so far (see `MAX_UNFOLDED_GROUPS`)
+    groups: usize,
+    /// groups and placements made in the model so far, and those left out past `MAX_PLACEMENTS`
+    made: usize,
+    left_out: usize,
+    /// what the import has put in each group (see `Weld`)
+    welds: HashMap<Id, Weld>,
+    /// the definitions being unfolded, outermost first: one met again is a loop in the file, and is not unfolded again
+    path: Vec<u32>,
 }
 
 impl Build<'_> {
@@ -1951,14 +1969,14 @@ impl Build<'_> {
         let (plain, tagged) = self.split(e);
         let mut tmp = Model::default();
         self.faces += fill(&mut tmp, &plain, file, paint);
-        merge_into(m, &tmp, parent, t);
+        merge_into(m, &tmp, parent, t, self.welds.entry(parent).or_default());
         for (layer, ents) in tagged {
             let Some(name) = self.tag(m, layer) else { continue };
             let gid = m.new_id();
             m.groups.insert(gid, crate::model::Group { name: name.clone(), parent: Some(parent), tag: Some(name), ..Default::default() });
             let mut tmp = Model::default();
             self.faces += fill(&mut tmp, &ents, file, paint);
-            merge_into(m, &tmp, gid, t);
+            merge_into(m, &tmp, gid, t, self.welds.entry(gid).or_default());
         }
     }
 
@@ -1985,7 +2003,9 @@ impl Build<'_> {
 
     /// The component for a definition with the faces left at the default painted `paint`.
     fn component(&mut self, m: &mut Model, key: u32, paint: Option<u32>, depth: usize) -> Option<Id> {
-        let paint = paint.filter(|_| self.needs_paint(key, depth));
+        crate::deadline::poll();
+        // a copy per paint only while the import is within its budget; past it, the one copy there is (or an unpainted one)
+        let paint = paint.filter(|_| self.needs_paint(key, depth)).filter(|p| self.faces < MAX_UNFOLDED_FACES || self.defs.contains_key(&(key, Some(*p))));
         if let Some(&id) = self.defs.get(&(key, paint)) {
             return Some(id);
         }
@@ -2030,10 +2050,19 @@ impl Build<'_> {
     /// A placement of `key` at `t` (metres, in the model) inside group `parent`: a group unfolded there, or a component
     /// placed there.
     fn place(&mut self, m: &mut Model, key: u32, t: DMat4, parent: Id, paint: Option<u32>, layer: u32, depth: usize) {
+        crate::deadline::poll();
+        if self.made >= MAX_PLACEMENTS {
+            self.left_out += 1;
+            return;
+        }
+        self.made += 1;
         let file = self.file;
         let Some((label, ents)) = file.definitions.get(&key) else { return };
         let tag = self.tag(m, layer);
-        if self.is_group(key) && depth < MAX_NESTING && self.faces < MAX_UNFOLDED_FACES {
+        let unfold = self.is_group(key) && depth < MAX_NESTING && self.faces < MAX_UNFOLDED_FACES && self.groups < MAX_UNFOLDED_GROUPS && !self.path.contains(&key);
+        if unfold {
+            self.groups += 1;
+            self.path.push(key);
             let gid = m.new_id();
             let name = if label.starts_with("Group#") || label.is_empty() { "Group".to_string() } else { label.clone() };
             // the group keeps the placement's axes, as SketchUp's do (editing it draws on them)
@@ -2047,6 +2076,7 @@ impl Build<'_> {
                 let own = ents.instance_materials.get(i).copied().filter(|k| file.materials.contains_key(k)).or(paint);
                 self.place(m, *child, t * s * *ct * s.inverse(), gid, own, ents.instance_layers.get(i).copied().unwrap_or(0), depth + 1);
             }
+            self.path.pop();
             return;
         }
         if let Some(cid) = self.component(m, key, paint, depth) {
@@ -2078,6 +2108,8 @@ pub struct ImportSummary {
     pub screen_texts: usize,
     /// dimensions left out because SketchUp hides their tag
     pub hidden_dimensions: usize,
+    /// placed parts left out past the most one import makes (`MAX_PLACEMENTS`)
+    pub parts_left_out: usize,
     /// the words of the text labels left out (the first `MAX_LISTED_LABELS`), so they can be added by hand
     pub skipped_labels: Vec<String>,
     /// what came across and what did not, for the person to read (the app's report after an import)
@@ -2138,6 +2170,9 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
     }
     if dims_skipped > 0 {
         skip("dimensions", Some(dims_skipped), "an end sits on geometry that wasn't read, so they can't be placed", Vec::new());
+    }
+    if s.parts_left_out > 0 {
+        skip("placed parts", Some(s.parts_left_out), "the file places more parts than one import brings in; the first ones came across", Vec::new());
     }
     if s.hidden_dimensions > 0 {
         skip("dimensions on hidden tags", Some(s.hidden_dimensions), "SketchUp hides their tags; SketchCraft's dimensions can't be tagged, so they are left out rather than shown", Vec::new());
@@ -2236,13 +2271,42 @@ pub fn texture_map(normal: DVec3, map: Option<[f64; 9]>, tile: (f64, f64)) -> im
 }
 
 /// Copy a model's geometry into `m` under group `gid`, transformed.
-fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4) {
+/// The vertices and edges an import has put in one group, by place and by ends: what `vertex_in` and `edge` would find,
+/// without going over the whole model for each one (an import of 20,000 faces took 30 s that way; #187 hardening).
+#[derive(Default)]
+struct Weld {
+    vertices: HashMap<[i64; 3], Id>,
+    edges: HashMap<(Id, Id), Id>,
+}
+
+impl Weld {
+    fn vertex(&mut self, m: &mut Model, p: DVec3, gid: Id) -> Id {
+        let key = (p / crate::model::WELD).round().to_array().map(|x| x as i64);
+        *self.vertices.entry(key).or_insert_with(|| {
+            let id = m.new_id();
+            m.vertices.insert(id, crate::model::Vertex { p, group: Some(gid) });
+            id
+        })
+    }
+
+    fn edge(&mut self, m: &mut Model, a: Id, b: Id, gid: Id) -> Id {
+        *self.edges.entry((a.min(b), a.max(b))).or_insert_with(|| {
+            let id = m.new_id();
+            m.edges.insert(id, Edge { a, b, group: Some(gid), ..Default::default() });
+            id
+        })
+    }
+}
+
+/// Copy a model's geometry into `m` under group `gid`, transformed. `weld`: what this import has put in `gid` so far.
+fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4, weld: &mut Weld) {
     let mut map: HashMap<Id, Id> = HashMap::new();
     for (&k, v) in &src.vertices {
-        map.insert(k, m.vertex_in(t.transform_point3(v.p), Some(gid)));
+        crate::deadline::poll();
+        map.insert(k, weld.vertex(m, t.transform_point3(v.p), gid));
     }
     for e in src.edges.values() {
-        let id = m.edge(map[&e.a], map[&e.b]);
+        let id = weld.edge(m, map[&e.a], map[&e.b], gid);
         let ne: &mut Edge = m.edges.get_mut(&id).unwrap();
         ne.soft = e.soft;
     }
@@ -2266,7 +2330,7 @@ fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4) {
         v
     };
     for f in src.faces.values() {
-        m.insert_face(Face {
+        let face = Face {
             outer: ring(&f.outer),
             holes: f.holes.iter().map(ring).collect(),
             material: f.material.clone(),
@@ -2276,13 +2340,43 @@ fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4) {
             uv: f.uv.as_ref().map(|u| crate::model::FaceUv { outer: corners(&u.outer), holes: u.holes.iter().map(corners).collect() }),
             vcol: None,
             uv2: None,
-        });
+        };
+        // its edges (the source listed them; any it didn't are made), then the face, as `insert_face` does
+        for l in face.loops().cloned().collect::<Vec<_>>() {
+            for i in 0..l.len() {
+                weld.edge(m, l[i], l[(i + 1) % l.len()], gid);
+            }
+        }
+        let id = m.new_id();
+        m.faces.insert(id, face);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Unfolding many groups copies their faces into the model: linear (it was quadratic, each new point and edge
+    /// looked for across the whole model: 20,000 faces took 30 s). Hardening for 0.3.12.
+    #[test]
+    fn merging_many_faces_into_a_group_is_linear() {
+        let mut src = Model::default();
+        let mut mesh = crate::mesh::Mesh::new(&mut src, None);
+        for i in 0..20_000 {
+            let (x, y) = ((i % 200) as f64, (i / 200) as f64);
+            mesh.face(&[DVec3::new(x, y, 0.0), DVec3::new(x + 1.0, y, 0.0), DVec3::new(x + 1.0, y + 1.0, 0.0), DVec3::new(x, y + 1.0, 0.0)], &[], None);
+        }
+        mesh.finish();
+        let mut m = Model::default();
+        let gid = m.begin_group("g".into());
+        let started = std::time::Instant::now();
+        merge_into(&mut m, &src, gid, DMat4::IDENTITY, &mut Weld::default());
+        assert_eq!(m.faces.len(), 20_000);
+        // shared corners and edges stay shared, as `vertex_in` and `edge` would have kept them
+        assert_eq!(m.vertices.len(), src.vertices.len());
+        assert_eq!(m.edges.len(), src.edges.len());
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    }
 
     fn text(s: &str) -> Vec<u8> {
         let mut v = vec![0xff, 0xfe, 0xff, s.chars().count() as u8];

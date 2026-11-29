@@ -20,7 +20,7 @@ export function Environments({ scene, run, onToast }: { scene: Scene; run: Run; 
   const current = scene.environment ?? null;
   const put = async (id: string) => {
     const r = await run({ cmd: "environment", kind: id });
-    if (r.ok) onToast(id === "none" ? t("env.removed") : t("env.placed").replace("{name}", t(`env.${id}`)));
+    if (r.ok) onToast(id === "none" ? t("env.removed") : t("env.placed").replace("{name}", () => String(t(`env.${id}`))));
   };
   return (
     <div className="envs">

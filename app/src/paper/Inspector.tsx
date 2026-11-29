@@ -57,7 +57,7 @@ function ViewportInspector({ v, scene, run, onDone }: { v: ViewportItem; scene: 
   return (
     <div className="section layout-inspector" aria-label={tr("paper.insp.viewport")}>
       <div className="section-title">{tr("paper.insp.viewport")}</div>
-      <p className="hint">{tr("paper.insp.viewportHint").replace("{name}", viewName(v, tr))}</p>
+      <p className="hint">{tr("paper.insp.viewportHint").replace("{name}", () => String(viewName(v, tr)))}</p>
       <div className="kv">
         <Field label={tr("paper.insp.label")} value={v.label ?? ""} placeholder={tr("paper.insp.noCaption")} hint={tr("paper.insp.captionHint")} onCommit={(t) => void run({ cmd: "viewport_edit", id: v.id, label: t })} />
         <span>{tr("paper.insp.view")}</span>
@@ -71,7 +71,7 @@ function ViewportInspector({ v, scene, run, onDone }: { v: ViewportItem; scene: 
           ))}
           {scene.views.map((sv) => (
             <option key={`s:${sv.name}`} value={sv.name}>
-              {tr("paper.insp.sceneOpt").replace("{name}", sv.name)}
+              {tr("paper.insp.sceneOpt").replace("{name}", () => String(sv.name))}
             </option>
           ))}
         </select>
@@ -89,7 +89,7 @@ function ViewportInspector({ v, scene, run, onDone }: { v: ViewportItem; scene: 
             }}
             onBlur={async (e) => {
               const s = parseScale(e.target.value);
-              if (s == null) return setScaleErr(tr("paper.insp.scaleErr").replace("{v}", e.target.value));
+              if (s == null) return setScaleErr(tr("paper.insp.scaleErr").replace("{v}", () => String(e.target.value)));
               setScaleErr("");
               if (s !== v.scale && s !== scaleText(v.scale)) await run({ cmd: "viewport_edit", id: v.id, scale: s });
             }}
@@ -256,7 +256,7 @@ function ItemInspector({ it, run, onDone }: { it: PaperItem; run: Run; onDone: (
   return (
     <div className="section layout-inspector" aria-label={title}>
       <div className="section-title">{title}</div>
-      <p className="hint">{tr("paper.insp.itemHint").replace("{what}", describe(it, tr))}</p>
+      <p className="hint">{tr("paper.insp.itemHint").replace("{what}", () => String(describe(it, tr)))}</p>
       <div className="kv">
         {isShape(it) && (
           <>
@@ -344,7 +344,7 @@ function PageInspector({ s, scene, run }: { s: SheetInfo; scene: Scene; run: Run
           <span>{tr("paper.insp.whiteOnBlue")}</span>
         </label>
       </div>
-      <div className="section-title sub">{tr("paper.insp.viewsOnPage").replace("{n}", String(n))}</div>
+      <div className="section-title sub">{tr("paper.insp.viewsOnPage").replace("{n}", () => String(String(n)))}</div>
       {n === 0 && <p className="hint">{tr("paper.insp.emptyPage")}</p>}
       <div className="row gap add-view">
         <select aria-label={tr("paper.insp.addAria")} value={adding} onChange={(e) => setAdding(e.target.value)}>
@@ -356,7 +356,7 @@ function PageInspector({ s, scene, run }: { s: SheetInfo; scene: Scene; run: Run
           ))}
           {scene.views.map((v) => (
             <option key={`s:${v.name}`} value={v.name}>
-              {tr("paper.insp.sceneOpt").replace("{name}", v.name)}
+              {tr("paper.insp.sceneOpt").replace("{name}", () => String(v.name))}
             </option>
           ))}
         </select>

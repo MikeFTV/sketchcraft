@@ -119,3 +119,69 @@ fn the_2017_house_has_its_furniture_inside_and_its_hidden_tags_hidden() {
     assert_eq!(s.dimensions, 0);
     assert!(s.report.skipped.iter().any(|k| k.what == "dimensions on hidden tags" && k.count == Some(92)));
 }
+
+// ---- hardening for 0.3.12 --------------------------------------------------------------------------------------
+
+#[path = "skp_fixture/mod.rs"]
+mod skp_fixture;
+
+/// Groups that only hold groups make no faces: six levels of ten each (a few hundred bytes) used to unfold into a
+/// million groups (over 2 GB, no answer). Now the unfolding stops at its budget and the rest comes across as
+/// components, quickly and small.
+#[test]
+fn a_tower_of_wrapper_groups_is_bounded() {
+    // d0 is a triangle; d1..d6 each place ten of the level below; the model places d6 ten times
+    let mut defs: Vec<Vec<(usize, usize)>> = vec![vec![]];
+    for i in 1..=6 {
+        defs.push(vec![(i - 1, 10)]);
+    }
+    let d = skp_fixture::wrappers_skp(&defs, &[6; 10]);
+    let started = std::time::Instant::now();
+    let mut m = Model::default();
+    sketchcraft::skp::import(&mut m, &d, DVec3::ZERO, "t").expect("reads");
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    assert!(m.groups.len() <= 20_001 + 1, "{} groups", m.groups.len());
+    assert!(m.instances.len() < 300_000, "{} placements", m.instances.len());
+}
+
+/// A definition that places itself (a loop in the file) is not unfolded round and round.
+#[test]
+fn a_loop_of_wrapper_groups_ends() {
+    let defs: Vec<Vec<(usize, usize)>> = vec![vec![], vec![(2, 3), (0, 1)], vec![(1, 3)]];
+    let d = skp_fixture::wrappers_skp(&defs, &[1]);
+    let started = std::time::Instant::now();
+    let mut m = Model::default();
+    let _ = sketchcraft::skp::import(&mut m, &d, DVec3::ZERO, "t");
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    assert!(m.groups.len() < 100, "{} groups", m.groups.len());
+}
+
+/// The tower above really unfolds up to its budget (the test is not passing by doing nothing).
+#[test]
+fn the_tower_unfolds_up_to_its_budget() {
+    let mut defs: Vec<Vec<(usize, usize)>> = vec![vec![]];
+    for i in 1..=6 {
+        defs.push(vec![(i - 1, 10)]);
+    }
+    let d = skp_fixture::wrappers_skp(&defs, &[6; 10]);
+    let mut m = Model::default();
+    sketchcraft::skp::import(&mut m, &d, DVec3::ZERO, "t").expect("reads");
+    assert!(m.groups.len() > 10_000, "{} groups", m.groups.len());
+}
+
+/// A file whose parts multiply past what can be drawn is refused within seconds: working out which components make it
+/// so listed a model's placements again at every step (minutes for this 600-byte file from the 0.3.12 security pass,
+/// wrappers of 68 placements six deep).
+#[test]
+fn a_file_too_big_to_draw_is_refused_quickly() {
+    let d = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/hostile/wrapper-tower-68.skp")).unwrap();
+    use base64::Engine as _;
+    let data = base64::engine::general_purpose::STANDARD.encode(&d);
+    let started = std::time::Instant::now();
+    // through the engine, as the app and agents import: the refusal (and its words) is made there
+    let mut e = sketchcraft::Engine::new();
+    let r = e.exec_json(&serde_json::json!({"cmd": "import_skp", "data": data}).to_string());
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().is_some_and(|t| t.contains("million")), "{r}");
+}

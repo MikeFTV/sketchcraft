@@ -96,11 +96,11 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
   );
 
   const saveToLibrary = async (id: number, name: string) => {
-    const collection = await ask(t("library.saveAs").replace("{name}", name), "", t("library.collectionHint"));
+    const collection = await ask(t("library.saveAs").replace("{name}", () => String(name)), "", t("library.collectionHint"));
     if (collection === null) return;
     const r = await run({ cmd: "save_to_library", component: id, collection });
     if (r.ok) {
-      onToast(t("library.saved").replace("{path}", String(r.path).split("/").slice(-2).join("/")));
+      onToast(t("library.saved").replace("{path}", () => String(String(r.path).split("/").slice(-2).join("/"))));
       void reload();
     }
   };
@@ -121,8 +121,8 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
       <div className="section-title sub row-between">
         <span>{t("library.inModel")}</span>
         {unused.length > 0 && (
-          <button className="link" onClick={() => run({ cmd: "purge" }).then((r) => r.ok && onToast(t(r.removed === 1 ? "library.removedOne" : "library.removedMany").replace("{n}", String(r.removed))))} title={t("library.purgeTip")}>
-            {t("library.purge").replace("{n}", String(unused.length))}
+          <button className="link" onClick={() => run({ cmd: "purge" }).then((r) => r.ok && onToast(t(r.removed === 1 ? "library.removedOne" : "library.removedMany").replace("{n}", () => String(String(r.removed)))))} title={t("library.purgeTip")}>
+            {t("library.purge").replace("{n}", () => String(String(unused.length)))}
           </button>
         )}
       </div>
@@ -134,7 +134,7 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
               c.name,
               `c${c.id}:${c.placed}:${scene.faces.length}`,
               { component: c.id },
-              `${c.name}: ${t("library.placedN").replace("{n}", String(c.placed))}${c.inside ? t("library.insideN").replace("{n}", String(c.inside)) : ""}. ${t("library.placeAnother")}`,
+              `${c.name}: ${t("library.placedN").replace("{n}", () => String(String(c.placed)))}${c.inside ? t("library.insideN").replace("{n}", () => String(String(c.inside))) : ""}. ${t("library.placeAnother")}`,
               <>
                 <span className="tile-count">{c.placed}×</span>
                 <button className="tile-act" title={t("library.saveTip")} onClick={() => saveToLibrary(c.id, c.name)}>
@@ -147,7 +147,7 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
       ) : (
         <p className="hint-text">{q ? t("library.noMatch") : t("library.emptyModel")}</p>
       )}
-      {parts > 0 && !q && <p className="hint-text">{t("library.parts").replace("{n}", String(parts))}</p>}
+      {parts > 0 && !q && <p className="hint-text">{t("library.parts").replace("{n}", () => String(String(parts)))}</p>}
 
       <div className="section-title sub row-between">
         <span>{t("library.mine")}</span>
@@ -178,7 +178,7 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
       {starter.length > 0 && (
         <details className="collection" open={!lib?.entries.length}>
           <summary>{t("library.starter")}</summary>
-          <div className="tiles">{starter.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, t("library.placeNamed").replace("{name}", a.name)))}</div>
+          <div className="tiles">{starter.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, t("library.placeNamed").replace("{name}", () => String(a.name))))}</div>
         </details>
       )}
       {fixtureGroups.length > 0 && (
@@ -209,7 +209,7 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
       {figures.length > 0 && (
         <details className="collection" open={!lib?.entries.length}>
           <summary title={t("library.figuresTip")}>{t("library.figures")}</summary>
-          <div className="tiles">{figures.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, `${t("library.placeNamed").replace("{name}", a.name)}${a.key.endsWith("_flat") ? t("library.flatNote") : t("library.facesNote")}`))}</div>
+          <div className="tiles">{figures.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, `${t("library.placeNamed").replace("{name}", () => String(a.name))}${a.key.endsWith("_flat") ? t("library.flatNote") : t("library.facesNote")}`))}</div>
         </details>
       )}
       <p className="hint-text">{t("library.shared")}</p>

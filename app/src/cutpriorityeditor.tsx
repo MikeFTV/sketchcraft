@@ -51,7 +51,7 @@ export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Rec
     setTyped(({ [t]: _gone, ...rest }) => rest);
     if (text === undefined) return;
     const p = parsePriority(text);
-    if (p === null) return setNote(tr("cutprio.err.number").replace("{text}", text));
+    if (p === null) return setNote(tr("cutprio.err.number").replace("{text}", () => String(text)));
     if (p !== priorityOf(styles?.[t])) void apply({ [t]: p });
     else setNote("");
   };
@@ -95,7 +95,7 @@ export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Rec
                   className="grip"
                   role="button"
                   tabIndex={0}
-                  aria-label={tr("cutprio.grip.aria").replace("{tag}", t)}
+                  aria-label={tr("cutprio.grip.aria").replace("{tag}", () => String(t))}
                   title={tr("cutprio.grip.tip")}
                   onKeyDown={(e) => {
                     if (e.altKey && e.key === "ArrowUp") (e.preventDefault(), move(i, i - 1));
@@ -113,17 +113,17 @@ export function CutPriority({ tags, styles, run }: { tags: string[]; styles: Rec
                 <input
                   className="prio-num"
                   inputMode="numeric"
-                  aria-label={tr("cutprio.num.aria").replace("{tag}", t)}
+                  aria-label={tr("cutprio.num.aria").replace("{tag}", () => String(t))}
                   title={tr("cutprio.num.tip")}
                   value={typed[t] ?? String(priorityOf(styles?.[t]))}
                   onChange={(e) => setTyped({ ...typed, [t]: e.target.value })}
                   onBlur={() => commitNumber(t)}
                   onKeyDown={(e) => e.key === "Enter" && commitNumber(t)}
                 />
-                <button className="rowbtn" aria-label={tr("cutprio.up.aria").replace("{tag}", t)} title={tr("cutprio.up.tip")} disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <button className="rowbtn" aria-label={tr("cutprio.up.aria").replace("{tag}", () => String(t))} title={tr("cutprio.up.tip")} disabled={i === 0} onClick={() => move(i, i - 1)}>
                   ▲
                 </button>
-                <button className="rowbtn" aria-label={tr("cutprio.down.aria").replace("{tag}", t)} title={tr("cutprio.down.tip")} disabled={i === order.length - 1} onClick={() => move(i, i + 1)}>
+                <button className="rowbtn" aria-label={tr("cutprio.down.aria").replace("{tag}", () => String(t))} title={tr("cutprio.down.tip")} disabled={i === order.length - 1} onClick={() => move(i, i + 1)}>
                   ▼
                 </button>
               </li>

@@ -112,7 +112,7 @@ export function ProjectionPanel({ scene, sel, run, camera, onClose, onToast }: {
     <div className="proj-panel" role="dialog" aria-label={t("proj.title")} data-testid="projection-panel">
       <div className="proj-head">
         <b>{t("proj.title")}</b>
-        <span className="muted small">{t("proj.count").replace("{n}", String(ids.length))}</span>
+        <span className="muted small">{t("proj.count").replace("{n}", () => String(String(ids.length)))}</span>
       </div>
       <div className="proj-step" aria-live="polite">
         {textured.length === 0 ? t("proj.nopicture") : t(modeHintId(s.mode))}

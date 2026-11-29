@@ -13,9 +13,9 @@ export function CageBar({ ui, ed, onDone }: { ui: CageUi; ed: CageEditor; onDone
       ? t("cage.hint.loop")
       : ui.selected
         ? t("cage.sel")
-            .replace("{count}", t(`cage.sel.${ui.mode}.${ui.selected === 1 ? "one" : "many"}`).replace("{n}", String(ui.selected)))
-            .replace("{along}", ui.lock != null ? ` ${t("cage.along").replace("{axis}", t(`cage.axis.${AXES[ui.lock]}`))}` : "")
-            .replace("{follow}", ui.symmetric ? `, ${t("cage.follow")}` : "")
+            .replace("{count}", () => String(t(`cage.sel.${ui.mode}.${ui.selected === 1 ? "one" : "many"}`).replace("{n}", () => String(String(ui.selected)))))
+            .replace("{along}", () => String(ui.lock != null ? ` ${t("cage.along").replace("{axis}", () => String(t(`cage.axis.${AXES[ui.lock!]}`)))}` : ""))
+            .replace("{follow}", () => String(ui.symmetric ? `, ${t("cage.follow")}` : ""))
         : ui.mode === "vertex"
           ? t("cage.hint.vertex")
           : ui.mode === "edge"
@@ -32,7 +32,7 @@ export function CageBar({ ui, ed, onDone }: { ui: CageUi; ed: CageEditor; onDone
         <div className="coach-head">
           <b>SubD</b>
           <span className="muted small">
-            {t("cage.stats").replace("{points}", String(ui.points)).replace("{faces}", String(ui.faces)).replace("{levels}", String(ui.levels))}
+            {t("cage.stats").replace("{points}", () => String(String(ui.points))).replace("{faces}", () => String(String(ui.faces))).replace("{levels}", () => String(String(ui.levels)))}
           </span>
         </div>
         <div className="coach-step">{hint}</div>
@@ -80,7 +80,7 @@ export function CageBar({ ui, ed, onDone }: { ui: CageUi; ed: CageEditor; onDone
         </label>
         {btn(t(ui.display === "both" ? "cage.display.both" : "cage.display.cage"), "Tab", false, () => ed.setDisplay(ui.display === "both" ? "cage" : "both"), t("cage.display.tip"))}
         <span className="sep" />
-        <button className="on" onClick={onDone} title={t("cage.done.tip").replace("{how}", t("subdiv.how"))}>
+        <button className="on" onClick={onDone} title={t("cage.done.tip").replace("{how}", () => String(t("subdiv.how")))}>
           {t("pos.done")} <kbd>↵</kbd>
         </button>
       </div>

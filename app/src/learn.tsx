@@ -244,10 +244,10 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
       <div className="row gap learn-top">
         <div className="seg" role="tablist">
           <button role="tab" aria-selected={tab === "lessons"} className={tab === "lessons" ? "on" : ""} onClick={() => setTab("lessons")}>
-            {t("learn.lessons").replace("{done}", String(done.length)).replace("{total}", String(LESSONS.length))}
+            {t("learn.lessons").replace("{done}", () => String(String(done.length))).replace("{total}", () => String(String(LESSONS.length)))}
           </button>
           <button role="tab" aria-selected={tab === "watch"} className={tab === "watch" ? "on" : ""} onClick={() => setTab("watch")}>
-            {t("learn.watch").replace("{n}", String(Object.keys(demos).length))}
+            {t("learn.watch").replace("{n}", () => String(String(Object.keys(demos).length)))}
           </button>
         </div>
         <input className="learn-search" placeholder={t("learn.searchPlaceholder")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("learn.searchLabel")} autoFocus />
@@ -258,7 +258,7 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
             <article key={l.id} className={`learn-card ${done.includes(l.id) ? "done" : ""}`}>
               <header>
                 <b>{t(`learn.lesson.${l.id}.title`)}</b>
-                <span className="muted small">{done.includes(l.id) ? t("learn.done") : t("learn.meta").replace("{minutes}", String(l.minutes)).replace("{steps}", String(l.steps.length))}</span>
+                <span className="muted small">{done.includes(l.id) ? t("learn.done") : t("learn.meta").replace("{minutes}", () => String(String(l.minutes))).replace("{steps}", () => String(String(l.steps.length)))}</span>
               </header>
               <p>{t(`learn.lesson.${l.id}.about`)}</p>
               <ol className="small muted">
@@ -278,7 +278,7 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
               </div>
             </article>
           ))}
-          {!lessons.length && <p className="muted">{t("learn.nothing").replace("{q}", q)}</p>}
+          {!lessons.length && <p className="muted">{t("learn.nothing").replace("{q}", () => String(q))}</p>}
         </div>
       )}
       {tab === "watch" && (
@@ -293,7 +293,7 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
               <p className="small">{d.about}</p>
             </article>
           ))}
-          {!watch.length && <p className="muted">{Object.keys(demos).length ? t("learn.nothing").replace("{q}", q) : t("learn.noDemos")}</p>}
+          {!watch.length && <p className="muted">{Object.keys(demos).length ? t("learn.nothing").replace("{q}", () => String(q)) : t("learn.noDemos")}</p>}
         </div>
       )}
       {watching && demos[watching] && (
@@ -305,7 +305,7 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
         </div>
       )}
       <div className="row gap" style={{ marginTop: 12 }}>
-        <span className="muted small">{t("learn.pressHint").replace("{shortcuts}", keyText("help.shortcuts") || "?").replace("{search}", keyText("help.search") || "Shift+S")}</span>
+        <span className="muted small">{t("learn.pressHint").replace("{shortcuts}", () => String(keyText("help.shortcuts") || "?")).replace("{search}", () => String(keyText("help.search") || "Shift+S"))}</span>
         <button className="btn small ghost" onClick={openGuide} title={t("learn.guideTip")}>
           {t("learn.guide")}
         </button>
@@ -346,11 +346,11 @@ export function LessonCard({ id, ctx, onClose, onToast }: { id: string; ctx: Lea
     if (!finished) return;
     const done = lessonsDone();
     if (!done.includes(id)) store.set(DONE_KEY, JSON.stringify([...done, id]));
-    onToast(t("learn.lessonDone").replace("{title}", t(`learn.lesson.${lesson.id}.title`)));
+    onToast(t("learn.lessonDone").replace("{title}", () => String(t(`learn.lesson.${lesson.id}.title`))));
   }, [finished, id, lesson.id, onToast]);
   const demo = lesson.demo ? demos[lesson.demo] : undefined;
   return (
-    <aside className="lesson-card" aria-live="polite" aria-label={t("learn.lessonAria").replace("{title}", t(`learn.lesson.${lesson.id}.title`))}>
+    <aside className="lesson-card" aria-live="polite" aria-label={t("learn.lessonAria").replace("{title}", () => String(t(`learn.lesson.${lesson.id}.title`)))}>
       <header>
         <span className="kicker">{t("learn.kicker")}</span>
         <b>{t(`learn.lesson.${lesson.id}.title`)}</b>

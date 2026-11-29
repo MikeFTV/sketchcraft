@@ -148,7 +148,7 @@ export function LayoutStage({ L }: { L: LayoutState }) {
         onPick={L.setViewport}
         drawing={L.drawing}
         error={L.irError}
-        title={t("paper.stage.pageTitle").replace("{name}", `${p.number ? `${p.number} ` : ""}${p.name}`)}
+        title={t("paper.stage.pageTitle").replace("{name}", () => String(`${p.number ? `${p.number} ` : ""}${p.name}`))}
         edit={{ page: p, items: paperItems(p), tool, setTool, opts, item: L.item, setItem: L.setItem, run: L.run, scene: L.scene, say: L.say }}
       />
       <PaperToolbar tool={tool} setTool={setTool} />

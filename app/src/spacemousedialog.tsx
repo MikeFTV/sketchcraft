@@ -11,7 +11,7 @@ export function SpaceMouseDialog({ onClose }: { onClose: () => void }) {
   const { t } = useLocale();
   const { settings: s, status } = useSpaceMouse();
   const set = (patch: Partial<SpaceMouseSettings>) => spaceMouse.set({ ...s, ...patch });
-  const state = !inTauri ? t("sm.status.browser") : !s.enabled ? t("sm.status.off") : status.connected ? t("sm.status.on").replace("{name}", status.name) : t("sm.status.none");
+  const state = !inTauri ? t("sm.status.browser") : !s.enabled ? t("sm.status.off") : status.connected ? t("sm.status.on").replace("{name}", () => String(status.name)) : t("sm.status.none");
   const locks: SpaceMouseSettings["lock"][] = ["none", "rotation", "pan"];
   return (
     <Sheet onClose={onClose} label={t("sm.title")} className="spacemouse" width={460}>

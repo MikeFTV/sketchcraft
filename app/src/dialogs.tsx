@@ -26,7 +26,7 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
   const [picked, setPicked] = useState<Record<string, { on: boolean; scale: string }>>(() =>
     Object.fromEntries(all.map((n, i) => [n, { on: scene.views.length ? i < scene.views.length && i < 4 : ["top", "front", "right", "iso"].includes(n), scale: ["top", "front", "right", "back", "left"].includes(n) ? "1:100" : "" }]))
   );
-  const label = (n: string) => (n.startsWith("plan:") ? t("dialog.plan").replace("{floor}", [t("dialog.floorMain"), t("dialog.floorUpper")][Number(n.slice(5))] ?? t("dialog.floorN").replace("{n}", String(Number(n.slice(5)) + 1))) : standard.includes(n) ? t(`dialog.view.${n}`) : n);
+  const label = (n: string) => (n.startsWith("plan:") ? t("dialog.plan").replace("{floor}", () => String([t("dialog.floorMain"), t("dialog.floorUpper")][Number(n.slice(5))] ?? t("dialog.floorN").replace("{n}", () => String(String(Number(n.slice(5)) + 1))))) : standard.includes(n) ? t(`dialog.view.${n}`) : n);
   const make = () => {
     const chosen = all
       .filter((n) => picked[n]?.on)
@@ -36,7 +36,7 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
     const per = perPage ? 1 : 4;
     for (let i = 0; i < chosen.length; i += per) {
       const vs = chosen.slice(i, i + per);
-      pages.push({ title: perPage ? vs[0].label : t("dialog.sheetN").replace("{n}", String(pages.length + 1)), viewports: vs });
+      pages.push({ title: perPage ? vs[0].label : t("dialog.sheetN").replace("{n}", () => String(String(pages.length + 1))), viewports: vs });
     }
     onMake({ sheet, project: project.trim() || "Project", pages, blueprint });
   };
@@ -77,7 +77,7 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
         <div key={n} className="sheet-row">
           <input type="checkbox" id={`sheet-pick-${n}`} checked={!!picked[n]?.on} onChange={(e) => setPicked((p) => ({ ...p, [n]: { ...p[n], on: e.target.checked } }))} />
           <label htmlFor={`sheet-pick-${n}`}>{label(n)}</label>
-          <input className="num" aria-label={t("dialog.scaleOf").replace("{name}", label(n))} aria-describedby="sheet-scale-hint" style={{ width: 70 }} placeholder={t("dialog.fit")} value={picked[n]?.scale ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [n]: { ...p[n], scale: e.target.value } }))} />
+          <input className="num" aria-label={t("dialog.scaleOf").replace("{name}", () => String(label(n)))} aria-describedby="sheet-scale-hint" style={{ width: 70 }} placeholder={t("dialog.fit")} value={picked[n]?.scale ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [n]: { ...p[n], scale: e.target.value } }))} />
         </div>
       ))}
       <div className="row gap" style={{ marginTop: 12 }}>

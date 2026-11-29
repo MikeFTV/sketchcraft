@@ -41,7 +41,7 @@ export function RestoreDialog({ run, onClose, onToast }: { run: Run; onClose: ()
         onClose();
       } else {
         const p = String(r.path ?? "");
-        onToast(t("restore.copyToast").replace("{file}", String(p.split("/").pop())));
+        onToast(t("restore.copyToast").replace("{file}", () => String(String(p.split("/").pop()))));
         await exec({ cmd: "reveal", path: p });
       }
     } finally {

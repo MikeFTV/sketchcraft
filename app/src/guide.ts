@@ -37,7 +37,7 @@ export function guide(tool: Tool, c: GuideCtx, language: Language = "en"): Guide
       const toggle: [string, string] = [t("shiftClick"), t("toggle")];
       if (c.op === "box") return g(title, t("box"), [["⇧", t("toggle")]]);
       return c.selected
-        ? g(title, t("selected").replace("{count}", String(c.selected)), [toggle, open, ["⌘T", t("none")]])
+        ? g(title, t("selected").replace("{count}", () => String(String(c.selected))), [toggle, open, ["⌘T", t("none")]])
         : g(title, t("empty"), [toggle, open, ["Space", t("back")]]);
     }
     case "line":

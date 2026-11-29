@@ -81,7 +81,7 @@ export function RefImageDialog({ scene, run, onClose, onToast }: { scene: Scene;
       await run({ cmd: "tag", ids: [g], tag: "References" });
       await run({ cmd: "tag_visible", tag: "References", visible: true });
       await run({ cmd: "lock", ids: [g] });
-      onToast(t("refimage.placed").replace("{name}", name));
+      onToast(t("refimage.placed").replace("{name}", () => String(name)));
       onClose();
     } catch (e) {
       onToast(String(e), true);

@@ -169,7 +169,7 @@ export function AppearanceDialog({
     if (editing) setEditing(next);
     onPick(next, false);
     const n = Object.keys(icons).length;
-    onToast(`${t(n === 1 ? "appearance.toast.icons.one" : "appearance.toast.icons.many").replace("{n}", String(n))}${skipped.length ? `. ${t("appearance.toast.skipped").replace("{files}", `${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? "…" : ""}`)}` : ""}.`, skipped.length > 0);
+    onToast(`${t(n === 1 ? "appearance.toast.icons.one" : "appearance.toast.icons.many").replace("{n}", () => String(String(n)))}${skipped.length ? `. ${t("appearance.toast.skipped").replace("{files}", () => String(`${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? "…" : ""}`))}` : ""}.`, skipped.length > 0);
   };
   const clearIcons = () => {
     const base = editing ?? current;
@@ -179,7 +179,7 @@ export function AppearanceDialog({
   };
   const save = async () => {
     if (!editing) return;
-    const name = await ask(t("appearance.name.prompt"), origin.startsWith("file:") ? editing.name : t("appearance.name.default").replace("{name}", editing.name));
+    const name = await ask(t("appearance.name.prompt"), origin.startsWith("file:") ? editing.name : t("appearance.name.default").replace("{name}", () => String(editing.name)));
     if (!name) return;
     const skin = { name, blurb: "Made in SketchCraft", dark: editing.dark, backdrop: editing.backdrop, tokens: editing.tokens, ...(editing.icons ? { icons: editing.icons } : {}) };
     const r = await exec({ cmd: "save_skin", name, skin });
@@ -188,7 +188,7 @@ export function AppearanceDialog({
     onPick(saved, false);
     setEditing(null);
     load();
-    onToast(t("appearance.saved").replace("{name}", name));
+    onToast(t("appearance.saved").replace("{name}", () => String(name)));
   };
   const all = [...SKINS, ...mine];
   useEscapeToClose(onClose);
@@ -200,7 +200,7 @@ export function AppearanceDialog({
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("appearance.label")}>
         <div className="sheet-head">
           <b>{t("appearance.themes")}</b>
-          <span className="muted">{editing ? t("appearance.editing").replace("{name}", skinText(editing, "name", t)) : t("appearance.sub")}</span>
+          <span className="muted">{editing ? t("appearance.editing").replace("{name}", () => String(skinText(editing, "name", t))) : t("appearance.sub")}</span>
         </div>
         {!editing && <div className="theme-h">{t("appearance.theme")} <span className="muted small">{t("appearance.theme.hint")}</span></div>}
         {!editing && (
@@ -290,7 +290,7 @@ export function AppearanceDialog({
         <div className="theme-h">{t("appearance.icons")}</div>
         <div className="skin-icons">
               <span>
-                {(editing ?? current).icons ? t("appearance.icons.count").replace("{n}", String(Object.keys((editing ?? current).icons ?? {}).length)).replace("{total}", String(TOOL_NAMES.length)) : t("appearance.icons.builtin")}
+                {(editing ?? current).icons ? t("appearance.icons.count").replace("{n}", () => String(String(Object.keys((editing ?? current).icons ?? {}).length))).replace("{total}", () => String(String(TOOL_NAMES.length))) : t("appearance.icons.builtin")}
               </span>
               <input ref={iconInput} type="file" multiple accept="image/svg+xml,image/png,image/jpeg,image/webp" hidden onChange={(e) => (loadIcons(e.target.files), (e.target.value = ""))} />
               <button className="btn small ghost" onClick={() => iconInput.current?.click()} title={t("appearance.icons.load.tip")}>
@@ -304,7 +304,7 @@ export function AppearanceDialog({
               <button className="btn small ghost" onClick={() => setShowNames((v) => !v)}>
                 {showNames ? t("appearance.icons.hide") : t("appearance.icons.names")}
               </button>
-              {showNames && <p className="muted small skin-icon-names">{t("appearance.icons.namehint").replace("{names}", TOOL_NAMES.map((n) => `${n}.svg`).join(", "))}</p>}
+              {showNames && <p className="muted small skin-icon-names">{t("appearance.icons.namehint").replace("{names}", () => String(TOOL_NAMES.map((n) => `${n}.svg`).join(", ")))}</p>}
             </div>
         <div className="row gap" style={{ marginTop: 14 }}>
           {editing ? (
@@ -363,7 +363,7 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
   return (
     <Sheet onClose={onClose} label={tr("appearance.ws.label")} width={560}>
       <div className="sheet-head">
-        <b>{tr("appearance.ws.title").replace("{name}", tr(`app.ws.${ws.id}.name`))}</b>
+        <b>{tr("appearance.ws.title").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))}</b>
         <span className="muted">{tr(`app.ws.${ws.id}.blurb`)}</span>
       </div>
       <div className="section-title">{tr("appearance.ws.toolbar.hint")}</div>
@@ -400,7 +400,7 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
       </div>
       <div className="row gap" style={{ marginTop: 16 }}>
         <button className="btn small ghost" onClick={onReset} disabled={JSON.stringify(ws) === JSON.stringify(base)}>
-          {tr("appearance.ws.reset").replace("{name}", tr(`app.ws.${ws.id}.name`))}
+          {tr("appearance.ws.reset").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))}
         </button>
         <span style={{ flex: 1 }} />
         <button className="btn small" onClick={onClose}>

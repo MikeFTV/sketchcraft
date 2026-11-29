@@ -30,7 +30,7 @@ export function ShortcutSheet({ onClose, onCustomize }: { onClose: () => void; o
       <div className="sheet-head">
         <b>{t("menu.shortcuts")}</b>
         <span className="muted">
-          {t("keys.presetKeys").replace("{name}", preset.name)}{changed ? t("keys.changedBy").replace("{n}", String(changed)) : ""}.
+          {t("keys.presetKeys").replace("{name}", () => String(preset.name))}{changed ? t("keys.changedBy").replace("{n}", () => String(String(changed))) : ""}.
         </span>
         <button className="btn small primary" onClick={onCustomize}>
           {t("keys.customize")}

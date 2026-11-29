@@ -319,7 +319,7 @@ function ModelingApp() {
     if (!r.ok) return; // keep the editor open to fix the lines
     setMatching(null);
     api.current?.goTo({ eye: r.eye as [number, number, number], target: r.target as [number, number, number], fov: r.fov as number, photo: m.src });
-    say(tr("app.matched").replace("{name}", mp.name));
+    say(tr("app.matched").replace("{name}", () => String(mp.name)));
   };
   const showKeysRef = useRef(false);
   showKeysRef.current = showKeys;
@@ -340,8 +340,8 @@ function ModelingApp() {
     async (cmd: Record<string, unknown>): Promise<Reply> => {
       const r = await exec(cmd);
       if (!r.ok) say(r.error ?? trRef.current("app.didntWork"), true);
-      else if ((cmd.cmd === "undo" || cmd.cmd === "redo") && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", r.origin));
-      else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", String(r.save_error)), true);
+      else if ((cmd.cmd === "undo" || cmd.cmd === "redo") && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
+      else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
       else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
@@ -356,7 +356,7 @@ function ModelingApp() {
       const r = await execPlugin(cmd, plugin?.name);
       if (!r.ok) {
         const said = cleanLabel(r.error, 300) || trRef.current("app.didntWork");
-        say(plugin ? trRef.current("app.pluginSays").replace("{name}", cleanLabel(plugin.name, 40)).replace("{text}", said) : said, true);
+        say(plugin ? trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(said)) : said, true);
       }
       await refresh();
       return r;
@@ -364,7 +364,7 @@ function ModelingApp() {
     [refresh, say]
   );
   // what a plugin says is shown as the plugin's, never in the app's own voice
-  const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", cleanLabel(plugin.name, 40)).replace("{text}", t), bad, undo), [say]);
+  const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
   const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin, refresh });
   // every shortcut change re-renders the app (so tool tips and the ? sheet show the new keys); plugin commands can be given keys too
   useKeymap();
@@ -380,7 +380,7 @@ function ModelingApp() {
       // the new group is in the scene the viewport holds a frame or two from now
       for (let i = 0; i < 30; i++) {
         await new Promise((r) => requestAnimationFrame(() => r(null)));
-        if (api.current?.editCage(group)) return say(trRef.current("app.subdMode").replace("{how}", trRef.current("app.subdHow")));
+        if (api.current?.editCage(group)) return say(trRef.current("app.subdMode").replace("{how}", () => String(trRef.current("app.subdHow"))));
       }
     },
     [say]
@@ -447,7 +447,7 @@ function ModelingApp() {
   const askSubdivide = () => {
     if (api.current?.inCage()) return;
     const id = sel.groups.length === 1 && !sel.instances.length && !sel.faces.length ? sel.groups[0] : sel.instances.length === 1 && !sel.groups.length && !sel.faces.length ? sel.instances[0] : null;
-    if (id == null) return say(tr("app.subdSelect").replace("{how}", tr("app.subdHow")), true);
+    if (id == null) return say(tr("app.subdSelect").replace("{how}", () => String(tr("app.subdHow"))), true);
     if (scene?.cages?.[String(id)]) return openCage(id);
     setSubdividing({ id, component: sel.instances.length === 1 });
   };
@@ -613,7 +613,7 @@ function ModelingApp() {
       setSel(EMPTY);
     }
     const pasteKey = keyText("edit.paste") || tr("menu.paste");
-    say(tr(cut ? "app.cutDone" : "app.copied").replace("{key}", pasteKey));
+    say(tr(cut ? "app.cutDone" : "app.copied").replace("{key}", () => String(pasteKey)));
   };
   /** Select All: everything in the group you're in (or the whole model) */
   const selectAll = () => {
@@ -629,7 +629,7 @@ function ModelingApp() {
   /** Make Component (SketchUp's G) from the selected faces and groups */
   const makeComponent = async () => {
     const ids = [...sel.faces, ...sel.groups];
-    if (!ids.length) return say(tr("app.selectFirst").replace("{key}", keyText("edit.makecomponent") || tr("palette.makeComponent")), true);
+    if (!ids.length) return say(tr("app.selectFirst").replace("{key}", () => String(keyText("edit.makecomponent") || tr("palette.makeComponent"))), true);
     const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
     if (name) {
       const r = await run({ cmd: "make_component", ids, name });
@@ -710,7 +710,7 @@ function ModelingApp() {
       { id: "file.saveas", label: tr("menu.saveAs"), hint: tr("menu.file"), run: () => file.save(true) },
       { label: tr("menu.restore"), hint: hn("menu.file", "palette.d.backup"), run: () => setShowRestore(true) },
       { id: "file.import", label: tr("palette.import"), hint: hn("menu.file", "palette.d.import"), run: file.import },
-      ...(["glb", "fbx", "obj", "stl", "3mf", "dae", "dxf", "dwg", "pdf", "ifc"] as const).map((k) => ({ label: tr("palette.exportFmt").replace("{fmt}", k.toUpperCase()), hint: tr("menu.file"), run: () => file.export(k) })),
+      ...(["glb", "fbx", "obj", "stl", "3mf", "dae", "dxf", "dwg", "pdf", "ifc"] as const).map((k) => ({ label: tr("palette.exportFmt").replace("{fmt}", () => String(k.toUpperCase())), hint: tr("menu.file"), run: () => file.export(k) })),
       { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => setShowRender(true) },
       { id: "file.timeline", label: tr("menu.timeline"), hint: tr("palette.d.timeline"), run: () => setShowTimeline(true) },
       { label: tr("menu.sheets"), hint: tr("menu.file"), run: () => setShowSheets(true) },
@@ -736,7 +736,7 @@ function ModelingApp() {
       ...(inTauri ? [{ label: tr("menu.updates"), hint: tr("menu.help"), run: checkForUpdatesNow }] : []),
       { label: tr("menu.about"), hint: `${tr("about.version")} ${__APP_VERSION__}`, run: () => setShowAbout(true) },
       { id: "view.fit", label: tr("menu.fit"), hint: tr("menu.camera"), run: () => api.current?.fit() },
-      ...(["iso", "top", "front", "right", "back", "left"] as const).map((v) => ({ id: `view.${v}`, label: tr("palette.viewName").replace("{name}", tr(`menu.view.${v}`)), hint: tr("menu.camera"), run: () => api.current?.view(v) })),
+      ...(["iso", "top", "front", "right", "back", "left"] as const).map((v) => ({ id: `view.${v}`, label: tr("palette.viewName").replace("{name}", () => String(tr(`menu.view.${v}`))), hint: tr("menu.camera"), run: () => api.current?.view(v) })),
       { id: "edit.undo", label: tr("menu.undo"), hint: tr("menu.edit"), run: () => void run({ cmd: "undo" }) },
       { id: "edit.redo", label: tr("menu.redo"), hint: tr("menu.edit"), run: () => void run({ cmd: "redo" }) },
       { id: "edit.cut", label: tr("menu.cut"), hint: hn("menu.edit", "palette.d.cut"), run: () => void copySelection(true) },
@@ -761,7 +761,7 @@ function ModelingApp() {
           const height = parseLength(raw, units);
           if (!(height > 0)) return say(tr("context.notHeight"), true);
           const r = await run({ cmd: "raise_walls", group: g, height });
-          if (r.ok) say(`${tr("app.raised").replace("{n}", String(r.walls))}${r.windows ? ` ${tr("app.raisedWith").replace("{n}", String(r.windows))}` : ""}`);
+          if (r.ok) say(`${tr("app.raised").replace("{n}", () => String(String(r.walls)))}${r.windows ? ` ${tr("app.raisedWith").replace("{n}", () => String(String(r.windows)))}` : ""}`);
         },
       },
       { id: "tools.positiontexture", label: tr("menu.positionTexture"), hint: hn("menu.tools", "palette.d.positionTexture"), run: askPosition },
@@ -779,8 +779,8 @@ function ModelingApp() {
       { id: "tools.printcheck", label: tr("menu.printCheck"), hint: hn("menu.tools", "palette.d.printCheck"), run: () => setShowPrintCheck(true) },
       { id: "tools.uveditor", label: tr("tp.uv"), hint: hn("menu.tools", "palette.d.uv"), run: askUv },
       { id: "tools.projecttexture", label: tr("menu.projectTexture"), hint: hn("menu.tools", "palette.d.project"), run: askProjection },
-      { label: tr("context.subdivide"), hint: `${tr("menu.tools")} · ${tr("palette.d.subdivide").replace("{how}", tr("app.subdHow"))}`, run: askSubdivide },
-      { label: tr("context.subdBox"), hint: `${tr("menu.tools")} · ${tr("palette.d.subdBox").replace("{how}", tr("app.subdHow"))}`, run: () => void addSubdBox() },
+      { label: tr("context.subdivide"), hint: `${tr("menu.tools")} · ${tr("palette.d.subdivide").replace("{how}", () => String(tr("app.subdHow")))}`, run: askSubdivide },
+      { label: tr("context.subdBox"), hint: `${tr("menu.tools")} · ${tr("palette.d.subdBox").replace("{how}", () => String(tr("app.subdHow")))}`, run: () => void addSubdBox() },
       { id: "edit.clearguides", label: tr("menu.clearGuides"), hint: tr("menu.edit"), run: () => void run({ cmd: "clear_guides" }) },
       toggle("showHidden", tr("palette.hidden"), "view.hidden"),
       toggle("xray", tr("menu.xray"), "view.xray"),
@@ -791,8 +791,8 @@ function ModelingApp() {
       { id: "view.glide", label: tr(glide ? "palette.glideOff" : "palette.glideOn"), hint: hn("menu.camera", "palette.d.glide"), run: () => setGlide(!glide) },
       { id: "view.vertexcolors", label: tr("menu.vertexColors"), hint: hn("menu.view", "palette.d.vertexColors"), run: () => setStyles((s) => ({ ...s, vertexColors: s.vertexColors === false })) },
       toggle("hideRest", tr("palette.hideRest"), "view.hiderest"),
-      ...WORKSPACES.map((w) => ({ id: `ws.${w.id}`, label: tr("keys.cmd.workspace").replace("{name}", tr(`app.ws.${w.id}.name`)), hint: tr(`app.ws.${w.id}.blurb`), run: () => switchWs(w.id) })),
-      ...(scene?.views ?? []).map((v) => ({ label: tr("palette.gotoScene").replace("{name}", v.name), hint: tr("palette.g.scenes"), run: () => void showView(v) })),
+      ...WORKSPACES.map((w) => ({ id: `ws.${w.id}`, label: tr("keys.cmd.workspace").replace("{name}", () => String(tr(`app.ws.${w.id}.name`))), hint: tr(`app.ws.${w.id}.blurb`), run: () => switchWs(w.id) })),
+      ...(scene?.views ?? []).map((v) => ({ label: tr("palette.gotoScene").replace("{name}", () => String(v.name)), hint: tr("palette.g.scenes"), run: () => void showView(v) })),
     ];
     // each shows the key it has now
     return [...tools, ...act].map((cmd) => {
@@ -1193,7 +1193,7 @@ function ModelingApp() {
       {layout === "web" && (
         <div className="web-panel-head">
           <p>{tabLabel(curTab)}</p>
-          <button className="web-icon" onClick={() => editWs({ showLeft: false, showRight: false })} aria-label={tr("app.putAway").replace("{name}", tabLabel(curTab))} title={tr("app.putAway").replace("{name}", tabLabel(curTab))}>
+          <button className="web-icon" onClick={() => editWs({ showLeft: false, showRight: false })} aria-label={tr("app.putAway").replace("{name}", () => String(tabLabel(curTab)))} title={tr("app.putAway").replace("{name}", () => String(tabLabel(curTab)))}>
             {RAIL_ICONS[curTab]()}
           </button>
         </div>
@@ -1232,7 +1232,7 @@ function ModelingApp() {
             <details className="panel-fold">
               <summary>{tr("app.smooth")}</summary>
               <div className="build-options">
-                <p>{tr("app.subdAbout").replace("{how}", tr("app.subdHow"))}</p>
+                <p>{tr("app.subdAbout").replace("{how}", () => String(tr("app.subdHow")))}</p>
                 <div className="row gap">
                   <button className="btn small" onClick={() => void addSubdBox()} title={tr("app.cubeCage")}>
                     {tr("context.subdBox")}
@@ -1304,7 +1304,7 @@ function ModelingApp() {
                 {tr(`app.ws.${w.id}.name`)}
               </button>
             ))}
-            <button title={tr("app.customizeWsTip").replace("{name}", tr(`app.ws.${ws.id}.name`))} onClick={() => setShowWs(true)} aria-label={tr("app.customizeWs")}>
+            <button title={tr("app.customizeWsTip").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))} onClick={() => setShowWs(true)} aria-label={tr("app.customizeWs")}>
               ⋯
             </button>
           </div>
@@ -1321,10 +1321,10 @@ function ModelingApp() {
               <Icons.theme />
               <span className="btn-label">{tr("app.themes")}</span>
             </button>
-            <button className="icon-btn" title={`${tr("app.undoTip")}${scene?.undo_origin && scene.undo_origin !== "you" ? tr("app.undoFrom").replace("{origin}", scene.undo_origin) : ""}`} onClick={() => run({ cmd: "undo" })}>
+            <button className="icon-btn" title={`${tr("app.undoTip")}${scene?.undo_origin && scene.undo_origin !== "you" ? tr("app.undoFrom").replace("{origin}", () => String(scene.undo_origin)) : ""}`} onClick={() => run({ cmd: "undo" })}>
               <Icons.undo />
             </button>
-            <button className="icon-btn" title={`${tr("app.redoTip")}${scene?.redo_origin && scene.redo_origin !== "you" ? tr("app.redoFrom").replace("{origin}", scene.redo_origin) : ""}`} onClick={() => run({ cmd: "redo" })}>
+            <button className="icon-btn" title={`${tr("app.redoTip")}${scene?.redo_origin && scene.redo_origin !== "you" ? tr("app.redoFrom").replace("{origin}", () => String(scene.redo_origin)) : ""}`} onClick={() => run({ cmd: "redo" })}>
               <Icons.redo />
             </button>
             <input ref={fileRef} type="file" accept=".obj,.skp,.fbx,.dxf" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
@@ -1457,7 +1457,7 @@ function ModelingApp() {
           </>
         )}
         {inLayout && <LayoutStage L={L} />}
-        {matching && <MatchPhoto src={matching.src} width={matching.width} height={matching.height} defaultName={tr("app.photoDefault").replace("{n}", String((scene?.views.filter((v) => v.photo).length ?? 0) + 1))} onDone={finishMatch} onCancel={() => setMatching(null)} />}
+        {matching && <MatchPhoto src={matching.src} width={matching.width} height={matching.height} defaultName={tr("app.photoDefault").replace("{n}", () => String(String((scene?.views.filter((v) => v.photo).length ?? 0) + 1)))} onDone={finishMatch} onCancel={() => setMatching(null)} />}
 
         {!inLayout && (
         <>
@@ -1472,7 +1472,7 @@ function ModelingApp() {
           {(layout === "desktop" || (scene?.views.length ?? 0) > 0) && (
             <>
               {scene?.views.map((v) => (
-                <button key={v.name} className="su-scene" onClick={() => void showView(v)} title={tr("app.gotoView").replace("{name}", v.name)}>
+                <button key={v.name} className="su-scene" onClick={() => void showView(v)} title={tr("app.gotoView").replace("{name}", () => String(v.name))}>
                   {v.name}
                 </button>
               ))}
@@ -1606,7 +1606,7 @@ function ModelingApp() {
               await run({ cmd: "units", units: s.units });
               setStyles((st) => ({ ...st, ...s.styles }));
               const w = startWords(s, tr);
-              say(tr("app.newModelSay").replace("{name}", w.name.toLowerCase()).replace("{units}", w.units));
+              say(tr("app.newModelSay").replace("{name}", () => String(w.name.toLowerCase())).replace("{units}", () => String(w.units)));
             }}
             onStarter={async (lines) => {
               setShowWelcome(false);
@@ -1623,7 +1623,7 @@ function ModelingApp() {
             }}
             onRecent={async (path) => {
               setShowWelcome(false);
-              if (!(await openPath(path))) say(tr("app.cantOpen").replace("{name}", path.split(/[\\/]/).pop() ?? path), true);
+              if (!(await openPath(path))) say(tr("app.cantOpen").replace("{name}", () => String(path.split(/[\\/]/).pop() ?? path)), true);
             }}
             onLearn={() => {
               setShowWelcome(false);
@@ -1738,7 +1738,7 @@ function ModelingApp() {
               say(tr("app.fetching"));
               const r = await run({ cmd: "add_location", ...p });
               if (r.ok) {
-                say(tr("app.locAdded").replace("{n}", String(Math.round(r.elevation as number))));
+                say(tr("app.locAdded").replace("{n}", () => String(String(Math.round(r.elevation as number)))));
                 api.current?.fitSoon();
               }
             }}
@@ -1755,7 +1755,7 @@ function ModelingApp() {
               setShowSheets(false);
               say(tr("app.sheetsDrawing"));
               const r = await run({ cmd: "export_sheets", path, ...spec });
-              if (r.ok) say(tr(r.pages === 1 ? "app.sheets.one" : "app.sheets.many").replace("{n}", String(r.pages)).replace("{file}", path.split("/").pop() ?? ""));
+              if (r.ok) say(tr(r.pages === 1 ? "app.sheets.one" : "app.sheets.many").replace("{n}", () => String(String(r.pages))).replace("{file}", () => String(path.split("/").pop() ?? "")));
             }}
           />
         )}
