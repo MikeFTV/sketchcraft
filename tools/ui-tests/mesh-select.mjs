@@ -258,6 +258,23 @@ await reload(2);
   check(await until(async () => (await pageScene(p)).faces.length >= 3 * 12 + 3), `click the circle, then the line: a pipe along all three pieces (${(await pageScene(p)).faces.length} faces)`);
 }
 
+// ---- Render with Blender (#318): File › Render…, Render with Blender; a real render where Blender is installed --------
+{
+  const info = await X({ cmd: 'blender_info' });
+  await p.getByRole('menubar').getByRole('menuitem', { name: 'File', exact: true }).click();
+  await p.locator('[data-action="file.render"]').click();
+  const btn = p.getByRole('button', { name: 'Render with Blender' });
+  check(await btn.isVisible().catch(() => false), 'the Render window has Render with Blender');
+  if (info.found) {
+    await btn.click();
+    const shown = await until(async () => ((await p.locator('.render-view img').getAttribute('src').catch(() => '')) ?? '').startsWith('data:image/png'), 180000);
+    check(shown, `Blender (${info.version}) renders the view and the picture shows`);
+  } else {
+    console.log('note: Blender is not installed here; only the button is checked');
+  }
+  await p.keyboard.press('Escape');
+}
+
 check(problems.length === 0, `no page errors ${problems.join(' | ')}`);
 await b.close();
 console.log(failed ? `${failed} checks failed` : 'all checks passed');

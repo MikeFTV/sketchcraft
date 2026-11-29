@@ -448,7 +448,7 @@ impl Model {
             if !f.loops().flatten().any(|v| to.contains_key(v) || reps.contains(v)) {
                 continue;
             }
-            let mut fix = |l: &mut Vec<Id>| {
+            let fix = |l: &mut Vec<Id>| {
                 l.iter_mut().for_each(map);
                 l.dedup();
                 while l.len() > 1 && l.first() == l.last() {

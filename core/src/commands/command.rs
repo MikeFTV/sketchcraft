@@ -1293,6 +1293,51 @@ pub enum Command {
         #[serde(default)]
         emission: Option<f32>,
     },
+    /// Is Blender installed? Where it is and its version (the person's own command: it runs a program).
+    BlenderInfo {
+        #[serde(default)]
+        blender: Option<String>,
+    },
+    /// Render the view with Blender's Cycles, in the background (#318): the model goes to Blender as .glb with the
+    /// camera and sun; `blender_status` follows it and hands back the PNG. The person's own command.
+    RenderBlender {
+        /// Blender's path (none: found in the usual places)
+        #[serde(default)]
+        blender: Option<String>,
+        #[serde(default = "bl_samples")]
+        samples: u32,
+        #[serde(default)]
+        sun_azimuth: Option<f64>,
+        #[serde(default = "pt_altitude")]
+        sun_altitude: f64,
+        #[serde(default)]
+        date: Option<String>,
+        #[serde(default)]
+        time: Option<String>,
+        #[serde(default)]
+        utc_offset: Option<f64>,
+        #[serde(default = "bl_sun")]
+        sun_strength: f32,
+        #[serde(default = "bl_sky")]
+        sky_strength: f32,
+        #[serde(default = "pt_exposure")]
+        exposure: f32,
+        #[serde(default = "yes")]
+        denoise: bool,
+        #[serde(default = "yes")]
+        ground: bool,
+        #[serde(default)]
+        ground_color: Option<String>,
+        #[serde(default)]
+        background: Option<String>,
+        #[serde(flatten)]
+        opts: RenderOpts,
+    },
+    /// How the Blender render is going: {running, sample, samples, stage, seconds}, and when done {image (PNG data
+    /// URL), blend (the scene, to open in Blender)} or {error}.
+    BlenderStatus,
+    /// Stop the Blender render.
+    BlenderStop,
     /// Photoreal render (path traced): sun from azimuth (degrees from north,
     /// clockwise) and altitude; `samples` per pixel (16 preview, 128+ final).
     Photoreal {
@@ -2301,4 +2346,16 @@ fn one_usize() -> usize {
 
 fn one_step() -> usize {
     1
+}
+
+fn bl_samples() -> u32 {
+    64
+}
+
+fn bl_sun() -> f32 {
+    2.0
+}
+
+fn bl_sky() -> f32 {
+    0.15
 }

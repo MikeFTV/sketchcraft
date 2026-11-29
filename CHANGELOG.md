@@ -38,6 +38,12 @@ What changed in each SketchCraft release, newest first. The format follows
   arc or curve that needn't touch the profile (a loose line takes every line joined to it). The profile moves to the
   path's start, square to it, so a circle drawn anywhere and a 3D polyline make a clean closed pipe. Selecting the
   path first still works, as in SketchUp. Agents use `follow_me` with `align: true`. (#319)
+- **Render with Blender.** File › Render… has a **Render with Blender** button: the same view, size, quality and sun,
+  rendered by Blender's Cycles in the background (on the graphics card when there is one), with progress, Stop and
+  Save PNG. SketchCraft finds Blender in the usual places (or `SKETCHCRAFT_BLENDER`); without it, the button says where
+  to get it. The script Blender runs, `blender_render.py`, ships with the app and is short and commented. Glass and
+  glowing materials now export to .glb as glass and lights, so they read right in Blender and other glTF viewers.
+  (#318)
 
 ## [0.3.12] - 2026-11-28
 

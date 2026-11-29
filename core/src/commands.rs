@@ -119,6 +119,10 @@ impl Command {
                 | Command::CheckSolid { .. }
                 | Command::PrintCheck { .. }
                 | Command::Photoreal { .. }
+                | Command::BlenderInfo { .. }
+                | Command::RenderBlender { .. }
+                | Command::BlenderStatus
+                | Command::BlenderStop
                 | Command::SaveImage { .. }
                 | Command::Sun { .. }
                 | Command::Library { .. }
@@ -229,6 +233,8 @@ pub struct Engine {
     revision: u64,
     /// a photoreal render in progress
     pt: Option<crate::pt::Progress>,
+    /// a Blender render in progress or just finished (`render_blender`)
+    blender_job: Option<crate::blender::Job>,
     /// memory undo history may use (estimated bytes); 0: the default
     pub undo_budget: usize,
     /// what each copy of the model in the undo and redo lists measured, so a step is measured once, not on every command
@@ -1286,6 +1292,7 @@ impl Engine {
             c @ (Command::VertexPaint { .. } | Command::VertexPaintClear { .. } | Command::VertexColors { .. }) => self.run_vertex_paint(c),
             c @ (
                 Command::Photoreal { .. } | Command::Render { .. } | Command::Environment { .. } |
+                Command::BlenderInfo { .. } | Command::RenderBlender { .. } | Command::BlenderStatus | Command::BlenderStop |
                 Command::Sun { .. } | Command::AddLocation { .. } | Command::Thumbnail { .. } |
                 Command::SaveImage { .. }
             ) => self.run_rendering(c),
