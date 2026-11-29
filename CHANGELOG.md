@@ -16,6 +16,10 @@ What changed in each SketchCraft release, newest first. The format follows
   its strip of four-sided faces, click to cut it. Type a count first (`3`) for that many evenly spaced loops, or a
   fraction (`0.25`) for one loop that far along. Round a pushed cylinder, along the sides of a box, across a grid;
   closed solids stay closed, paint follows the split faces, and Undo is one step. Agents use `insert_loop`. (#313)
+- **Inset.** **Tools › Inset**: click a face, move in and click, or type a distance (`0.1`), or a distance and a depth
+  (`0.1, -0.05`) to inset and sink it in one step: panels, window frames, buttons, recesses. Click one of several
+  picked faces to inset them as one region (no wall between neighbours); hold Option/Alt at that click to inset each
+  on its own. Solids stay closed and paint carries to the border. Agents use `inset`. (#314)
 
 ## [0.3.12] - 2026-11-28
 

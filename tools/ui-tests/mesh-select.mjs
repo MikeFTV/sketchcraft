@@ -106,9 +106,9 @@ await reload(49);
 }
 
 // ---- Insert Loop (#313): Tools › Insert Loop, click a cylinder's side; type 3 and click a box's upright edge ---------
-const pickTool = async (name) => {
+const pickTool = async (id = 'insertloop') => {
   await p.getByRole('menubar').getByRole('menuitem', { name: 'Tools', exact: true }).click();
-  await p.locator('[data-action="tool:insertloop"]').click();
+  await p.locator(`[data-action="tool:${id}"]`).click();
 };
 await X({ cmd: 'new' });
 const c2 = await X({ cmd: 'circle', center: [0, 0, 0], radius: 1, segments: 16 });
@@ -144,6 +144,25 @@ await reload(6);
   await p.mouse.move(x, y);
   await p.mouse.click(x, y);
   check(await until(async () => (await pageScene(p)).faces.length === 18), `typing 3 then clicking an upright edge cuts 3 loops round the box: 16 sides + 2 (${(await pageScene(p)).faces.length})`);
+}
+
+// ---- Inset (#314): Tools › Inset, click the top of a 2 m box, type 0.2: a 1.6 m square inside a border of 4 ----------
+await X({ cmd: 'new' });
+const r3 = await X({ cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] });
+await X({ cmd: 'pushpull', face: r3.face, distance: 2, toward: [0, 0, 1] });
+await reload(6);
+{
+  await pickTool('inset');
+  const [x, y] = await screen([1, 1, 2]);
+  await p.mouse.move(x, y);
+  await p.mouse.click(x, y);
+  await p.mouse.move(x + 8, y + 4);
+  await p.keyboard.type('0.2');
+  await p.keyboard.press('Enter');
+  check(await until(async () => (await pageScene(p)).faces.length === 10), `typing 0.2 insets the top: 6 + 4 border faces (${(await pageScene(p)).faces.length})`);
+  const top = (await pageScene(p)).faces.filter((f) => f.outer.every((q) => q[2] > 1.999));
+  const xs = top.flatMap((f) => f.outer.map((q) => q[0]));
+  check(top.some((f) => Math.abs(Math.min(...f.outer.map((q) => q[0])) - 0.2) < 1e-6 && Math.abs(Math.max(...f.outer.map((q) => q[0])) - 1.8) < 1e-6), `and the inner top runs from 0.2 to 1.8 (${xs.join(',')})`);
 }
 
 check(problems.length === 0, `no page errors ${problems.join(' | ')}`);

@@ -1701,13 +1701,13 @@ export default function Viewport(props: Props) {
     const RED = 0xe5484d;
     const h = st.current.hover;
     if (h != null && (!owners.has(h) || tool !== "select")) {
-      const hp = trianglesOf(tool === "push" || tool === "offset" ? new Set([h]) : hoverOwners(h));
+      const hp = trianglesOf(tool === "push" || tool === "offset" || tool === "inset" ? new Set([h]) : hoverOwners(h));
       if (hp.length) {
         if (tool === "erase") T.overlay.add(overlayMesh(hp, 0.35, RED));
         else if (tool === "paint") {
           const c = live.current.color;
           T.overlay.add(overlayMesh(hp, 0.7, new THREE.Color(c[0], c[1], c[2]).getHex()));
-        } else if (tool === "push" || tool === "offset") T.overlay.add(overlayMesh(hp, 0.22));
+        } else if (tool === "push" || tool === "offset" || tool === "inset") T.overlay.add(overlayMesh(hp, 0.22));
         else T.overlay.add(overlayMesh(hp, 0.1));
       }
     }
@@ -2501,6 +2501,11 @@ export default function Viewport(props: Props) {
         if (!lens.length) return;
         op.d = (op.d < 0 ? -1 : 1) * lens[0];
         return void (await commitOffset());
+      // "0.1" insets by that much; "0.1, -0.05" also sinks the inset part (a second length: + out, - in)
+      case "inset":
+        if (!lens.length) return;
+        op.d = Math.abs(lens[0]);
+        return void (await commitInset(lens[1] ?? 0));
       case "wallpull":
         if (!lens.length) return;
         op.d = lens[0];
@@ -2956,6 +2961,14 @@ export default function Viewport(props: Props) {
     const r = await run({ cmd: "insert", asset: kind, at: arr(at), rotate: r4(rot), host: plan.face });
     const op = r.ok ? (r.opening as { error?: string } | null | undefined) : null;
     if (op?.error) live.current.onToast(tl("vp.placedNoOpening").replace("{error}", () => String(op.error)), true);
+  }
+
+  async function commitInset(depth = 0) {
+    const op = st.current.op;
+    if (op?.t !== "inset") return;
+    st.current.op = null;
+    clearPreview();
+    if (op.d >= 1e-4) await run({ cmd: "inset", faces: op.faces, distance: r4(op.d), ...(depth ? { depth: r4(depth) } : {}), ...(op.individual ? { individual: true } : {}) });
   }
 
   async function commitOffset() {
@@ -3465,6 +3478,18 @@ export default function Viewport(props: Props) {
       L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
+    const moveInset = ({ e, L, op }: MoveArgs<"inset">) => {
+      const n = V(op.face.normal);
+      const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, op.start), new THREE.Vector3());
+      if (!q) return;
+      const outer = op.face.outer.map(V);
+      const c = outer.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(outer.length);
+      // toward the middle of the face is in; an inset only goes in
+      op.d = Math.max(0, q.clone().sub(op.start).dot(c.clone().sub(op.start).normalize()));
+      if (op.d > 0) T.preview.add(polyline(offsetOutline(outer, n, op.d), ACCENT, true));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
+      return;
+    };
     const moveMove = ({ e, L, E, op, lock }: MoveArgs<"move">) => {
       const sn = infer(E, e, { anchor: op.base, lock });
       op.delta = sn.p.clone().sub(op.base);
@@ -3662,6 +3687,8 @@ export default function Viewport(props: Props) {
           return movePush({ e, L: L as Live, E, op, lock });
         case "offset":
           return moveOffset({ e, L: L as Live, E, op, lock });
+        case "inset":
+          return moveInset({ e, L: L as Live, E, op, lock });
         case "wallpull":
           return moveWallPull({ e, L: L as Live, E, op, lock });
         case "room":
@@ -3694,7 +3721,7 @@ export default function Viewport(props: Props) {
           setHint({ x: (q.x * 0.5 + 0.5) * r.width, y: (-q.y * 0.5 + 0.5) * r.height, label: translate(localeRef.current, "fixtures.snapHint"), kind: "face" });
         }
       } else setHint(null);
-      if (["select", "erase", "paint", "push", "offset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
+      if (["select", "erase", "paint", "push", "offset", "inset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
         const he = ["select", "erase", "move", "insertloop"].includes(L.tool) ? pickEdge(e) : null;
         if (L.tool === "insertloop") hoverLoop(he);
         const h = he == null ? pick(e) : null;
@@ -3916,6 +3943,15 @@ export default function Viewport(props: Props) {
       if (!c) return;
       st.current.op = { t: "room", a: c, b: c.clone(), preview: null, asked: "", pending: false, alt: e.altKey };
       L.onMeasure(tl("build.room"), tl("vp.m.dragSize"));
+      return;
+    };
+    const downInset = async ({ e, L, op, sel }: DownArgs) => {
+      if (op?.t === "inset") return void (await commitInset());
+      const h = pick(e);
+      if (!h?.face) return L.onToast(tl("vp.clickInsetFace"), true);
+      // the picked faces when the clicked one is among them, else just that face; Option/Alt: each face on its own
+      const faces = sel.faces.includes(h.face.id) ? sel.faces : [h.face.id];
+      st.current.op = { t: "inset", face: h.face, faces, start: h.point.clone(), d: 0, individual: e.altKey };
       return;
     };
     const downOffset = async ({ e, op }: DownArgs) => {
@@ -4381,6 +4417,8 @@ export default function Viewport(props: Props) {
           return downPush({ e, L: L as Live, E, op, sel });
         case "offset":
           return downOffset({ e, L: L as Live, E, op, sel });
+        case "inset":
+          return downInset({ e, L: L as Live, E, op, sel });
         case "wallpull":
           return downWallPull({ e, L: L as Live, E, op, sel });
         case "room":

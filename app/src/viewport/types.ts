@@ -12,7 +12,7 @@ export type Tool =
   | "position" | "lookaround" | "walk" | "zoomwindow" | "protractor"
   | "wall" | "wallpull" | "room" | "stairs" | "roof" | "column" | "door" | "window"
   | "smoove" | "stamp" | "drape" | "flipedge"
-  | "insertloop"
+  | "insertloop" | "inset"
   | "plugin";
 
 /** Settings for the building-block tools (lengths in meters). */
@@ -252,6 +252,7 @@ export type Op =
   | { t: "axes"; o: THREE.Vector3; x: THREE.Vector3 | null; cur: THREE.Vector3 }
   | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean }
   | { t: "offset"; face: FaceInfo; start: THREE.Vector3; d: number }
+  | { t: "inset"; face: FaceInfo; faces: number[]; start: THREE.Vector3; d: number; individual: boolean }
   /** Wall pull: the wall the picked face belongs to, and what the engine says moves with it */
   /** Room mode: dragging a room out between two ground corners (a, b); what the engine says about it (null: not asked yet) */
   | { t: "room"; a: THREE.Vector3; b: THREE.Vector3; preview: RoomPreview | null; asked: string; pending: boolean; alt: boolean }
