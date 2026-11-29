@@ -28,11 +28,13 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { edgePens, PX_PER_MM } from "./viewport/linepens";
 import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
-import { exec, type Annotation, type Reply, type Scene, type Vec3 } from "./engine";
+import { cleanLabel } from "./pluginclean";
+import { modelRevision, exec, type Annotation, type Reply, type Scene, type Vec3 } from "./engine";
 import { CageEditor, type CageData, type CageUi } from "./cage";
 import { CageBar } from "./cagebar";
 import { guide, type Guide } from "./guide";
 import { Icons } from "./icons";
+import { snapLabel } from "./snaplabel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
@@ -51,7 +53,14 @@ import { isMac, isTypingTarget } from "./keymap";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
 import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint, Props, Op, LabelSpec, Last, WallPlan, RoomPreview, RoomRow, TPaintRun } from "./viewport/types";
+import { newWheelMemory, notch, wheelKind } from "./viewport/wheel";
+import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
 import { areaText, dragLabel, fillRects, gridStep, centreCorners, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
+
+/** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
+const MAX_ARRAY_COPIES = 360;
+/** The longest text a label in the view shows (more is in its tip) */
+const MAX_LABEL_CHARS = 160;
 export { autoTagColor };
 export type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint };
 
@@ -93,6 +102,8 @@ export default function Viewport(props: Props) {
   const { language } = useLocale();
   const localeRef = useRef(language);
   localeRef.current = language;
+  /** words for the current language, readable from the pointer handlers */
+  const tl = (id: string) => translate(localeRef.current, id);
   const { scene, tool, styles, placeAsset } = props;
   const host = useRef<HTMLDivElement>(null);
   const labelLayer = useRef<HTMLDivElement>(null);
@@ -103,6 +114,9 @@ export default function Viewport(props: Props) {
   /** a standard view turned Parallel on by itself: the way it looks (camera direction), to go back to perspective
    *  once the camera turns away from it */
   const autoParallel = useRef<THREE.Vector3 | null>(null);
+  /** a floor plan's cut (Plan, View › Plan, the Arch strip's floors): it lasts while the view looks straight down.
+   *  "armed" until the camera gets there, then "on"; orbiting away removes the cut (#305) */
+  const planWatch = useRef<{ phase: "armed" | "on"; at: number } | null>(null);
   /** How many quick presses in a row (1 single, 2 double, 3 triple) and the last press */
   const clicks = useRef(1);
   const lastDown = useRef<{ t: number; x: number; y: number; button: number } | null>(null);
@@ -165,6 +179,8 @@ export default function Viewport(props: Props) {
   const st = useRef<{
     op: Op | null;
     last: Last;
+    /** `modelRevision()` when `last` was done: it is repeated ("x5", a retyped value) only while nothing else ran since */
+    lastAt: number;
     lock: Axis | null;
     hover: number | null;
     hoverEdge: number | null;
@@ -190,11 +206,15 @@ export default function Viewport(props: Props) {
     menuAt: number;
     panAt: number;
     selOverride: Sel | null;
+    /** a paste waiting for the Move tool: these ids, held on the cursor as a copy */
+    pendingGrab?: number[] | null;
+    /** Tools › Solid Tools: waiting for clicks on two solids (the first one picked cuts, for Subtract and Trim) */
+    solidPick?: { op: string; label: string; first: number | null } | null;
     press: { x: number; y: number; fresh: boolean } | null;
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS }, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS }, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -252,15 +272,23 @@ export default function Viewport(props: Props) {
     window.addEventListener("pointerdown", (e) => (lastDown = { x: e.clientX, y: e.clientY }), true);
 
     // Trackpad: two-finger swipe orbits, Shift+swipe pans, pinch zooms toward the cursor.
-    // Mouse wheel: zooms toward the cursor.
+    // Mouse wheel: zooms toward the cursor. Which is which: viewport/wheel.ts (#232).
+    const wheelMem = newWheelMemory(readWheelSeen());
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const T = t.current;
       if (!T) return;
       const cam = T.camera;
       const target = T.controls.target;
-      const pinch = e.ctrlKey; // macOS reports pinch as ctrl+wheel
-      const trackpad = !pinch && e.deltaMode === 0 && (Math.abs(e.deltaX) > 0 || Math.abs(e.deltaY) < 40);
+      const sureBefore = wheelMem.sure;
+      const kind = wheelKind(e, live.current.wheelMode ?? "auto", performance.now(), wheelMem);
+      if (wheelMem.sure !== sureBefore && wheelMem.sure) {
+        try {
+          localStorage.setItem(WHEEL_SEEN_KEY, wheelMem.sure);
+        } catch {}
+      }
+      const pinch = kind === "pinch";
+      const trackpad = kind === "trackpad";
       if (trackpad && e.shiftKey) {
         // pan
         const dist = cam.position.distanceTo(target);
@@ -291,7 +319,7 @@ export default function Viewport(props: Props) {
         }
       } else {
         // zoom toward what's under the cursor
-        const f = Math.exp((pinch ? e.deltaY * 0.012 : Math.sign(e.deltaY) * 0.12));
+        const f = Math.exp(pinch ? e.deltaY * 0.012 : notch(e) * 0.12);
         const rc = new THREE.Raycaster();
         const rect = renderer.domElement.getBoundingClientRect();
         rc.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), cam);
@@ -317,6 +345,18 @@ export default function Viewport(props: Props) {
       syncPerspectiveNear(T.camera.position.distanceTo(T.controls.target));
     };
     renderer.domElement.addEventListener("wheel", wheel, { passive: false });
+    // double-click the wheel (middle button): centre the view on the point clicked, keeping the angle (SketchUp)
+    renderer.domElement.addEventListener("auxclick", (e) => {
+      if (e.button !== 1 || e.detail !== 2) return;
+      const T = t.current;
+      const q = T && pick({ clientX: e.clientX, clientY: e.clientY })?.point;
+      if (!T || !q) return;
+      const d = q.clone().sub(T.controls.target);
+      T.camera.position.add(d);
+      if (T.camera === T.ortho) T.persp.position.copy(T.camera.position);
+      T.controls.target.copy(q);
+      T.controls.update();
+    });
     // moving the camera leaves a matched photo's view (as in SketchUp)
     controls.addEventListener("start", () => {
       window.clearTimeout(pivotTimer);
@@ -421,6 +461,23 @@ export default function Viewport(props: Props) {
       if (ap && cam.getWorldDirection(new THREE.Vector3()).dot(ap) < Math.cos(THREE.MathUtils.degToRad(1))) {
         autoParallel.current = null;
         live.current.onParallel?.(false);
+      }
+      // orbited out of a floor plan: its cut goes too, or everything above it stays hidden in 3D (#305)
+      const pw = planWatch.current;
+      if (pw) {
+        const down = -cam.getWorldDirection(new THREE.Vector3()).z > Math.cos(THREE.MathUtils.degToRad(1));
+        if (pw.phase === "armed") {
+          if (down) pw.phase = "on";
+          else if (performance.now() - pw.at > 3000) planWatch.current = null; // never went to the top view
+        } else if (!down) {
+          planWatch.current = null;
+          const sc = live.current.scene;
+          const plan = sc?.sections?.find((x) => x.id === sc.activeSection && x.name === "Floor plan");
+          if (plan) {
+            void live.current.run({ cmd: "section_off" });
+            live.current.onToast(tl("vp.planRemoved"));
+          }
+        }
       }
       if (sky.visible) {
         sky.position.copy(cam.position);
@@ -556,7 +613,12 @@ export default function Viewport(props: Props) {
         layer.appendChild(el);
         st.current.labelEls.set(spec.key, el);
       }
-      (el.firstChild as HTMLSpanElement).textContent = spec.text;
+      // words from a file or an agent: hidden and direction-turning characters out, one line, kept to a readable length
+      // (the rest is in the tip); the label's width is capped too (_labels.scss), so a long note can't cover the view
+      const words = cleanLabel(spec.text, MAX_LABEL_CHARS);
+      const span = el.firstChild as HTMLSpanElement;
+      span.textContent = words.length < MAX_LABEL_CHARS ? words : `${words.slice(0, MAX_LABEL_CHARS - 1)}…`;
+      span.title = words.length >= MAX_LABEL_CHARS || span.textContent !== spec.text ? cleanLabel(spec.text, 2000) : "";
     }
   }
 
@@ -801,7 +863,7 @@ export default function Viewport(props: Props) {
     const s = live.current.scene;
     if (!T || !s) return;
     syncClouds();
-    // the drawing axes follow the model's
+    // the drawing axes: the open group's or component's own, else the model's (the engine says which)
     {
       const a = s.axes;
       const x = a ? V(a[1]) : new THREE.Vector3(1, 0, 0);
@@ -1247,6 +1309,8 @@ export default function Viewport(props: Props) {
   useEffect(() => {
     if (!t.current) return;
     cancel();
+    if (tool === "move") startGrab();
+    st.current.solidPick = null;
     setOrbitButtons();
     drawOverlay(); // the hover preview depends on the tool (red for erase, paint color...)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1390,6 +1454,21 @@ export default function Viewport(props: Props) {
 
   /** A corner of loose geometry (or of the open group) under the cursor, for
    * Move: its vertex id, where it is, and the far ends of its edges. */
+  /** pick, or failing that the nearest hit within a few pixels: a snapped corner sits on the silhouette, where the
+   *  exact pixel can miss the object (SketchUp's pick aperture) */
+  function pickNear(e: { clientX: number; clientY: number }): Pick | null {
+    const h = pick(e);
+    if (h) return h;
+    for (const r of [3, 6]) {
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        const q = pick({ clientX: e.clientX + r * Math.cos(a), clientY: e.clientY + r * Math.sin(a) });
+        if (q) return q;
+      }
+    }
+    return null;
+  }
+
   function vertexUnder(e: { clientX: number; clientY: number }): { id: number; p: THREE.Vector3; far: THREE.Vector3[] } | null {
     const s = sceneNow();
     if (s.editing != null) return null;
@@ -1611,7 +1690,7 @@ export default function Viewport(props: Props) {
     const stage = op?.t === "axes" ? (op.x ? 2 : 1) : op?.t === "arc" ? (op.b ? 2 : 1) : op?.t === "carc" ? (op.a ? 2 : 1) : op?.t === "arc3" ? (op.m ? 2 : 1) : op?.t === "rrect" ? (op.b ? 2 : 1) : op?.t === "rotate" ? (op.ref ? 2 : 1) : op?.t === "dim" ? (op.b ? 2 : 1) : op?.t === "spline" ? op.pts.length : undefined;
     const g =
       L.tool === "plugin" && L.pluginTool
-        ? { title: L.pluginTool.name, step: L.pluginTool.hint || "Click in the model.", keys: [["Esc", "leave the tool"]] as [string, string][] }
+        ? { title: L.pluginTool.name, step: L.pluginTool.hint || tl("vp.pluginClick"), keys: [["Esc", tl("vp.pluginLeave")]] as [string, string][] }
         : guide(L.tool, { op: op?.t ?? null, stage, selected: selIds(selNow()).length, placing: L.placeAsset }, localeRef.current);
     const key = `${g.title}|${g.step}|${g.keys.length}`;
     if (key !== coachKey.current) {
@@ -1711,9 +1790,12 @@ export default function Viewport(props: Props) {
     if (!T || !h?.face) return live.current.onMeasure("", "");
     const z = openingSize(kind);
     const spot = openingSpot(kind, h.face.outer, h.face.normal, arr(h.point), z.w, z.h, z.sill);
-    if (!spot.ok) return live.current.onMeasure(spot.why, "");
+    if (!spot.ok) {
+      const wide = /^Wider than this wall \(([\d.]+) m\)$/.exec(spot.why);
+      return live.current.onMeasure(wide ? tl("opening.wider").replace("{len}", () => String(wide[1])) : spot.why === "Hover the side of a wall" ? tl("opening.hover") : spot.why === "Doesn't fit under the top of the wall" ? tl("opening.tooHigh") : spot.why, "");
+    }
     T.preview.add(polyline(spot.corners.map((c) => V(c)), ACCENT, true));
-    live.current.onMeasure(kind === "door" ? "Door" : "Window", `${formatLength(z.w, units)} × ${formatLength(z.h, units)}`);
+    live.current.onMeasure(tl(kind === "door" ? "room.opening.door" : "menu.window"), `${formatLength(z.w, units)} × ${formatLength(z.h, units)}`);
   }
 
   function clearPreview() {
@@ -1722,6 +1804,36 @@ export default function Viewport(props: Props) {
     T.preview.children.forEach((c) => (c as THREE.Mesh).geometry?.dispose());
     T.preview.clear();
     if (st.current.liveLabels.length) setLive([]);
+  }
+
+  /** the edges an Eraser drag has passed over, marked in red until it lets go */
+  function drawEraseMarks() {
+    const op = st.current.op;
+    const T = t.current;
+    if (op?.t !== "erase" || !T) return;
+    clearPreview();
+    const s = live.current.scene;
+    const seg: number[] = [];
+    for (const ed of s?.edgeList ?? []) if (op.marked.has(ed.id)) seg.push(...ed.a, ...ed.b);
+    if (seg.length) T.preview.add(lines(seg, 0xe5484d, false));
+  }
+
+  /** Paste: the copy rides on the cursor, held by its bounding box's corner, and one click puts it down (SketchUp) */
+  function startGrab() {
+    const ids = st.current.pendingGrab;
+    st.current.pendingGrab = null;
+    const s = live.current.scene;
+    if (!ids?.length || !s) return;
+    const has = (list: { id: number }[]) => ids.filter((i) => list.some((x) => x.id === i));
+    const sel: Sel = { faces: has(s.faces), edges: has(s.edgeList), groups: has(s.groups), instances: has(s.instances) };
+    const pos = trianglesOf(ownersOf(sel));
+    const box = new THREE.Box3();
+    for (let i = 0; i + 2 < pos.length; i += 3) box.expandByPoint(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]));
+    for (const e of s.edgeList) if (sel.edges.includes(e.id)) (box.expandByPoint(V(e.a)), box.expandByPoint(V(e.b)));
+    if (box.isEmpty()) return;
+    st.current.selOverride = sel;
+    st.current.op = { t: "move", base: box.min.clone(), ids, delta: new THREE.Vector3(), copy: true };
+    live.current.onMeasure(tl("menu.copy"), fmt(0));
   }
 
   function cancel() {
@@ -1818,6 +1930,11 @@ export default function Viewport(props: Props) {
     for (const k of ["normal", "axis", "direction"]) if (k in out) out[k] = dir(out[k]);
     if ("by" in out) out.by = vec(out.by);
     if (Array.isArray(out.points)) out.points = (out.points as unknown[]).map(pt);
+    // the Axes tool inside a component sets the component's own axes, kept in its coordinates (#266)
+    if (out.cmd === "set_axes") {
+      if ("origin" in out) out.origin = pt(out.origin);
+      for (const k of ["x", "y"]) if (k in out) out[k] = dir(out[k]);
+    }
     return out;
   }
 
@@ -2076,7 +2193,7 @@ export default function Viewport(props: Props) {
     const c = camTool.current;
     rememberView();
     const i = c.at + by;
-    if (i < 0 || i >= c.history.length) return live.current.onToast(by < 0 ? "No earlier view" : "No later view");
+    if (i < 0 || i >= c.history.length) return live.current.onToast(tl(by < 0 ? "vp.noEarlier" : "vp.noLater"));
     c.at = i;
     goTo(c.history[i]);
   }
@@ -2173,13 +2290,26 @@ export default function Viewport(props: Props) {
     const lens = parseLengths(s, units);
     const L = live.current;
 
+    // "[x, y, z]": to that point; "<x, y, z>": by that much (SketchUp), for Move and Line
+    const coord = /^([[<])\s*(.*?)\s*([\]>])$/.exec(s);
+    if (coord && (op?.t === "move" || op?.t === "line")) {
+      const v = parseLengths(coord[2], units);
+      if (v.length !== 3) return L.onToast("Type three values: [x, y, z] goes to that point, <x, y, z> goes by that much", true);
+      const vec = new THREE.Vector3(v[0], v[1], v[2]);
+      const from = op.t === "move" ? op.base : op.p0;
+      const to = coord[1] === "[" ? vec : from.clone().add(vec);
+      if (op.t === "line") return void (await commitLine(to));
+      op.delta = to.clone().sub(op.base);
+      return void (await commitMove());
+    }
+
     // Curve: how many pieces between two clicked points ("24" or "24s")
     if (L.tool === "spline") {
       const m = /^(\d+)\s*s?$/i.exec(s);
       const k = m ? segmentCount(Number(m[1])) : null;
       if (k) {
         st.current.segs.spline = k;
-        L.onToast(translate(localeRef.current, "spline.pieces").replace("{n}", String(k)));
+        L.onToast(translate(localeRef.current, "spline.pieces").replace("{n}", () => String(String(k))));
       }
       return;
     }
@@ -2190,17 +2320,38 @@ export default function Viewport(props: Props) {
       if (L.tool === "polygon") st.current.segs.polygon = k;
       else st.current.segs.circle = k;
       if (op?.t === "circle") op.seg = k;
-      L.onToast(`${k} sides`);
+      L.onToast(tl("vp.sides").replace("{n}", () => String(String(k))));
       return;
     }
     // "x5" / "5x" / "/5" right after a copy: an array
-    const mult = /^(?:x\s*(\d+)|(\d+)\s*x|\/\s*(\d+))$/i.exec(s);
-    const last = st.current.last;
+    const mult = /^(?:[x*]\s*(\d+)|(\d+)\s*[x*]|\/\s*(\d+))$/i.exec(s);
+    // the step to repeat or retype: only while it is still the last thing done (an undo here takes it back; anything
+    // else drawn since would be undone instead, and lost)
+    const last = st.current.lastAt === modelRevision() ? st.current.last : null;
+    const multN = mult ? Number(mult[1] ?? mult[2] ?? mult[3]) : 0;
+    if (mult && (multN < 1 || multN > MAX_ARRAY_COPIES) && (last?.t === "rotate" || last?.t === "move")) {
+      return L.onToast(`An array makes 1 to ${MAX_ARRAY_COPIES} copies`, true);
+    }
+    if (mult && last?.t === "rotate" && last.src) {
+      // a radial array: x5 makes five copies a step apart, /5 fills the angle with five
+      const n = multN;
+      const step = mult[3] ? last.angle / n : last.angle;
+      // only while the model is still as that step left it (the engine checks: an agent or another program may have
+      // changed it since); refused, nothing is undone and nothing is made
+      if (!(await L.run({ cmd: "undo", if_rev: st.current.lastAt })).ok) return;
+      const ids = await rotatedCopies(last.src, last.center, last.n, step, n);
+      if (ids) remember({ ...last, ids });
+      return;
+    }
     if (mult && last?.t === "move" && last.copy) {
-      const n = Number(mult[1] ?? mult[2] ?? mult[3]);
+      const n = multN;
       const by = mult[3] ? last.by.clone().divideScalar(n) : last.by.clone();
-      await L.run({ cmd: "undo" });
-      await run({ cmd: "array", ids: last.ids, by: arr(by), count: n });
+      // only while the model is still as that step left it (the engine checks: an agent or another program may have
+      // changed it since); refused, nothing is undone and nothing is made
+      if (!(await L.run({ cmd: "undo", if_rev: st.current.lastAt })).ok) return;
+      const r = await run({ cmd: "array", ids: copyable(last.ids), by: arr(by), count: n });
+      // retyping the count right away ("x3", then "x5") undoes this array and makes the new one
+      if (r.ok) remember(last);
       return;
     }
     // camera tools: eye height (Position, Walk, Look Around), field of view (Zoom)
@@ -2212,7 +2363,7 @@ export default function Viewport(props: Props) {
         camTool.current.eyeH = h;
         T.camera.position.z += d;
         T.controls.target.z += d;
-        L.onToast(`Eye height ${formatLength(h, units)}`);
+        L.onToast(tl("vp.eyeHeight").replace("{h}", () => String(formatLength(h, units))));
       }
       return;
     }
@@ -2221,7 +2372,7 @@ export default function Viewport(props: Props) {
       const deg = mm ? (2 * Math.atan(12 / Number(mm[1])) * 180) / Math.PI : nums[0];
       if (deg > 1 && deg < 170) {
         setFov(deg);
-        L.onToast(mm ? `${mm[1]} mm lens (${deg.toFixed(0)}° field of view)` : `Field of view ${deg.toFixed(0)}°`);
+        L.onToast(mm ? tl("vp.lens").replace("{mm}", () => String(mm[1])).replace("{deg}", () => String(deg.toFixed(0))) : tl("vp.fov").replace("{deg}", () => String(deg.toFixed(0))));
       }
       return;
     }
@@ -2229,11 +2380,11 @@ export default function Viewport(props: Props) {
     if (!op && L.tool === "tape" && last?.t === "tape" && lens.length && lens[0] > 0) {
       const k = lens[0] / last.d;
       const scene = sceneNow();
-      const what = scene.editing != null ? "this component" : scene.activeGroup != null ? "this group" : "the model";
-      if (!(await confirm(`Resize ${what}?`, `It measured ${fmt(last.d)}; making that ${fmt(lens[0])} scales ${what} ×${k.toFixed(4)}.`, "Resize"))) return;
+      const what = tl(scene.editing != null ? "vp.what.component" : scene.activeGroup != null ? "vp.what.group" : "vp.what.model");
+      if (!(await confirm(tl("vp.resizeQ").replace("{what}", () => String(what)), tl("vp.resizeBody").replace("{from}", () => String(fmt(last.d))).replace("{to}", () => String(fmt(lens[0]))).replace("{what}", () => String(what)).replace("{k}", () => String(k.toFixed(4))), tl("vp.resize")))) return;
       await run({ cmd: "resize", factor: k });
-      st.current.last = { t: "tape", d: lens[0] };
-      L.onToast(`Resized ${what} ×${k.toFixed(4)}`);
+      remember({ t: "tape", d: lens[0] });
+      L.onToast(tl("vp.resized").replace("{what}", () => String(what)).replace("{k}", () => String(k.toFixed(4))));
       return;
     }
     // plain numbers (angles, factors) or lengths with units (12', 8'6", 250cm)
@@ -2252,7 +2403,7 @@ export default function Viewport(props: Props) {
         return;
       }
       case "rect":
-        if (lens.length < 2) return L.onToast("Type width, height (e.g. 12',16' or 4,6)", true);
+        if (lens.length < 2) return L.onToast(tl("vp.typeWH"), true);
         op.a = Math.sign(op.a || 1) * Math.abs(lens[0]);
         op.b = Math.sign(op.b || 1) * Math.abs(lens[1]);
         return void (await commitRect());
@@ -2274,13 +2425,18 @@ export default function Viewport(props: Props) {
         if (!lens.length) return;
         op.bulge = Math.sign(op.bulge || 1) * Math.abs(lens[0]);
         return void (await commitArc());
-      case "push":
+      // a typed distance goes the way you dragged (in or out), as in SketchUp; a minus sign turns it round
+      case "push": {
         if (!lens.length) return;
-        op.d = lens[0];
+        // no clear drag either way (a face seen square on, from above): toward the viewer, as SketchUp does
+        const toEye = t.current ? Math.sign(t.current.camera.position.clone().sub(op.origin).dot(op.n)) || 1 : 1;
+        const way = Math.abs(op.d) > 1e-3 ? Math.sign(op.d) : toEye;
+        op.d = way * lens[0];
         return void (await commitPush());
+      }
       case "offset":
         if (!lens.length) return;
-        op.d = lens[0];
+        op.d = (op.d < 0 ? -1 : 1) * lens[0];
         return void (await commitOffset());
       case "wallpull":
         if (!lens.length) return;
@@ -2305,19 +2461,25 @@ export default function Viewport(props: Props) {
     }
     // nothing in progress: retype the last push / move / rotate / scale
     if (!last || (["push", "move"].includes(last.t) && !lens.length)) return;
-    await L.run({ cmd: "undo" });
+    // only while the model is still as that step left it (the engine checks: an agent or another program may have
+      // changed it since); refused, nothing is undone and nothing is made
+      if (!(await L.run({ cmd: "undo", if_rev: st.current.lastAt })).ok) return;
     if (last.t === "push") {
       if (!lens.length) return;
       await run({ cmd: "pushpull", face: last.face, distance: lens[0] });
-      st.current.last = { ...last, d: lens[0] };
+      remember({ ...last, d: lens[0] });
     } else if (last.t === "move") {
       if (!lens.length) return;
       const by = last.by.clone().normalize().multiplyScalar(lens[0]);
-      await run({ cmd: last.copy ? "duplicate" : "move", ids: last.ids, by: arr(by) });
-      st.current.last = { ...last, by };
+      await run({ cmd: last.copy ? "duplicate" : "move", ids: last.copy ? copyable(last.ids) : last.ids, by: arr(by) });
+      remember({ ...last, by });
+    } else if (last.t === "rotate" && last.src) {
+      // retype the angle of a rotated copy: the copy again, at the new angle
+      const ids = await rotatedCopies(last.src, last.center, last.n, nums[0], 1);
+      if (ids) remember({ ...last, ids, angle: nums[0] });
     } else if (last.t === "rotate") {
       await run({ cmd: "rotate", ids: last.ids, center: arr(last.center), axis: arr(last.n), angle: nums[0] });
-      st.current.last = { ...last, angle: nums[0] };
+      remember({ ...last, angle: nums[0] });
     } else if (last.t === "scale") {
       await run({ cmd: "scale", ids: last.ids, center: arr(last.center), factor: nums.length >= 3 ? nums.slice(0, 3) : nums[0] });
     }
@@ -2325,6 +2487,21 @@ export default function Viewport(props: Props) {
 
   props.api.current = {
     applyTyped,
+    grabCopy: (ids: number[]) => {
+      st.current.pendingGrab = ids;
+      if (live.current.tool === "move") {
+        cancel();
+        startGrab();
+      }
+    },
+    pickSolids: (op: string, label: string) => {
+      cancel();
+      st.current.solidPick = { op, label, first: null };
+      live.current.onToast(`${label}: click the first solid${op === "subtract" || op === "trim" ? " (the one that cuts)" : ""}, then the second`);
+    },
+    cancelOp: () => {
+      if (st.current.op) cancel();
+    },
     fit: () => fit(),
     fitSoon: () => void (st.current.fitNext = true),
     fitBox: (lo, hi) => {
@@ -2374,6 +2551,8 @@ export default function Viewport(props: Props) {
     exitCage: () => exitCage(),
     inCage: () => cageEd.current != null,
     planCut: (height: number) => {
+      // a new plan waits for the top view; changing the height of one being looked at keeps watching
+      if (planWatch.current?.phase !== "on") planWatch.current = { phase: "armed", at: performance.now() };
       // keep what's below: normal points down, plane at z = height (one "Floor plan" plane, reused)
       const plan = live.current.scene?.sections?.find((x) => x.name === "Floor plan");
       const at = { origin: [0, 0, height], normal: [0, 0, -1] };
@@ -2591,8 +2770,27 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (Math.abs(op.d) < 1e-3) return;
     const d = r4(op.d);
+    if (op.keep && d > 0) {
+      // Option/Ctrl (SketchUp): the starting face stays, as a ring of edges round the sides, and a new face is pulled
+      // out from it. One undo step: the pull, then the old outline drawn back where it was.
+      const opened = await run({ cmd: "begin_batch" });
+      const b = opened && opened.ok !== false ? opened : null;
+      let r: Reply = { ok: false };
+      try {
+        r = await run({ cmd: "pushpull", face: op.face.id, distance: d });
+        if (r.ok) {
+          const o = op.face.outer;
+          for (let i = 0; i < o.length; i++) await run({ cmd: "line", points: [o[i], o[(i + 1) % o.length]] });
+        }
+      } finally {
+        // always closed, or Undo and saving stay off
+        if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
+      }
+      if (r.ok) remember({ t: "push", face: op.face.id, d });
+      return;
+    }
     const r = await run({ cmd: "pushpull", face: op.face.id, distance: d });
-    if (r.ok) st.current.last = { t: "push", face: op.face.id, d };
+    if (r.ok) remember({ t: "push", face: op.face.id, d });
   }
 
   async function commitWallPull() {
@@ -2636,13 +2834,13 @@ export default function Viewport(props: Props) {
     if (result && p?.target) {
       const text = `${modeLabel(p.mode as RoomMode, p.target.name, translate(loc, roomModeKey(p.mode as RoomMode)))} · ${areaText(p.area ?? 0, units)}`;
       setLive([{ p: mid, text }]);
-      live.current.onMeasure("Room", `${text}. ${translate(loc, p.mode === "subtract" ? "room.hint.subtract" : "room.hint.combine")}`);
+      live.current.onMeasure(tl("build.room"), `${text}. ${translate(loc, p.mode === "subtract" ? "room.hint.subtract" : "room.hint.combine")}`);
       return;
     }
     setLive([{ p: mid, text: dragLabel(w, d, units) }]);
-    if (bad) live.current.onMeasure("Can't draw a room here", p?.error ?? "");
-    else if (p?.shared?.length) live.current.onMeasure("Room", `${dragLabel(w, d, units)}, shares a wall with ${p.shared.map((s) => s.name ?? "a room").filter((x, i, a) => a.indexOf(x) === i).join(", ")}`);
-    else live.current.onMeasure("Room", `${dragLabel(w, d, units)}. ${translate(loc, "room.hint.over")}`);
+    if (bad) live.current.onMeasure(tl("vp.m.cantRoom"), p?.error ?? "");
+    else if (p?.shared?.length) live.current.onMeasure(tl("build.room"), `${dragLabel(w, d, units)}, ${tl("vp.m.sharesWall").replace("{names}", () => String(p.shared!.map((s) => s.name ?? tl("vp.m.aRoom")).filter((x, i, a) => a.indexOf(x) === i).join(", ")))}`);
+    else live.current.onMeasure(tl("build.room"), `${dragLabel(w, d, units)}. ${translate(loc, "room.hint.over")}`);
   }
 
   /** The ground point under the mouse, snapped to the room grid (0.1 m, or 6 in). */
@@ -2674,7 +2872,7 @@ export default function Viewport(props: Props) {
     const b = live.current.build;
     const r = await run({ cmd: "room_rect", from: arr(op.a), to: arr(op.b), thickness: b.wallThickness, height: b.wallHeight, mode: roomMode(op.alt) });
     const gone = r.ok ? Number((r as unknown as { removed_openings?: number }).removed_openings ?? 0) : 0;
-    if (gone > 0) live.current.onToast(translate(localeRef.current, "room.openings_removed").replace("{n}", String(gone)), false);
+    if (gone > 0) live.current.onToast(translate(localeRef.current, "room.openings_removed").replace("{n}", () => String(String(gone))), false);
   }
 
   /** A click on a wall in Room mode: a door or a window there (the same command the Place tool sends). */
@@ -2694,7 +2892,7 @@ export default function Viewport(props: Props) {
     const rot = THREE.MathUtils.radToDeg(Math.atan2(n.y, n.x)) + 90;
     const r = await run({ cmd: "insert", asset: kind, at: arr(at), rotate: r4(rot), host: plan.face });
     const op = r.ok ? (r.opening as { error?: string } | null | undefined) : null;
-    if (op?.error) live.current.onToast(`Placed, but no opening: ${op.error}`, true);
+    if (op?.error) live.current.onToast(tl("vp.placedNoOpening").replace("{error}", () => String(op.error)), true);
   }
 
   async function commitOffset() {
@@ -2711,10 +2909,10 @@ export default function Viewport(props: Props) {
     st.current.op = null;
     clearPreview();
     if (op.delta.length() < 1e-6) return;
-    const r = await run({ cmd: op.copy ? "duplicate" : "move", ids: op.ids, by: arr(op.delta) });
+    const r = await run({ cmd: op.copy ? "duplicate" : "move", ids: op.copy ? copyable(op.ids) : op.ids, by: arr(op.delta) });
     if (r.ok) {
-      st.current.last = { t: "move", ids: op.ids, by: op.delta.clone(), copy: op.copy };
-      if (op.copy) live.current.onToast("Copied. Type x5 for five copies, or /5 to fill the gap with five.");
+      remember({ t: "move", ids: op.ids, by: op.delta.clone(), copy: op.copy });
+      if (op.copy) live.current.onToast(tl("vp.copiedHint"));
     }
   }
 
@@ -2729,15 +2927,42 @@ export default function Viewport(props: Props) {
       await run({ cmd: "guide", point: arr(op.center), direction: arr(dir) });
       return;
     }
-    let ids = op.ids;
     if (op.copy) {
-      // Option / Ctrl: rotate a copy, leave the original
-      const d = await run({ cmd: "duplicate", ids, by: [0, 0, 0] });
-      if (!d.ok) return;
-      ids = d.ids as number[];
+      // Option / Ctrl: rotate a copy, leave the original (one undo step); "x5" right after makes a radial array
+      const ids = await rotatedCopies(op.ids, op.center, op.n, op.angle, 1);
+      if (ids) {
+        remember({ t: "rotate", ids, center: op.center, n: op.n, angle: op.angle, src: op.ids });
+        live.current.onToast("Copied. Type x5 for five copies round the centre, or /5 to fill the angle with five.");
+      }
+      return;
     }
+    const ids = op.ids;
     const r = await run({ cmd: "rotate", ids, center: arr(op.center), axis: arr(op.n), angle: r4(op.angle) });
-    if (r.ok) st.current.last = { t: "rotate", ids, center: op.center, n: op.n, angle: op.angle };
+    if (r.ok) remember({ t: "rotate", ids, center: op.center, n: op.n, angle: op.angle });
+  }
+
+  /** what a copy is made of: a face's edges come with it, so with faces, groups or components picked the edges
+   *  are left out (the engine copies faces, groups and components; a selection by double- or triple-click has edges) */
+  function copyable(ids: number[]): number[] {
+    const s = live.current.scene;
+    if (!s) return ids;
+    const edges = new Set(s.edgeList.map((e) => e.id));
+    const solid = ids.filter((i) => !edges.has(i) || s.faces.some((f) => f.id === i) || s.groups.some((g) => g.id === i) || s.instances.some((x) => x.id === i));
+    return solid.length ? solid : ids;
+  }
+
+  /** What a tool just did, to repeat or retype: remembered with the model's revision just after it (see `lastAt`) */
+  function remember(l: Last) {
+    st.current.last = l;
+    st.current.lastAt = modelRevision();
+  }
+
+  /** `count` copies of `src`, the k-th turned k × `step` degrees about `center`, in one undo step; their ids */
+  async function rotatedCopies(src: number[], center: THREE.Vector3, n: THREE.Vector3, step: number, count: number): Promise<number[] | null> {
+    count = Math.min(Math.max(1, Math.floor(count)), MAX_ARRAY_COPIES);
+    // one engine step (one undo step): the engine makes the copies, the k-th turned k × step
+    const r = await run({ cmd: "rotate", ids: copyable(src), center: arr(center), axis: arr(n), angle: r4(step), copies: count });
+    return r.ok ? ((r.ids as number[]) ?? []) : null;
   }
 
   async function commitScale() {
@@ -2747,7 +2972,7 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (Math.abs(op.factor - 1) < 1e-4 || op.factor === 0) return;
     const r = await run({ cmd: "scale", ids: op.ids, center: arr(op.center), factor: r4(op.factor) });
-    if (r.ok) st.current.last = { t: "scale", ids: op.ids, center: op.center, factor: op.factor };
+    if (r.ok) remember({ t: "scale", ids: op.ids, center: op.center, factor: op.factor });
   }
 
   async function commitWall(closed: boolean) {
@@ -2787,8 +3012,8 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (op.along) await run({ cmd: "guide", point: arr(p), direction: arr(op.along) });
     else if (p.distanceTo(op.p0) > 1e-4) await run({ cmd: "guide", point: arr(p) });
-    live.current.onMeasure("Length", fmt(p.distanceTo(op.p0)));
-    if (p.distanceTo(op.p0) > 1e-4) st.current.last = { t: "tape", d: p.distanceTo(op.p0) };
+    live.current.onMeasure(tl("vp.m.length"), fmt(p.distanceTo(op.p0)));
+    if (p.distanceTo(op.p0) > 1e-4) remember({ t: "tape", d: p.distanceTo(op.p0) });
   }
 
   /** A see-through copy of the selection under a transform (move/rotate/scale preview). */
@@ -2829,7 +3054,7 @@ export default function Viewport(props: Props) {
       T.preview.add(polyline([op.p0, sn.p], axisColor(sn), false, op.t === "tape"));
       showSnap(sn);
       setLive([{ p: op.p0.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(op.p0)) }]);
-      L.onMeasure("Length", fmt(sn.p.distanceTo(op.p0)));
+      L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.p0)));
       return;
     };
     const moveDim = ({ e, L, E, op, lock }: MoveArgs<"dim">) => {
@@ -2853,7 +3078,7 @@ export default function Viewport(props: Props) {
       const segs = dimSegments(op.a, op.b, op.off);
       for (let i = 0; i < segs.length; i += 6) T.preview.add(polyline([V(segs.slice(i, i + 3)), V(segs.slice(i + 3, i + 6))], 0x33384d));
       setLive([{ p: op.a.clone().add(op.b).multiplyScalar(0.5).add(op.off), text: fmt(op.a.distanceTo(op.b)) }]);
-      L.onMeasure("Dimension", fmt(op.a.distanceTo(op.b)));
+      L.onMeasure(tl("vp.m.dimension"), fmt(op.a.distanceTo(op.b)));
       return;
     };
     const moveWall = ({ e, L, E, op, lock }: MoveArgs<"wall">) => {
@@ -2861,10 +3086,10 @@ export default function Viewport(props: Props) {
       const sn = infer(E, e, { anchor: last, lock, plane: { origin: op.pts[0], normal: UP } });
       op.cur = sn.p;
       T.preview.add(polyline([...op.pts, sn.p], ACCENT));
-      if (op.pts.length > 2 && sn.p.distanceTo(op.pts[0]) < 1e-6) setHint({ ...toScreen2(sn.p), label: "Close room", kind: "endpoint" });
+      if (op.pts.length > 2 && sn.p.distanceTo(op.pts[0]) < 1e-6) setHint({ ...toScreen2(sn.p), label: tl("vp.hint.closeRoom"), kind: "endpoint" });
       else showSnap(sn);
       setLive([{ p: last.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(last)) }]);
-      L.onMeasure("Length", fmt(sn.p.distanceTo(last)));
+      L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(last)));
       return;
     };
     const moveSpline = ({ e, L, E, op, lock }: MoveArgs<"spline">) => {
@@ -2888,7 +3113,7 @@ export default function Viewport(props: Props) {
       op.cur = sn.p;
       T.preview.add(polyline([op.at, sn.p], ACCENT));
       showSnap(sn);
-      L.onMeasure("Direction", "click which way it climbs");
+      L.onMeasure(tl("vp.m.direction"), tl("vp.m.clickClimb"));
       return;
     };
     const moveText = ({ e, E, op }: MoveArgs<"text">) => {
@@ -2906,7 +3131,7 @@ export default function Viewport(props: Props) {
         T.preview.add(polyline(Array.from({ length: 48 }, (_, i) => op.c.clone().addScaledVector(u, Math.cos((i / 48) * Math.PI * 2) * r).addScaledVector(v, Math.sin((i / 48) * Math.PI * 2) * r)), 0x8a8ea0, true));
         T.preview.add(polyline([op.c, sn.p], axisColor(sn)));
         showSnap(sn);
-        L.onMeasure("Radius", fmt(r));
+        L.onMeasure(tl("vp.m.radius"), fmt(r));
         return;
       }
       const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(op.n, op.c), new THREE.Vector3());
@@ -2926,7 +3151,7 @@ export default function Viewport(props: Props) {
       const pts = Array.from({ length: k + 1 }, (_, i) => op.c.clone().addScaledVector(u, Math.cos((op.ang * i) / k) * r).addScaledVector(v, Math.sin((op.ang * i) / k) * r));
       T.preview.add(polyline(op.pie ? [op.c, ...pts, op.c] : pts, ACCENT));
       if (!op.pie) T.preview.add(polyline([op.c, op.a], 0x8a8ea0));
-      L.onMeasure("Angle", `${Math.abs(THREE.MathUtils.radToDeg(op.ang)).toFixed(1)}°`);
+      L.onMeasure(tl("uv.angle"), `${Math.abs(THREE.MathUtils.radToDeg(op.ang)).toFixed(1)}°`);
       return;
     };
     const moveArc3 = ({ e, L, E, op, lock }: MoveArgs<"arc3">) => {
@@ -2935,7 +3160,7 @@ export default function Viewport(props: Props) {
       showSnap(sn);
       if (!op.m) {
         T.preview.add(polyline([op.a, sn.p], axisColor(sn)));
-        L.onMeasure("Length", fmt(sn.p.distanceTo(op.a)));
+        L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.a)));
         return;
       }
       const k = circleThrough(op.a, op.m, sn.p);
@@ -2946,7 +3171,7 @@ export default function Viewport(props: Props) {
       const n = k.n.dot(op.n) < 0 ? k.n.clone().negate() : k.n;
       const b = bulgeThrough(op.a, op.m, sn.p, n) ?? 0;
       T.preview.add(polyline(arcPoints(op.a, sn.p, b, n, 32), ACCENT));
-      L.onMeasure("Radius", fmt(k.r));
+      L.onMeasure(tl("vp.m.radius"), fmt(k.r));
       return;
     };
     const moveRrect = ({ e, L, E, op, lock }: MoveArgs<"rrect">) => {
@@ -2955,7 +3180,7 @@ export default function Viewport(props: Props) {
         op.cur = sn.p;
         T.preview.add(polyline([op.a, sn.p], axisColor(sn)));
         showSnap(sn);
-        L.onMeasure("Length", fmt(sn.p.distanceTo(op.a)));
+        L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.a)));
         return;
       }
       const sn = infer(E, e, { anchor: op.b, lock });
@@ -2969,7 +3194,7 @@ export default function Viewport(props: Props) {
         { p: op.a.clone().add(op.b).multiplyScalar(0.5), text: fmt(op.a.distanceTo(op.b)) },
         { p: op.b.clone().add(pts[2]).multiplyScalar(0.5), text: fmt(op.h.length()) },
       ]);
-      L.onMeasure("Height", fmt(op.h.length()));
+      L.onMeasure(tl("vp.m.height"), fmt(op.h.length()));
       return;
     };
     const moveAxes = ({ e, L, E, op, lock }: MoveArgs<"axes">) => {
@@ -2978,7 +3203,7 @@ export default function Viewport(props: Props) {
       showSnap(sn);
       if (!op.x) {
         T.preview.add(polyline([op.o, sn.p], AXIS_COLORS[0]));
-        L.onMeasure("Red axis", "click its direction");
+        L.onMeasure(tl("vp.m.redAxis"), tl("vp.m.clickDirection"));
         return;
       }
       const x = op.x.clone().sub(op.o).normalize();
@@ -3062,7 +3287,7 @@ export default function Viewport(props: Props) {
         { p: pts[0].clone().add(pts[1]).multiplyScalar(0.5), text: fmt(Math.abs(op.a)) },
         { p: pts[1].clone().add(pts[2]).multiplyScalar(0.5), text: fmt(Math.abs(op.b)) },
       ]);
-      L.onMeasure("Dimensions", `${Math.abs(op.a).toFixed(2)}, ${Math.abs(op.b).toFixed(2)}`);
+      L.onMeasure(tl("vp.m.dimensions"), `${Math.abs(op.a).toFixed(2)}, ${Math.abs(op.b).toFixed(2)}`);
       return;
     };
     const moveCircle = ({ e, L, E, op }: MoveArgs<"circle">) => {
@@ -3077,7 +3302,7 @@ export default function Viewport(props: Props) {
       T.preview.add(polyline([op.c, sn.p], 0x8a8ea0));
       showSnap(sn);
       setLive([{ p: op.c.clone().add(sn.p).multiplyScalar(0.5), text: `r ${fmt(op.r)}` }]);
-      L.onMeasure("Radius", fmt(op.r));
+      L.onMeasure(tl("vp.m.radius"), fmt(op.r));
       return;
     };
     const moveArc = ({ e, L, E, op, lock }: MoveArgs<"arc">) => {
@@ -3086,7 +3311,7 @@ export default function Viewport(props: Props) {
         op.cur = sn.p;
         T.preview.add(polyline([op.a, sn.p], axisColor(sn)));
         showSnap(sn);
-        L.onMeasure("Length", fmt(sn.p.distanceTo(op.a)));
+        L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.a)));
         return;
       }
       const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(op.n, op.a), new THREE.Vector3());
@@ -3094,7 +3319,7 @@ export default function Viewport(props: Props) {
       const side = op.n.clone().cross(op.b.clone().sub(op.a).normalize()).normalize();
       op.bulge = q.clone().sub(op.a.clone().add(op.b).multiplyScalar(0.5)).dot(side);
       T.preview.add(polyline(arcPoints(op.a, op.b, op.bulge, op.n)));
-      L.onMeasure("Bulge", fmt(op.bulge));
+      L.onMeasure(tl("vp.m.bulge"), fmt(op.bulge));
       return;
     };
     const movePush = ({ e, L, E, op }: MoveArgs<"push">) => {
@@ -3118,7 +3343,7 @@ export default function Viewport(props: Props) {
       T.preview.add(cap);
       const mid = top.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(top.length);
       setLive([{ p: mid, text: fmt(op.d) }]);
-      L.onMeasure("Distance", fmt(op.d));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
     const moveWallPull = ({ e, L, op }: MoveArgs<"wallpull">) => {
@@ -3138,7 +3363,7 @@ export default function Viewport(props: Props) {
       const first = op.plan.strips[0];
       const mid = first ? first.map(V).reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(first.length).add(off) : op.origin.clone().add(off);
       setLive([{ p: mid, text: fmt(op.d) }]);
-      L.onMeasure("Distance", fmt(op.d));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
     const moveRoom = ({ e, L, op }: MoveArgs<"room">) => {
@@ -3148,7 +3373,7 @@ export default function Viewport(props: Props) {
       op.b = c;
       // the far corner says what it snapped to, as the first one did
       if (p.kind === "grid") setHint(null);
-      else setHint({ ...toScreen2(c), label: p.kind === "corner" ? "Corner" : "In line", kind: p.kind === "corner" ? "endpoint" : "axis" });
+      else setHint({ ...toScreen2(c), label: tl(p.kind === "corner" ? "vp.hint.corner" : "vp.hint.inline"), kind: p.kind === "corner" ? "endpoint" : "axis" });
       op.alt = e.altKey;
       const mode = roomMode(op.alt);
       const key = `${op.a.x},${op.a.y},${c.x},${c.y},${mode}`;
@@ -3174,7 +3399,7 @@ export default function Viewport(props: Props) {
       const c = outer.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(outer.length);
       op.d = q.clone().sub(op.start).dot(c.clone().sub(op.start).normalize());
       T.preview.add(polyline(offsetOutline(outer, n, op.d), ACCENT, true));
-      L.onMeasure("Distance", fmt(op.d));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
     const moveMove = ({ e, L, E, op, lock }: MoveArgs<"move">) => {
@@ -3187,7 +3412,7 @@ export default function Viewport(props: Props) {
       } else ghost(new THREE.Matrix4().makeTranslation(op.delta.x, op.delta.y, op.delta.z));
       showSnap(sn);
       setLive([{ p: op.base.clone().add(sn.p).multiplyScalar(0.5), text: fmt(op.delta.length()) }]);
-      L.onMeasure(op.copy ? "Copy" : "Distance", fmt(op.delta.length()));
+      L.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
       return;
     };
     const moveRotate = ({ e, L, op }: MoveArgs<"rotate">) => {
@@ -3199,7 +3424,7 @@ export default function Viewport(props: Props) {
       T.preview.add(polyline(ring, 0x3e63dd, true));
       if (!op.ref) {
         T.preview.add(polyline([op.center, q], 0x8a8ea0));
-        L.onMeasure("Angle", "click a start direction");
+        L.onMeasure(tl("uv.angle"), tl("vp.m.clickStart"));
         return;
       }
       const a0 = op.ref.clone().sub(op.center);
@@ -3217,7 +3442,7 @@ export default function Viewport(props: Props) {
         const d = q.clone().sub(c).normalize().multiplyScalar(200);
         T.preview.add(polyline([c.clone().sub(d), c.clone().add(d)], 0x8a8ea0));
       }
-      L.onMeasure("Angle", `${ang.toFixed(1)}°`);
+      L.onMeasure(tl("uv.angle"), `${ang.toFixed(1)}°`);
       return;
     };
     const moveScale = ({ e, L, op }: MoveArgs<"scale">) => {
@@ -3227,7 +3452,7 @@ export default function Viewport(props: Props) {
       const c = op.center;
       const f = op.factor;
       ghost(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeScale(f, f, f)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)));
-      L.onMeasure("Scale", `${f.toFixed(2)}×`);
+      L.onMeasure(tl("tool.scale"), `${f.toFixed(2)}×`);
       return;
     };
 
@@ -3330,7 +3555,7 @@ export default function Viewport(props: Props) {
         drawPluginPreview(P.preview);
         if (P.anchor) T0().preview.add(polyline([V(P.anchor), sn.p], axisColor(sn)));
         showSnap(sn);
-        if (P.anchor) L.onMeasure("Length", fmt(sn.p.distanceTo(V(P.anchor))));
+        if (P.anchor) L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(V(P.anchor))));
         P.move(pluginPoint(sn, e));
         return;
       }
@@ -3380,6 +3605,11 @@ export default function Viewport(props: Props) {
           return moveRoom({ e, L: L as Live, E, op, lock });
         case "move":
           return moveMove({ e, L: L as Live, E, op, lock });
+        case "erase": {
+          const he = pickEdge(e);
+          if (he != null) for (const id of curveOf(he)) if (!op.marked.has(id)) (op.marked.add(id), op.ids.push(id));
+          return drawEraseMarks();
+        }
         case "rotate":
           return moveRotate({ e, L: L as Live, E, op, lock });
         case "scale":
@@ -3408,7 +3638,7 @@ export default function Viewport(props: Props) {
         if (L.tool === "wallpull" || L.tool === "room") lookAtWall(h?.face ? h.owner : null, h?.point);
         if (L.tool === "room") {
           const p = roomPoint(e);
-          if (p && !h?.face) setHint({ ...toScreen2(new THREE.Vector3(p.x, p.y, 0)), label: p.kind === "corner" ? "Corner" : p.kind === "inline" ? "In line" : "Grid", kind: p.kind === "corner" ? "endpoint" : "axis" });
+          if (p && !h?.face) setHint({ ...toScreen2(new THREE.Vector3(p.x, p.y, 0)), label: tl(p.kind === "corner" ? "vp.hint.corner" : p.kind === "inline" ? "vp.hint.inline" : "vp.hint.grid"), kind: p.kind === "corner" ? "endpoint" : "axis" });
           else setHint(null);
         }
         if (id !== st.current.hover || he !== st.current.hoverEdge) {
@@ -3428,13 +3658,13 @@ export default function Viewport(props: Props) {
           const ent = entityOf(h);
           if (ent.kind === "groups" && L.scene.cages?.[String(ent.id)]) {
             enterCage(ent.id);
-            L.onToast("SubD mode: 1 points, 2 edges, 3 faces; drag to shape. Enter when done.");
+            L.onToast(tl("vp.subdMode"));
             return;
           }
           if (ent.kind === "groups" || ent.kind === "instances") {
             await run({ cmd: "edit", id: ent.id });
             L.setSel(EMPTY);
-            L.onToast(`Editing ${ent.kind === "groups" ? "group" : "component"}. Esc or double-click outside to close.`);
+            L.onToast(tl(ent.kind === "groups" ? "vp.editingGroup" : "vp.editingComponent"));
             return;
           }
           // loose geometry: double-click takes the face and its edges,
@@ -3537,7 +3767,7 @@ export default function Viewport(props: Props) {
       st.current.op = null;
       clearPreview();
       await run({ cmd: "set_axes", origin: arr(op.o), x: arr(x), y: arr(y) });
-      L.onToast("Axes moved: drawing lines up with them now. Shift+S › Reset axes puts them back.");
+      L.onToast(tl("vp.axesMoved"));
       L.setTool("select");
       return;
     };
@@ -3581,7 +3811,7 @@ export default function Viewport(props: Props) {
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
       if (!h?.face) return;
-      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false };
+      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: e.altKey || e.ctrlKey };
       el.setPointerCapture(e.pointerId);
       return;
     };
@@ -3590,7 +3820,7 @@ export default function Viewport(props: Props) {
       const h = pick(e);
       if (!h?.face) return;
       const r = await exec({ cmd: "wall_info", face: h.face.id, at: arr(h.point) });
-      if (!r.ok) return L.onToast(r.error ?? "That isn't a wall that can be pulled.", true);
+      if (!r.ok) return L.onToast(r.error ?? tl("vp.cantPullWall"), true);
       const plan = r as unknown as WallPlan;
       st.current.op = { t: "wallpull", face: plan.face, plan, origin: h.point.clone(), n: V(plan.normal), d: 0, dragged: false };
       el.setPointerCapture(e.pointerId);
@@ -3615,7 +3845,7 @@ export default function Viewport(props: Props) {
       const c = groundCorner(e);
       if (!c) return;
       st.current.op = { t: "room", a: c, b: c.clone(), preview: null, asked: "", pending: false, alt: e.altKey };
-      L.onMeasure("Room", "drag to size it");
+      L.onMeasure(tl("build.room"), tl("vp.m.dragSize"));
       return;
     };
     const downOffset = async ({ e, op }: DownArgs) => {
@@ -3629,7 +3859,7 @@ export default function Viewport(props: Props) {
       if (!h?.face) return;
       if (sel.edges.length) await run({ cmd: "follow_me", face: h.face.id, edges: sel.edges });
       else if (sel.faces.length === 1 && sel.faces[0] !== h.face.id) await run({ cmd: "follow_me", face: h.face.id, around: sel.faces[0] });
-      else return L.onToast("Select the path first (edges, or a face to go around), then click the profile.", true);
+      else return L.onToast(tl("vp.selectPath"), true);
       L.setSel(EMPTY);
       return;
     };
@@ -3665,7 +3895,7 @@ export default function Viewport(props: Props) {
       let s2 = sel;
       if (selIds(sel).length === 0) {
         const he = pickEdge(e);
-        const h = he == null ? pick(e) : null;
+        const h = he == null ? pickNear(e) : null;
         if (he != null) s2 = { ...EMPTY, edges: curveOf(he) };
         else if (h) {
           const ent = entityOf(h);
@@ -3707,6 +3937,13 @@ export default function Viewport(props: Props) {
         return;
       }
       const sn = infer(E, e, {});
+      // a click on an edge itself (not its ends): that edge's length, ready to pull out (SketchUp)
+      const he = sn.kind === "on-edge" ? pickEdge(e) : null;
+      const ed = he != null ? sceneNow().edgeList.find((x) => x.id === he) : undefined;
+      if (ed) {
+        st.current.op = { t: "dim", a: V(ed.a), b: V(ed.b), off: new THREE.Vector3(), cur: sn.p };
+        return;
+      }
       st.current.op = { t: "dim", a: sn.p, b: null, off: new THREE.Vector3(), cur: sn.p };
       return;
     };
@@ -3714,7 +3951,7 @@ export default function Viewport(props: Props) {
       if (op?.t === "text") {
         st.current.op = null;
         clearPreview();
-        const text = await ask("Label text", "");
+        const text = await ask(tl("vp.ask.label"), "");
         if (text?.trim()) await run({ cmd: "text", at: arr(op.cur), text: text.trim(), leader: arr(op.leader) });
         return;
       }
@@ -3759,7 +3996,7 @@ export default function Viewport(props: Props) {
         clearPreview();
         const b = L.build;
         const r = await run({ cmd: "stairs", at: arr(op.at), rise: b.stairRise, width: b.stairWidth, direction: r4(THREE.MathUtils.radToDeg(Math.atan2(d.y, d.x))) });
-        if (r.ok) L.onToast(`${r.risers} risers of ${fmt(r.riser_height as number)}`);
+        if (r.ok) L.onToast(tl("vp.risers").replace("{n}", () => String(String(r.risers))).replace("{h}", () => String(fmt(r.riser_height as number))));
         return;
       }
       const sn = infer(E, e, {});
@@ -3768,7 +4005,7 @@ export default function Viewport(props: Props) {
     };
     const downRoof = async ({ e, L }: DownArgs) => {
       const h = pick(e);
-      if (!h?.face) return L.onToast("Click a flat top face (a ceiling or the top of walls).", true);
+      if (!h?.face) return L.onToast(tl("vp.clickFlatTop"), true);
       const b = L.build;
       await run({ cmd: "roof", face: h.face.id, kind: b.roofKind, pitch: b.roofPitch, overhang: b.roofOverhang });
       return;
@@ -3776,31 +4013,31 @@ export default function Viewport(props: Props) {
     const downSmoove = async ({ e, L, sel }: DownArgs) => {
       const h = pick(e);
       const group = h?.face?.group;
-      if (group == null) return L.onToast("Click on a terrain (a group of triangles).", true);
+      if (group == null) return L.onToast(tl("vp.clickTerrain"), true);
       const b = L.build;
       if (L.tool === "smoove") {
         // Shift digs instead of raising
         await run({ cmd: "smoove", group, at: arr(h!.point), radius: b.smooveRadius, height: e.shiftKey ? -b.smooveHeight : b.smooveHeight });
       } else if (L.tool === "stamp") {
         const fp = sel.faces.find((f) => faceById(f)?.group !== group);
-        if (fp == null) return L.onToast("Select the footprint face first (a rectangle above the terrain), then click the terrain.", true);
+        if (fp == null) return L.onToast(tl("vp.selectFootprint"), true);
         await run({ cmd: "stamp", group, face: fp, offset: b.stampOffset });
       } else {
-        if (!sel.edges.length) return L.onToast("Select the lines to drape first, then click the terrain.", true);
+        if (!sel.edges.length) return L.onToast(tl("vp.selectDrape"), true);
         await run({ cmd: "drape", group, ids: sel.edges });
       }
       return;
     };
     const downFlipedge = async ({ e, L }: DownArgs) => {
       const he = pickEdge(e);
-      if (he == null) return L.onToast("Click an edge between two triangles.", true);
+      if (he == null) return L.onToast(tl("vp.clickTriEdge"), true);
       await run({ cmd: "flip_edge", edge: he });
       return;
     };
     const downOpening = async ({ e, L }: DownArgs) => {
       const kind = L.tool === "door" ? "door" : "window";
       const h = pick(e);
-      if (!h?.face) return L.onToast(`Click the side of a wall to put a ${kind} there.`, true);
+      if (!h?.face) return L.onToast(tl(`vp.clickWall.${kind}`), true);
       const z = openingSize(kind);
       await run({ cmd: "opening", kind, host: h.face.id, at: arr(h.point), width: z.w, height: z.h, sill: z.sill });
       clearPreview();
@@ -3888,21 +4125,22 @@ export default function Viewport(props: Props) {
         return;
       }
       const ent = entityOf(h);
-      if (ent.kind === "instances") return L.onToast("Double-click a component with Select to open it, then paint inside.", true);
+      if (ent.kind === "instances") return L.onToast(tl("vp.paintInside"), true);
       // Ctrl/Option: connected faces, the picture running on across edges; Shift: every matching face; Ctrl+Shift: the whole object
       // (the engine works out the reach; it only applies to faces, a group is painted whole as before)
       await run(paintCommand(ent.kind === "faces" ? reach : "face", ent.id, { material: L.paintMaterial, color: L.color }));
       return;
     };
+    // a click erases what's under it; a drag marks every edge it passes over and erases them all on release,
+    // in one step (SketchUp). Shift hides instead, Option/Ctrl softens, both unsoften.
     const downErase = async ({ e }: DownArgs) => {
       const he = pickEdge(e);
       const soften = e.altKey || e.ctrlKey;
-      if (he != null) {
-        if (soften) return void (await run({ cmd: "soften", ids: curveOf(he), soft: !e.shiftKey }));
-        return void (await run({ cmd: e.shiftKey ? "hide" : "delete", ids: curveOf(he) }));
-      }
-      const h = pick(e);
-      if (h && !soften) await run({ cmd: e.shiftKey ? "hide" : "delete", ids: [entityOf(h).id] });
+      const h = he == null ? pick(e) : null;
+      const ids = he != null ? curveOf(he) : [];
+      st.current.op = { t: "erase", ids, marked: new Set(ids), face: h && !soften ? entityOf(h).id : null, shift: e.shiftKey, soften };
+      el.setPointerCapture(e.pointerId);
+      drawEraseMarks();
       return;
     };
     const downSection = async ({ e, L }: DownArgs) => {
@@ -3952,7 +4190,7 @@ export default function Viewport(props: Props) {
         return;
       }
       const op = r.opening as { error?: string } | null | undefined;
-      if (op?.error) L.onToast(`Placed, but no opening: ${op.error}`, true);
+      if (op?.error) L.onToast(tl("vp.placedNoOpening").replace("{error}", () => String(op.error)), true);
       return;
     };
 
@@ -3967,6 +4205,23 @@ export default function Viewport(props: Props) {
       const prev = lastDown.current;
       clicks.current = prev && e.button === prev.button && now - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6 ? clicks.current + 1 : 1;
       lastDown.current = { t: now, x: e.clientX, y: e.clientY, button: e.button };
+      const sp = st.current.solidPick;
+      if (sp && e.button === 0 && !st.current.space) {
+        // Solid Tools (SketchUp): click one solid, then the other
+        const h = pickNear(e);
+        const ent = h ? entityOf(h) : null;
+        if (!ent || (ent.kind !== "groups" && ent.kind !== "instances")) return L.onToast(`${sp.label}: click a solid group or component (Esc stops)`, true);
+        if (sp.first == null) {
+          sp.first = ent.id;
+          L.setSel({ ...EMPTY, [ent.kind]: [ent.id] });
+          return L.onToast(`${sp.label}: now click the second solid`);
+        }
+        if (ent.id === sp.first) return;
+        st.current.solidPick = null;
+        const r = await L.run({ cmd: "solid", op: sp.op, ids: [sp.first, ent.id] });
+        L.setSel(r.ok ? { ...EMPTY, groups: (r.groups as number[]) ?? [] } : EMPTY);
+        return;
+      }
       if (e.button === 0 && !st.current.space && CAMERA_TOOLS.includes(L.tool)) {
         const c = camTool.current;
         el.setPointerCapture(e.pointerId);
@@ -3985,7 +4240,7 @@ export default function Viewport(props: Props) {
           const eye = p.clone().add(new THREE.Vector3(0, 0, c.eyeH));
           goTo({ eye: arr(eye), target: arr(eye.clone().addScaledVector(dir, 2)), fov: T.persp.fov });
           L.setTool("lookaround");
-          L.onToast(`Standing at ${formatLength(c.eyeH, units)} eye height: drag to look around, or pick Walk`);
+          L.onToast(tl("vp.standing").replace("{h}", () => String(formatLength(c.eyeH, units))));
           return;
         }
         c.drag = { x: e.clientX, y: e.clientY, at: performance.now() };
@@ -4147,6 +4402,15 @@ export default function Viewport(props: Props) {
       if (op?.t === "vpaint") {
         if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
         return void (await commitVPaint());
+      }
+      if (op?.t === "erase") {
+        if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+        st.current.op = null;
+        clearPreview();
+        const ids = op.ids.length ? op.ids : op.face != null ? [op.face] : [];
+        if (!ids.length) return;
+        if (op.soften) return void (await run({ cmd: "soften", ids, soft: !op.shift }));
+        return void (await run({ cmd: op.shift ? "hide" : "delete", ids }));
       }
       if (op?.t === "tpaint") {
         if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
@@ -4315,20 +4579,43 @@ export default function Viewport(props: Props) {
         void commitWall(false);
         return;
       }
+      // a tap of Option / Ctrl during Move or Rotate turns making a copy on and off (SketchUp); held at the
+      // pick-up click it starts as a copy (above, in downMove)
+      if ((e.key === "Alt" || e.key === "Control") && !e.repeat) {
+        const op = st.current.op;
+        if (op?.t === "push") {
+          e.preventDefault();
+          op.keep = !op.keep;
+          live.current.onToast(op.keep ? "Keeps the starting face: a new face is pulled out" : "Push/Pull: no new face");
+        } else if ((op?.t === "move" && !op.vertex) || op?.t === "rotate") {
+          e.preventDefault();
+          op.copy = !op.copy;
+          live.current.onToast(tl(op.copy ? "vp.copyKeep" : "vp.moveNoCopy"));
+          if (op.t === "move") live.current.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
+        }
+        return;
+      }
+      if (e.key === "Escape" && st.current.solidPick) {
+        st.current.solidPick = null;
+        live.current.onToast("Solid tool stopped");
+        return;
+      }
       if (e.key === "Escape") {
         if (st.current.op) cancel();
         else if (live.current.tool === "place" || live.current.tool === "door" || live.current.tool === "window") live.current.setTool("select");
+        else if (selIds(live.current.sel).length) live.current.setSel(EMPTY); // inside a group, the first Esc only clears the pick
         else if (live.current.scene?.editing != null || live.current.scene?.activeGroup != null) live.current.run({ cmd: "close" });
-        else live.current.setSel(EMPTY);
         return;
       }
       // arrow keys lock the direction to an axis (press again to unlock)
       const lockKey: Record<string, Axis | null> = { ArrowRight: 0, ArrowLeft: 1, ArrowUp: 2, ArrowDown: null };
-      if (e.key in lockKey && st.current.op) {
+      // before the first click too, for the tools that draw or move from a point (SketchUp)
+      const anchored = ["line", "move", "rotate", "tape", "wall", "spline", "dimension", "protractor"].includes(live.current.tool);
+      if (e.key in lockKey && (st.current.op || anchored)) {
         e.preventDefault();
         const want = lockKey[e.key];
         st.current.lock = st.current.lock === want ? null : want;
-        live.current.onToast(st.current.lock == null ? "Axis lock off" : `Locked to the ${["red", "green", "blue"][st.current.lock]} axis`);
+        live.current.onToast(st.current.lock == null ? tl("vp.lockOff") : tl("vp.lockedTo").replace("{axis}", () => String(tl(`vp.axis.${["red", "green", "blue"][st.current.lock!]}`))));
       }
     };
 
@@ -4401,7 +4688,7 @@ export default function Viewport(props: Props) {
             <span className="coach-icon">{(Icons as unknown as Record<string, () => React.ReactNode>)[tool]?.()}</span>
             <b>{coach.title}</b>
             {props.onHideHelp && (
-              <button className="coach-hide" onClick={props.onHideHelp} aria-label="Hide help" title="Hide help (turn it back on with Help in the view bar)">
+              <button className="coach-hide" onClick={props.onHideHelp} aria-label={tl("vp.hideHelp")} title={tl("vp.hideHelpTip")}>
                 ×
               </button>
             )}
@@ -4428,7 +4715,7 @@ export default function Viewport(props: Props) {
       {hint && (
         <div className="snap" style={{ left: hint.x, top: hint.y }}>
           <span className={`snap-dot ${hint.kind}`} />
-          {hint.label && <span className="snap-label">{hint.label}</span>}
+          {hint.label && <span className="snap-label">{snapLabel(hint.label, tl)}</span>}
         </div>
       )}
       {box && (
@@ -4437,7 +4724,7 @@ export default function Viewport(props: Props) {
           style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
-      {placeAsset && tool === "place" && <div className="mode-pill">Placing {fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " ")}. Click to drop, Esc when done.</div>}
+      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " ")))}</div>}
     </div>
   );
 }

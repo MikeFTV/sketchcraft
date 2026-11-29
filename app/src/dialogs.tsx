@@ -2,9 +2,11 @@
 import { useEffect, useState } from "react";
 import { exec, type Scene } from "./engine";
 import { Sheet, SheetHead } from "./sheet";
+import { useLocale } from "./locale";
 
 /** LayOut-lite: pick views (and scales) for a PDF set of drawing sheets. */
 export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scene; onMake: (spec: { sheet: string; project: string; blueprint: boolean; pages: { title: string; viewports: { view: string; scale?: string; label?: string; cut?: number }[] }[] }) => void; onClose: () => void; /** go to the Layout workspace (saved, editable pages) */ onLayout?: () => void }) {
+  const { t } = useLocale();
   const standard = ["iso", "top", "front", "right", "back", "left"];
   // floor plans, one per floor the engine finds
   const [levels, setLevels] = useState<number[]>([]);
@@ -24,7 +26,7 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
   const [picked, setPicked] = useState<Record<string, { on: boolean; scale: string }>>(() =>
     Object.fromEntries(all.map((n, i) => [n, { on: scene.views.length ? i < scene.views.length && i < 4 : ["top", "front", "right", "iso"].includes(n), scale: ["top", "front", "right", "back", "left"].includes(n) ? "1:100" : "" }]))
   );
-  const label = (n: string) => (n.startsWith("plan:") ? `${["Main floor", "Upper floor"][Number(n.slice(5))] ?? `Floor ${Number(n.slice(5)) + 1}`} plan` : standard.includes(n) ? { iso: "Iso view", top: "Plan (top)", front: "Front elevation", right: "Right elevation", back: "Back elevation", left: "Left elevation" }[n] ?? n : n);
+  const label = (n: string) => (n.startsWith("plan:") ? t("dialog.plan").replace("{floor}", () => String([t("dialog.floorMain"), t("dialog.floorUpper")][Number(n.slice(5))] ?? t("dialog.floorN").replace("{n}", () => String(String(Number(n.slice(5)) + 1))))) : standard.includes(n) ? t(`dialog.view.${n}`) : n);
   const make = () => {
     const chosen = all
       .filter((n) => picked[n]?.on)
@@ -34,19 +36,19 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
     const per = perPage ? 1 : 4;
     for (let i = 0; i < chosen.length; i += per) {
       const vs = chosen.slice(i, i + per);
-      pages.push({ title: perPage ? vs[0].label : `Sheet ${pages.length + 1}`, viewports: vs });
+      pages.push({ title: perPage ? vs[0].label : t("dialog.sheetN").replace("{n}", () => String(String(pages.length + 1))), viewports: vs });
     }
     onMake({ sheet, project: project.trim() || "Project", pages, blueprint });
   };
   return (
-    <Sheet onClose={onClose} label="Drawing sheets" width={520}>
-      <SheetHead title="Drawing sheets" note="Views on paper, to scale, with a title block." />
+    <Sheet onClose={onClose} label={t("dialog.sheetsTitle")} width={520}>
+      <SheetHead title={t("dialog.sheetsTitle")} note={t("dialog.sheetsNote")} />
       <label className="field">
-        <span>Project</span>
+        <span>{t("dialog.project")}</span>
         <input value={project} onChange={(e) => setProject(e.target.value)} />
       </label>
       <label className="field">
-        <span>Sheet</span>
+        <span>{t("dialog.sheet")}</span>
         <select value={sheet} onChange={(e) => setSheet(e.target.value)}>
           <option value="a4">A4</option>
           <option value="a3">A3</option>
@@ -62,32 +64,32 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
       </label>
       <label className="field check">
         <input type="checkbox" checked={perPage} onChange={(e) => setPerPage(e.target.checked)} />
-        <span>One view per sheet</span>
+        <span>{t("dialog.onePerSheet")}</span>
       </label>
       <label className="field check">
         <input type="checkbox" checked={blueprint} onChange={(e) => setBlueprint(e.target.checked)} />
-        <span>Blueprint (white lines on blue)</span>
+        <span>{t("dialog.blueprint")}</span>
       </label>
       <div className="section-title" style={{ marginTop: 10 }}>
-        Views <span className="muted" id="sheet-scale-hint">(scale like 1:100 or 1/4in=1ft for a true-scale drawing; blank to fit)</span>
+        {t("dialog.views")} <span className="muted" id="sheet-scale-hint">{t("dialog.scaleHint")}</span>
       </div>
       {all.map((n) => (
         <div key={n} className="sheet-row">
           <input type="checkbox" id={`sheet-pick-${n}`} checked={!!picked[n]?.on} onChange={(e) => setPicked((p) => ({ ...p, [n]: { ...p[n], on: e.target.checked } }))} />
           <label htmlFor={`sheet-pick-${n}`}>{label(n)}</label>
-          <input className="num" aria-label={`Scale of ${label(n)}`} aria-describedby="sheet-scale-hint" style={{ width: 70 }} placeholder="fit" value={picked[n]?.scale ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [n]: { ...p[n], scale: e.target.value } }))} />
+          <input className="num" aria-label={t("dialog.scaleOf").replace("{name}", () => String(label(n)))} aria-describedby="sheet-scale-hint" style={{ width: 70 }} placeholder={t("dialog.fit")} value={picked[n]?.scale ?? ""} onChange={(e) => setPicked((p) => ({ ...p, [n]: { ...p[n], scale: e.target.value } }))} />
         </div>
       ))}
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small" onClick={make}>
-          Make PDF…
+          {t("dialog.makePdf")}
         </button>
         <button className="btn small ghost" onClick={onClose}>
-          Cancel
+          {t("dialog.cancel")}
         </button>
         {onLayout && (
-          <button className="btn small ghost" onClick={onLayout} title="Saved pages you can come back to, reorder and change: the Layout workspace">
-            Open in Layout
+          <button className="btn small ghost" onClick={onLayout} title={t("dialog.openLayoutTip")}>
+            {t("dialog.openLayout")}
           </button>
         )}
       </div>
@@ -98,6 +100,7 @@ export function SheetsDialog({ scene, onMake, onClose, onLayout }: { scene: Scen
 
 /** SketchUp's Add Location: real terrain (and map) around a place. */
 export function LocationDialog({ onAdd, onClose, current }: { onAdd: (p: { lat: number; lon: number; size: number; imagery: boolean }) => void; onClose: () => void; current?: { lat: number; lon: number } | null }) {
+  const { t } = useLocale();
   const [lat, setLat] = useState(current ? String(current.lat) : "");
   const [lon, setLon] = useState(current ? String(current.lon) : "");
   const [size, setSize] = useState("300");
@@ -117,31 +120,31 @@ export function LocationDialog({ onAdd, onClose, current }: { onAdd: (p: { lat: 
     if (Number.isFinite(a) && Number.isFinite(o) && s > 0) onAdd({ lat: a, lon: o, size: s, imagery });
   };
   return (
-    <Sheet onClose={onClose} label="Add location" width={420}>
-      <SheetHead title="Add location" note="Ground and map around a place." />
+    <Sheet onClose={onClose} label={t("dialog.locTitle")} width={420}>
+      <SheetHead title={t("dialog.locTitle")} note={t("dialog.locNote")} />
       <label className="field">
-        <span>Latitude</span>
+        <span>{t("dialog.lat")}</span>
         <input value={lat} placeholder="37.8199" onChange={(e) => paste(e.target.value) || setLat(e.target.value)} />
       </label>
       <label className="field">
-        <span>Longitude</span>
+        <span>{t("dialog.lon")}</span>
         <input value={lon} placeholder="-122.4783" onChange={(e) => paste(e.target.value) || setLon(e.target.value)} />
       </label>
       <label className="field">
-        <span>Area (m across)</span>
+        <span>{t("dialog.area")}</span>
         <input value={size} onChange={(e) => setSize(e.target.value)} />
       </label>
       <label className="field check">
         <input type="checkbox" checked={imagery} onChange={(e) => setImagery(e.target.checked)} />
-        <span>Map imagery (OpenStreetMap)</span>
+        <span>{t("dialog.imagery")}</span>
       </label>
-      <p className="muted small">Paste "lat, lon" from a map. The model's origin sits on the ground there, north up (+Y). Elevation: AWS Terrain Tiles; map © OpenStreetMap contributors.</p>
+      <p className="muted small">{t("dialog.locHelp")}</p>
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small" onClick={ok}>
-          Add
+          {t("dialog.add")}
         </button>
         <button className="btn small ghost" onClick={onClose}>
-          Cancel
+          {t("dialog.cancel")}
         </button>
       </div>
     </Sheet>

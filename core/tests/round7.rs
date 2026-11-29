@@ -92,7 +92,21 @@ fn nested_import() -> Engine {
     let mut e = Engine::new();
     let r = eng(&mut e, json!({"cmd": "import_skp", "data": b64(&skp_fixture::modern_skp())}));
     assert_eq!(r["placed"], 1);
-    // the real fixture: definition 2 (the outer part) holds a placement of definition 1, which is in the root's table only
+    // the real fixture: definition 2 (the outer part) holds only a placement of definition 1. An import makes such a
+    // wrapper a group around the part, so its parts can be edited (#201); here the wrapper is put back as a component
+    // holding the part's placement, as the file had it (and as SketchCraft keeps components that hold components)
+    let (&iid, inner) = e.model.instances.iter().next().expect("the part is placed");
+    let inner = inner.clone();
+    let mut outer = sketchcraft::model::Model::default();
+    outer.next_id = 1;
+    let pid = 1;
+    outer.instances.insert(pid, sketchcraft::model::Instance { parent: None, ..inner.clone() });
+    e.model.next_id += 1;
+    let did = e.model.next_id;
+    e.model.definitions.insert(did, sketchcraft::model::Definition { name: "outer part".into(), model: std::sync::Arc::new(outer), attrs: Default::default(), source: None, cuts: false, face_me: false });
+    let placed = e.model.instances.get_mut(&iid).unwrap();
+    placed.def = did;
+    placed.transform = glam::DMat4::IDENTITY;
     let nested: usize = e.model.definitions.values().map(|d| d.model.instances.len()).sum();
     assert_eq!(nested, 1, "the fixture has a component inside a component");
     assert!(e.model.definitions.values().all(|d| d.model.definitions.is_empty()), "a component's own table is empty");

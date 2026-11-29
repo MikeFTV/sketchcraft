@@ -2,6 +2,16 @@
 // from a plugin), show a small notice and keep the rest of the app alive,
 // instead of an empty window.
 import { Component, type ReactNode } from "react";
+import { resolveLanguage, translate } from "./locale";
+
+/** t() for places outside the locale provider (this notice, the last-resort fallback): the saved language, else the system's */
+export function staticT(id: string): string {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem("sketchcraft.language");
+  } catch {}
+  return translate(resolveLanguage(saved, navigator.language), id);
+}
 
 interface Props {
   children: ReactNode;
@@ -26,11 +36,11 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
     return (
       <div className="sheet-backdrop" role="alert">
         <div className="sheet ask">
-          <b>Something went wrong showing that</b>
-          <p className="muted small">Your model is safe. This window couldn't be drawn.</p>
+          <b>{staticT("boundary.title")}</b>
+          <p className="muted small">{staticT("boundary.body")}</p>
           <div className="row gap">
             <button className="btn small" onClick={this.reset}>
-              Close
+              {staticT("cut.close")}
             </button>
           </div>
         </div>

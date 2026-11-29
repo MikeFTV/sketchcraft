@@ -2,6 +2,7 @@
 // turning with the camera. Drag it to orbit; click an axis to look down it
 // (click the one facing you again to look from the other side).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLocale } from "./locale";
 import * as THREE from "three";
 
 const SIZE = 104;
@@ -14,7 +15,7 @@ const AXES: { key: string; dir: [number, number, number]; color: string; label: 
   { key: "-y", dir: [0, -1, 0], color: "#30a46c", label: "" },
   { key: "-z", dir: [0, 0, -1], color: "#3e63dd", label: "" },
 ];
-const NAMES: Record<string, string> = { "+x": "Right", "-x": "Left", "+y": "Back", "-y": "Front", "+z": "Top", "-z": "Bottom" };
+const NAMES: Record<string, string> = { "+x": "gizmo.right", "-x": "gizmo.left", "+y": "gizmo.back", "-y": "gizmo.front", "+z": "gizmo.top", "-z": "gizmo.bottom" };
 
 export function AxisGizmo({
   camera,
@@ -31,6 +32,7 @@ export function AxisGizmo({
   /** a drag started (true) or ended (false) */
   onDrag: (on: boolean) => void;
 }) {
+  const { t } = useLocale();
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<string | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean; id: number } | null>(null);
@@ -124,7 +126,7 @@ export function AxisGizmo({
       height={SIZE}
       viewBox={`0 0 ${SIZE} ${SIZE}`}
       role="img"
-      aria-label="Axis gizmo: drag to orbit, click an axis to look along it"
+      aria-label={t("gizmo.aria")}
       onPointerDown={(e) => {
         e.stopPropagation();
         (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -156,7 +158,7 @@ export function AxisGizmo({
       }}
       onPointerLeave={() => !drag.current && setHover(null)}
     >
-      <title>{hover ? `${NAMES[hover]} view` : "Drag to orbit · click an axis to look along it"}</title>
+      <title>{hover ? t("gizmo.view").replace("{name}", () => String(t(NAMES[hover]))) : t("gizmo.hint")}</title>
       <circle className="gizmo-bg" cx={SIZE / 2} cy={SIZE / 2} r={SIZE / 2 - 2} />
       {AXES.filter((a) => a.label).map((a) => (
         <line key={a.key} data-line={a.key} x1={SIZE / 2} y1={SIZE / 2} x2={SIZE / 2} y2={SIZE / 2} stroke={a.color} strokeWidth={2.5} strokeLinecap="round" />

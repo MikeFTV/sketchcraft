@@ -32,14 +32,14 @@ export function TexturePaintPanel({ scene, settings, set, radius, sel, color, ru
         if (!st.ok) return void onToast(String(st.error ?? ""), true);
         const without = (st.without as number[]) ?? [];
         if (without.length || st.overlap || st.outside) {
-          const why = [without.length ? t("tp.needs.without").replace("{n}", String(without.length)) : "", st.overlap ? t("tp.needs.overlap") : "", st.outside ? t("tp.needs.outside") : ""].filter(Boolean).join(" ");
+          const why = [without.length ? t("tp.needs.without").replace("{n}", () => String(String(without.length))) : "", st.overlap ? t("tp.needs.overlap") : "", st.outside ? t("tp.needs.outside") : ""].filter(Boolean).join(" ");
           return setNeeds(why);
         }
       }
       const r = await run({ cmd: "texture_paint_new", faces: ids, size, unwrap, base: base === "material" ? "material" : color });
       if (r.ok) {
         setNeeds(null);
-        onToast(t("tp.created").replace("{name}", String(r.material)));
+        onToast(t("tp.created").replace("{name}", () => String(String(r.material))));
       }
     } finally {
       setBusy(false);
@@ -52,7 +52,7 @@ export function TexturePaintPanel({ scene, settings, set, radius, sel, color, ru
   };
   const exportPng = async () => {
     if (!mat) return onToast(t("tp.nomat"), true);
-    await exportTexture(scene, mat, run, onToast, t("tp.exported"));
+    await exportTexture(scene, mat, run, onToast, t("tp.exported"), { noPicture: t("tp.noPictureShort"), pngImage: t("render.savePng") });
   };
   return (
     <div className="proj-panel vp-panel tp-panel" role="group" aria-label={t("tp.title")} data-testid="texture-paint-panel">
@@ -130,11 +130,11 @@ export function TexturePaintPanel({ scene, settings, set, radius, sel, color, ru
 }
 
 /** Save a material's picture as a PNG file (a picture that is not a PNG is converted). */
-export async function exportTexture(scene: Scene, material: string, run: Run, onToast: (t: string, bad?: boolean) => void, doneText: string) {
+export async function exportTexture(scene: Scene, material: string, run: Run, onToast: (t: string, bad?: boolean) => void, doneText: string, words: { noPicture: string; pngImage: string } = { noPicture: "No picture", pngImage: "PNG image" }) {
   const m = scene.materials.find((x) => x.name === material);
-  if (!m?.texture) return onToast("No picture", true);
+  if (!m?.texture) return onToast(words.noPicture, true);
   const name = `${material.replace(/[^A-Za-z0-9_-]+/g, "_") || "texture"}.png`;
-  const path = await pickSave(name, "png", "PNG image");
+  const path = await pickSave(name, "png", words.pngImage);
   if (!path) return;
   let data = m.texture.data;
   if (!data.startsWith("data:image/png")) {

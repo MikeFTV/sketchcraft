@@ -21,7 +21,7 @@ export interface ExtraButton {
 }
 let EXTRA = new Map<string, ExtraButton>();
 
-const toolInfo = (id: string, language: Language) => (EXTRA.has(id) ? { name: `${EXTRA.get(id)!.name} (plugin)`, key: keyText(id) } : { ...TOOL_INFO[id as ToolId], name: translate(language, `tool.${id}`, TOOL_INFO[id as ToolId]?.name), key: keyText(`tool:${id}`) });
+const toolInfo = (id: string, language: Language) => (EXTRA.has(id) ? { name: translate(language, "toolbar.plugin").replace("{name}", () => String(EXTRA.get(id)!.name)), key: keyText(id) } : { ...TOOL_INFO[id as ToolId], name: translate(language, `tool.${id}`, TOOL_INFO[id as ToolId]?.name), key: keyText(`tool:${id}`) });
 /** The tool's icon: the worn skin's own image if it has one, else the built-in. */
 const icon = (id: string, style: ToolIconStyle) => {
   const ex = EXTRA.get(id);
@@ -59,7 +59,7 @@ export function Toolbar({
   /** px at the bar's right end that something else uses (the Desktop layout's buttons) */
   reserve?: number;
 }) {
-  const { language } = useLocale();
+  const { language, t } = useLocale();
   const info = (id: string) => toolInfo(id, language);
   useKeymap();
   EXTRA = new Map(extra.map((b) => [b.id, b]));
@@ -149,13 +149,13 @@ export function Toolbar({
 
   const activeHidden = hidden.includes(tool);
   return (
-    <nav className="toolbar" ref={nav} aria-label="Tools" data-cols={vertical ? cols : undefined}>
+    <nav className="toolbar" ref={nav} aria-label={t("menu.tools")} data-cols={vertical ? cols : undefined}>
       {shown.map((g, i) => (
         <div key={i} className="tool-group">
           {g.map((id) => {
-            const t = info(id);
+            const inf = info(id);
             return (
-              <button key={id} className={`tool ${tool === id ? "on" : ""}`} onClick={() => choose(id)} title={t.key ? `${t.name} (${t.key})` : t.name} aria-label={t.name}>
+              <button key={id} className={`tool ${tool === id ? "on" : ""}`} onClick={() => choose(id)} title={inf.key ? `${inf.name} (${inf.key})` : inf.name} aria-label={inf.name}>
                 {icon(id, iconStyle)}
               </button>
             );
@@ -169,7 +169,7 @@ export function Toolbar({
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
             aria-haspopup="dialog"
-            title={activeHidden ? `${info(tool).name}, and ${hidden.length - 1} more tools` : `${hidden.length} more tools: type to find one`}
+            title={activeHidden ? t("toolbar.moreActive").replace("{name}", () => String(info(tool).name)).replace("{n}", () => String(String(hidden.length - 1))) : t("toolbar.more").replace("{n}", () => String(String(hidden.length)))}
           >
             {activeHidden ? (
               <>
@@ -177,7 +177,7 @@ export function Toolbar({
                 <span className="more-n">+{hidden.length - 1}</span>
               </>
             ) : (
-              <span className="more-label">{oneColumn ? "⋯" : `+${hidden.length} more`}</span>
+              <span className="more-label">{oneColumn ? "⋯" : t("toolbar.moreLabel").replace("{n}", () => String(String(hidden.length)))}</span>
             )}
           </button>
           {open && (
@@ -214,16 +214,16 @@ function MoreTools({
   onCustomize: () => void;
   onClose: () => void;
 }) {
-  const { language } = useLocale();
+  const { language, t } = useLocale();
   const info = (id: string) => toolInfo(id, language);
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const list = ids.filter((id) => {
-    const t = info(id);
+    const inf = info(id);
     const n = norm(q);
-    return !n || norm(t.name).includes(n) || norm(t.key) === n;
+    return !n || norm(inf.name).includes(n) || norm(inf.key) === n;
   });
   useEffect(() => setAt(0), [q]);
   // close on a click anywhere else
@@ -236,10 +236,10 @@ function MoreTools({
     return () => window.removeEventListener("pointerdown", away, true);
   }, [onClose]);
   return (
-    <div className="more-tools" ref={box} role="dialog" aria-label="More tools">
+    <div className="more-tools" ref={box} role="dialog" aria-label={t("toolbar.moreDialog")}>
       <input
         autoFocus
-        placeholder="Type to find a tool…"
+        placeholder={t("toolbar.typeToFind")}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
@@ -250,23 +250,23 @@ function MoreTools({
           if (e.key === "ArrowUp") (e.preventDefault(), setAt((a) => Math.max(0, a - 1)));
           if (e.key === "Enter" && list[at]) choose(list[at]);
         }}
-        aria-label="Find a tool"
+        aria-label={t("toolbar.find")}
       />
       <div className="more-list" role="listbox">
         {list.map((id, i) => {
-          const t = info(id);
+          const inf = info(id);
           return (
             <button key={id} role="option" aria-selected={i === at} className={`${i === at ? "at" : ""} ${tool === id ? "on" : ""}`} onMouseEnter={() => setAt(i)} onClick={() => choose(id)}>
               {icon(id, iconStyle)}
-              <span>{t.name}</span>
-              {t.key && <kbd>{t.key}</kbd>}
+              <span>{inf.name}</span>
+              {inf.key && <kbd>{inf.key}</kbd>}
             </button>
           );
         })}
-        {list.length === 0 && <p className="muted small">No tool here matches “{q}”. Shift+S searches every command.</p>}
+        {list.length === 0 && <p className="muted small">{t("toolbar.noMatch").replace("{q}", () => String(q))}</p>}
       </div>
       <button className="more-customize" onClick={onCustomize}>
-        + Add or remove tools…
+        {t("toolbar.customize")}
       </button>
     </div>
   );

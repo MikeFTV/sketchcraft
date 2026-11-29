@@ -7,14 +7,17 @@ import { useEffect, useRef, useState } from "react";
 import { ask } from "./ask";
 import { exec } from "./engine";
 import { Icons } from "./icons";
-import { iconOk, isDark, readSkin, SKINS, TOKEN_LABELS, TOKENS, type Skin, type SkinToken } from "./skins";
+import { iconOk, isDark, readSkin, SKINS, TOKENS, type Skin, type SkinToken } from "./skins";
 import type { Tool } from "./Viewport";
 import { toolTitle } from "./keymapstore";
 import { TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
+import { useLocale } from "./locale";
 import { Sheet, useEscapeToClose } from "./sheet";
 
 /** the tools an icon set can cover (its files are named after these) */
 const TOOL_NAMES = Object.keys(TOOL_INFO);
+/** a built-in theme's name or blurb in the language (your own and shared themes keep what they say) */
+const skinText = (s: Skin, f: "name" | "blurb", t: (id: string) => string) => (SKINS.some((b) => b.id === s.id) ? t(`skin.${s.id}.${f}`) : s[f]);
 
 function Mini({ s }: { s: Skin }) {
   const t = s.tokens;
@@ -116,6 +119,7 @@ export function AppearanceDialog({
   tray: boolean;
   onTray: (on: boolean) => void;
 }) {
+  const { t } = useLocale();
   const [mine, setMine] = useState<Skin[]>([]);
   const [dir, setDir] = useState("");
   const [editing, setEditing] = useState<Skin | null>(null);
@@ -165,7 +169,7 @@ export function AppearanceDialog({
     if (editing) setEditing(next);
     onPick(next, false);
     const n = Object.keys(icons).length;
-    onToast(`${n} tool icon${n === 1 ? "" : "s"} in this theme${skipped.length ? `. Skipped ${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? "…" : ""}: name each file after a tool (SVG, PNG, JPEG or WebP, up to 256 KB)` : ""}.`, skipped.length > 0);
+    onToast(`${t(n === 1 ? "appearance.toast.icons.one" : "appearance.toast.icons.many").replace("{n}", () => String(String(n)))}${skipped.length ? `. ${t("appearance.toast.skipped").replace("{files}", () => String(`${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? "…" : ""}`))}` : ""}.`, skipped.length > 0);
   };
   const clearIcons = () => {
     const base = editing ?? current;
@@ -175,16 +179,16 @@ export function AppearanceDialog({
   };
   const save = async () => {
     if (!editing) return;
-    const name = await ask("Name this theme", origin.startsWith("file:") ? editing.name : `My ${editing.name}`);
+    const name = await ask(t("appearance.name.prompt"), origin.startsWith("file:") ? editing.name : t("appearance.name.default").replace("{name}", () => String(editing.name)));
     if (!name) return;
     const skin = { name, blurb: "Made in SketchCraft", dark: editing.dark, backdrop: editing.backdrop, tokens: editing.tokens, ...(editing.icons ? { icons: editing.icons } : {}) };
     const r = await exec({ cmd: "save_skin", name, skin });
-    if (!r.ok) return onToast(r.error ?? "Couldn't save the theme", true);
+    if (!r.ok) return onToast(r.error ?? t("appearance.err.save"), true);
     const saved = readSkin(skin, name)!;
     onPick(saved, false);
     setEditing(null);
     load();
-    onToast(`Saved ${name}: share the .sketchskin file from your themes folder`);
+    onToast(t("appearance.saved").replace("{name}", () => String(name)));
   };
   const all = [...SKINS, ...mine];
   useEscapeToClose(onClose);
@@ -193,19 +197,19 @@ export function AppearanceDialog({
       className="sheet-backdrop"
       onClick={onClose}
     >
-      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Appearance">
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("appearance.label")}>
         <div className="sheet-head">
-          <b>Themes</b>
-          <span className="muted">{editing ? `Editing ${editing.name}: changes show as you make them.` : "How SketchCraft looks: its colors, layout and icons."}</span>
+          <b>{t("appearance.themes")}</b>
+          <span className="muted">{editing ? t("appearance.editing").replace("{name}", () => String(skinText(editing, "name", t))) : t("appearance.sub")}</span>
         </div>
-        {!editing && <div className="theme-h">Theme <span className="muted small">Click one to wear it (it brings its layout). Edit any to make your own.</span></div>}
+        {!editing && <div className="theme-h">{t("appearance.theme")} <span className="muted small">{t("appearance.theme.hint")}</span></div>}
         {!editing && (
           <div className="skin-grid">
             {all.map((s) => (
               <div key={s.id} className={`skin-card ${s.id === current.id ? "on" : ""}`} role="button" tabIndex={0} onClick={() => onPick(s, true)} onKeyDown={(e) => e.key === "Enter" && onPick(s, true)}>
                 <Mini s={s} />
-                <span className="name">{s.name}</span>
-                <span className="blurb">{s.blurb}</span>
+                <span className="name">{skinText(s, "name", t)}</span>
+                <span className="blurb">{skinText(s, "blurb", t)}</span>
                 <button
                   className="btn small ghost"
                   onClick={(e) => {
@@ -216,7 +220,7 @@ export function AppearanceDialog({
                     onPick(s, s.id !== current.id);
                   }}
                 >
-                  Edit colors…
+                  {t("appearance.editcolors")}
                 </button>
               </div>
             ))}
@@ -224,28 +228,28 @@ export function AppearanceDialog({
         )}
         {!editing && (
           <>
-            <div className="theme-h">Layout</div>
-            <div className="layout-pick" role="radiogroup" aria-label="Layout">
+            <div className="theme-h">{t("appearance.layout")}</div>
+            <div className="layout-pick" role="radiogroup" aria-label={t("appearance.layout")}>
               {(
                 [
-                  ["classic", "Classic", "Tool bars docked above the model, like SketchUp"],
-                  ["floating", "Floating", "SketchCraft's own: tool bars float over the model"],
-                  ["side", "Vertical tools", "Tools on the left, Outliner and properties on the right"],
-                  ["desktop", "Desktop", "Tool bar and document tabs above the model, a tray of folding panels on the right, menus in the Mac menu bar"],
-                  ["web", "Web", "A slim tool rail on the left, panels that slide out from the right edge, a status bar along the bottom"],
+                  ["classic", t("menu.layout.classic")],
+                  ["floating", t("menu.layout.floating")],
+                  ["side", t("appearance.layout.side")],
+                  ["desktop", t("menu.layout.desktop")],
+                  ["web", t("menu.layout.web")],
                 ] as const
-              ).map(([id, name, about]) => (
+              ).map(([id, name]) => (
                 <button key={id} role="radio" aria-checked={layout === id} className={`layout-card${layout === id ? " on" : ""}`} onClick={() => onLayout(id)}>
                   <LayoutMini kind={id} />
                   <b>{name}</b>
-                  <span className="muted small">{about}</span>
+                  <span className="muted small">{t(`appearance.layout.${id}.about`)}</span>
                 </button>
               ))}
             </div>
             {layout === "classic" && (
-              <label className="field check tray-check" title="A right-hand column of collapsible panels: Entity Info, Materials, Components, Styles, Environments, Tags, Scenes, Outliner">
+              <label className="field check tray-check" title={t("appearance.tray.tip")}>
                 <input type="checkbox" checked={tray} onChange={(e) => onTray(e.target.checked)} />
-                <span>Tray: collapsible panels down the right side</span>
+                <span>{t("appearance.tray")}</span>
               </label>
             )}
           </>
@@ -255,7 +259,7 @@ export function AppearanceDialog({
             {TOKENS.map((k) =>
               k === "font" ? (
                 <label key={k}>
-                  {TOKEN_LABELS[k]}
+                  {t(`appearance.token.${k}`)}
                   <select value={editing.tokens.font} onChange={(e) => edit("font", e.target.value)}>
                     {[...new Set([editing.tokens.font, ...SKINS.map((s) => s.tokens.font)])].map((f) => (
                       <option key={f} value={f}>
@@ -266,47 +270,47 @@ export function AppearanceDialog({
                 </label>
               ) : k === "radius" ? (
                 <label key={k}>
-                  {TOKEN_LABELS[k]} {parseInt(editing.tokens.radius, 10) || 0}px
+                  {t(`appearance.token.${k}`)} {parseInt(editing.tokens.radius, 10) || 0}px
                   <input type="range" min={0} max={16} value={parseInt(editing.tokens.radius, 10) || 0} onChange={(e) => edit("radius", `${e.target.value}px`)} />
                 </label>
               ) : /^#[0-9a-f]{6}$/i.test(editing.tokens[k]) ? (
                 <label key={k}>
-                  {TOKEN_LABELS[k]}
+                  {t(`appearance.token.${k}`)}
                   <input type="color" value={editing.tokens[k]} onChange={(e) => edit(k, e.target.value)} />
                 </label>
               ) : (
                 <label key={k}>
-                  {TOKEN_LABELS[k]}
+                  {t(`appearance.token.${k}`)}
                   <input type="text" value={editing.tokens[k]} onChange={(e) => edit(k, e.target.value)} />
                 </label>
               )
             )}
           </div>
         )}
-        <div className="theme-h">Icons</div>
+        <div className="theme-h">{t("appearance.icons")}</div>
         <div className="skin-icons">
               <span>
-                Tool icons{(editing ?? current).icons ? `: ${Object.keys((editing ?? current).icons ?? {}).length} of ${TOOL_NAMES.length} swapped` : ": built in"}
+                {(editing ?? current).icons ? t("appearance.icons.count").replace("{n}", () => String(String(Object.keys((editing ?? current).icons ?? {}).length))).replace("{total}", () => String(String(TOOL_NAMES.length))) : t("appearance.icons.builtin")}
               </span>
               <input ref={iconInput} type="file" multiple accept="image/svg+xml,image/png,image/jpeg,image/webp" hidden onChange={(e) => (loadIcons(e.target.files), (e.target.value = ""))} />
-              <button className="btn small ghost" onClick={() => iconInput.current?.click()} title="Pick image files named after the tools: line.svg, push.png, ...">
-                Load icons…
+              <button className="btn small ghost" onClick={() => iconInput.current?.click()} title={t("appearance.icons.load.tip")}>
+                {t("appearance.icons.load")}
               </button>
               {(editing ?? current).icons && (
                 <button className="btn small ghost" onClick={clearIcons}>
-                  Clear icons
+                  {t("appearance.icons.clear")}
                 </button>
               )}
               <button className="btn small ghost" onClick={() => setShowNames((v) => !v)}>
-                {showNames ? "Hide" : "File names"}
+                {showNames ? t("appearance.icons.hide") : t("appearance.icons.names")}
               </button>
-              {showNames && <p className="muted small skin-icon-names">Name each image after its tool: {TOOL_NAMES.map((t) => `${t}.svg`).join(", ")}. Any you leave out keep the built-in icon.</p>}
+              {showNames && <p className="muted small skin-icon-names">{t("appearance.icons.namehint").replace("{names}", () => String(TOOL_NAMES.map((n) => `${n}.svg`).join(", ")))}</p>}
             </div>
         <div className="row gap" style={{ marginTop: 14 }}>
           {editing ? (
             <>
               <button className="btn small" onClick={save}>
-                Save as my theme…
+                {t("appearance.save")}
               </button>
               <button
                 className="btn small ghost"
@@ -315,26 +319,26 @@ export function AppearanceDialog({
                   setEditing(null);
                 }}
               >
-                Undo changes
+                {t("appearance.undo")}
               </button>
-              <span className="muted small">Your changes are kept as you make them; save to share them as a file.</span>
+              <span className="muted small">{t("appearance.kept")}</span>
               <span style={{ flex: 1 }} />
               <button className="btn small" onClick={onClose}>
-                Done
+                {t("pos.done")}
               </button>
             </>
           ) : (
             <>
               <button className="btn small ghost" onClick={() => exec({ cmd: "reveal", path: dir })} disabled={!dir}>
-                Open themes folder
+                {t("appearance.openfolder")}
               </button>
               <button className="btn small ghost" onClick={load}>
-                Reload
+                {t("appearance.reload")}
               </button>
-              <span className="muted small">Got a theme file (.sketchskin) from someone? Drop it in the themes folder, then Reload.</span>
+              <span className="muted small">{t("appearance.drop")}</span>
               <span style={{ flex: 1 }} />
               <button className="btn small" onClick={onClose}>
-                Done
+                {t("pos.done")}
               </button>
             </>
           )}
@@ -345,6 +349,7 @@ export function AppearanceDialog({
 }
 
 export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Workspace; onChange: (e: WorkspaceEdits) => void; onReset: () => void; onClose: () => void }) {
+  const { t: tr } = useLocale();
   const on = new Set(ws.tools.flat());
   const base = WORKSPACES.find((w) => w.id === ws.id)!;
   // toggling keeps each tool in its family's group, in the standard order
@@ -356,50 +361,50 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
     onChange({ tools: ORDER.map((g) => g.filter((x) => next.has(x))).filter((g) => g.length) });
   };
   return (
-    <Sheet onClose={onClose} label="Customize workspace" width={560}>
+    <Sheet onClose={onClose} label={tr("appearance.ws.label")} width={560}>
       <div className="sheet-head">
-        <b>Customize {ws.name}</b>
-        <span className="muted">{ws.blurb}</span>
+        <b>{tr("appearance.ws.title").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))}</b>
+        <span className="muted">{tr(`app.ws.${ws.id}.blurb`)}</span>
       </div>
-      <div className="section-title">Toolbar: click a tool to add or remove it</div>
+      <div className="section-title">{tr("appearance.ws.toolbar.hint")}</div>
       {ORDER.map((g, i) => (
         <div key={i} className="ws-tools">
           {g.map((t) => (
-            <button key={t} className={on.has(t) ? "on" : ""} title={toolTitle(TOOL_INFO[t as keyof typeof TOOL_INFO].name, t)} onClick={() => toggle(t)}>
+            <button key={t} className={on.has(t) ? "on" : ""} title={toolTitle(tr(`tool.${t}`), t)} onClick={() => toggle(t)}>
               {Icons[t as keyof typeof Icons]?.()}
             </button>
           ))}
         </div>
       ))}
-      <p className="muted small">Every shortcut key still works, even for tools you hide.</p>
+      <p className="muted small">{tr("appearance.ws.keys")}</p>
       <div className="kv" style={{ marginTop: 10 }}>
-        <span>Toolbar</span>
+        <span>{tr("appearance.ws.toolbar")}</span>
         <select className="units-select" value={ws.dock} onChange={(e) => onChange({ dock: e.target.value as Workspace["dock"] })}>
-          <option value="bottom">Along the bottom</option>
-          <option value="left">Down the left side</option>
-          <option value="classic">Classic: docked above the model</option>
+          <option value="bottom">{tr("appearance.ws.dock.bottom")}</option>
+          <option value="left">{tr("appearance.ws.dock.left")}</option>
+          <option value="classic">{tr("appearance.ws.dock.classic")}</option>
         </select>
-        <span>Navigation panel</span>
+        <span>{tr("appearance.ws.nav")}</span>
         <select className="units-select" value={ws.showLeft ? ws.leftTab : "off"} onChange={(e) => (e.target.value === "off" ? onChange({ showLeft: false }) : onChange({ showLeft: true, leftTab: e.target.value as Workspace["leftTab"] }))}>
-          {ws.id === "layout" && <option value="pages">Shown, on Pages</option>}
-          <option value="outliner">Shown, on Outliner</option>
-          {ws.id !== "layout" && <option value="library">Shown, on Library</option>}
-          <option value="views">Shown, on Views</option>
-          <option value="off">Hidden</option>
+          {ws.id === "layout" && <option value="pages">{tr("appearance.ws.nav.pages")}</option>}
+          <option value="outliner">{tr("appearance.ws.nav.outliner")}</option>
+          {ws.id !== "layout" && <option value="library">{tr("appearance.ws.nav.library")}</option>}
+          <option value="views">{tr("appearance.ws.nav.views")}</option>
+          <option value="off">{tr("appearance.ws.hidden")}</option>
         </select>
-        <span>Properties panel</span>
+        <span>{tr("appearance.ws.props")}</span>
         <select className="units-select" value={ws.showRight ? "on" : "off"} onChange={(e) => onChange({ showRight: e.target.value === "on" })}>
-          <option value="on">Shown</option>
-          <option value="off">Hidden</option>
+          <option value="on">{tr("appearance.ws.shown")}</option>
+          <option value="off">{tr("appearance.ws.hidden")}</option>
         </select>
       </div>
       <div className="row gap" style={{ marginTop: 16 }}>
         <button className="btn small ghost" onClick={onReset} disabled={JSON.stringify(ws) === JSON.stringify(base)}>
-          Reset {ws.name} to how it came
+          {tr("appearance.ws.reset").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))}
         </button>
         <span style={{ flex: 1 }} />
         <button className="btn small" onClick={onClose}>
-          Done
+          {tr("pos.done")}
         </button>
       </div>
     </Sheet>

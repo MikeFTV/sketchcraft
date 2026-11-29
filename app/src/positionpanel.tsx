@@ -18,13 +18,13 @@ interface Base {
 
 const PIN_COLOR: Record<"red" | "green" | "blue" | "yellow", string> = { red: "#e5383b", green: "#2fa84f", blue: "#2f6fe5", yellow: "#f2c200" };
 
-async function readBase(face: number, fresh: boolean): Promise<Base | string> {
+async function readBase(face: number, fresh: boolean, t: (id: string) => string): Promise<Base | string> {
   const r = await exec({ cmd: "texture_frame", face, default: fresh });
-  if (!r.ok) return r.error ?? "no picture";
+  if (!r.ok) return r.error ?? t("pos.err.nopicture");
   const frame: Frame = { tile: r.tile as V2, normal: r.normal as V3, points: r.points as V3[][], picture: r.picture as V2[][] };
   const plane = planeOf(frame);
   const pins = plane && pinsFor(plane, frame);
-  return plane && pins ? { frame, plane, pins } : "the face is too thin to position";
+  return plane && pins ? { frame, plane, pins } : t("pos.err.thin");
 }
 
 const isIdent = (d: Aff) => d.every((v, i) => Math.abs(v - IDENT[i]) < 1e-9);
@@ -65,7 +65,7 @@ export function PositionPanel({ scene, face, run, api, onClose, onToast }: { sce
           if (c !== "none") {
             const r = await run(c);
             applied.current = r.ok;
-            if (!r.ok) onToast(t("pos.cantpin").replace("{err}", r.error ?? ""), true);
+            if (!r.ok) onToast(t("pos.cantpin").replace("{err}", () => String(r.error ?? "")), true);
           }
         }
       } finally {
@@ -95,10 +95,10 @@ export function PositionPanel({ scene, face, run, api, onClose, onToast }: { sce
 
   useEffect(() => {
     let live = true;
-    void readBase(face, false).then((b) => {
+    void readBase(face, false, t).then((b) => {
       if (!live) return;
       if (typeof b === "string") {
-        onToast(t("pos.cantpin").replace("{err}", b), true);
+        onToast(t("pos.cantpin").replace("{err}", () => String(b)), true);
         onClose();
       } else setBase(b);
     });
@@ -195,8 +195,8 @@ export function PositionPanel({ scene, face, run, api, onClose, onToast }: { sce
     if (m) push(after(m, dRef.current));
   };
   const reset = async () => {
-    const b = await readBase(face, true);
-    if (typeof b === "string") return onToast(t("pos.cantpin").replace("{err}", b), true);
+    const b = await readBase(face, true, t);
+    if (typeof b === "string") return onToast(t("pos.cantpin").replace("{err}", () => String(b)), true);
     resetFirst.current = true;
     setBase(b);
     baseRef.current = b;

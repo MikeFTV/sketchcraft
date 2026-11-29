@@ -65,6 +65,12 @@ impl<'a> Mesh<'a> {
 
     /// A polygon with optional holes. Not flat: split into a triangle fan.
     pub fn face(&mut self, outer: &[DVec3], holes: &[Vec<DVec3>], material: Option<String>) {
+        self.face_mapped(outer, holes, material, None);
+    }
+
+    /// As `face`, and with `uv` the face keeps its picture's place at each corner (`Face::uv`), worked out from the
+    /// corner's point (an import that knows where its textures sit).
+    pub fn face_mapped(&mut self, outer: &[DVec3], holes: &[Vec<DVec3>], material: Option<String>, uv: Option<&dyn Fn(DVec3) -> [f32; 2]>) {
         crate::deadline::poll();
         let n = geom::newell(outer);
         if n == DVec3::ZERO {
@@ -75,7 +81,7 @@ impl<'a> Mesh<'a> {
         let flat = outer.iter().all(|p| (*p - c).dot(n).abs() < 1e-4);
         if !flat && outer.len() > 3 {
             for k in 1..outer.len() - 1 {
-                self.face(&[outer[0], outer[k], outer[k + 1]], &[], material.clone());
+                self.face_mapped(&[outer[0], outer[k], outer[k + 1]], &[], material.clone(), uv);
             }
             return;
         }
@@ -110,7 +116,11 @@ impl<'a> Mesh<'a> {
             }
         }
         let id = self.m.new_id();
-        self.m.faces.insert(id, Face { outer: ring, holes, material, group: self.group, hidden: false, tex: None, uv: None, vcol: None, uv2: None });
+        let uv = uv.map(|f| {
+            let at = |r: &Vec<Id>| r.iter().map(|v| f(self.m.vertices[v].p)).collect::<Vec<_>>();
+            crate::model::FaceUv { outer: at(&ring), holes: holes.iter().map(at).collect() }
+        });
+        self.m.faces.insert(id, Face { outer: ring, holes, material, group: self.group, hidden: false, tex: None, uv, vcol: None, uv2: None });
         self.faces += 1;
     }
 

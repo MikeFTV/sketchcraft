@@ -119,7 +119,8 @@ impl Engine {
                 json!({"face": ids[0], "created": &ids[1..]})
             }
             Command::Move { ids, by } => json!({"moved": m.translate(&ids, v3(by))?}),
-            Command::Rotate { ids, center, axis, angle } => json!({"moved": m.rotate(&ids, v3(center), v3(axis), angle)?}),
+            Command::Rotate { ids, center, axis, angle, copies: 0 } => json!({"moved": m.rotate(&ids, v3(center), v3(axis), angle)?}),
+            Command::Rotate { ids, center, axis, angle, copies } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.rotate_array(&ids, v3(center), v3(axis), angle, copies))?}),
             Command::Scale { ids, center, factor } => {
                 let f = match factor {
                     Factor::Uniform(k) => DVec3::splat(k),

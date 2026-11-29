@@ -124,11 +124,11 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
             pick(n, e.shiftKey || e.metaKey);
           }}
           onDoubleClick={() => (setRenaming(n.id), setName(n.name))}
-          title={n.kind === "groups" ? "Drag onto a group to put it inside. Double-click to rename." : "A component. Drag onto a group to put it inside."}
+          title={n.kind === "groups" ? t("outliner.dragTip") : t("outliner.compTip")}
         >
           <button
             className={`caret ${kids ? "" : "none"} ${open ? "open" : ""}`}
-            aria-label={open ? "Collapse" : "Expand"}
+            aria-label={open ? t("outliner.collapse") : t("outliner.expand")}
             tabIndex={kids ? 0 : -1}
             onClick={(e) => {
               e.stopPropagation();
@@ -146,13 +146,13 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
           ) : (
             <span className="name">{n.name}</span>
           )}
-          {n.tag && <span className="tag-dot" style={{ background: hex(scene.tagColors?.[n.tag] ?? autoTagColor(n.tag)) }} title={`Tag: ${n.tag}`} />}
+          {n.tag && <span className="tag-dot" style={{ background: hex(scene.tagColors?.[n.tag] ?? autoTagColor(n.tag)) }} title={t("outliner.tag").replace("{tag}", () => String(n.tag))} />}
           {n.kind === "groups" && n.faces > 0 && <span className="count">{n.faces}</span>}
           {n.kind === "groups" && (
             <button
               className={`rowbtn ${n.locked ? "keep" : ""}`}
-              title={n.locked ? "Locked: click to unlock" : "Lock: no moving, editing or deleting"}
-              aria-label={n.locked ? "Unlock" : "Lock"}
+              title={n.locked ? t("outliner.lockedTip") : t("outliner.lockTip")}
+              aria-label={n.locked ? t("outliner.unlock") : t("sm.lock")}
               onClick={(e) => {
                 e.stopPropagation();
                 run({ cmd: "lock", ids: [n.id], locked: !n.locked });
@@ -163,8 +163,8 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
           )}
           <button
             className={`rowbtn eye ${n.hidden ? "keep" : ""}`}
-            title={n.hidden ? "Show" : parentHidden ? "Hidden because a group it's in is hidden" : "Hide (and everything inside)"}
-            aria-label={n.hidden ? "Show" : "Hide"}
+            title={n.hidden ? t("cut.show") : parentHidden ? t("outliner.hiddenByParent") : t("outliner.hideTip")}
+            aria-label={n.hidden ? t("cut.show") : t("menu.hide")}
             onClick={(e) => {
               e.stopPropagation();
               run({ cmd: n.hidden ? "unhide" : "hide", ids: [n.id] });
@@ -181,53 +181,53 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
     <>
       {(scene.editing != null || scene.activeGroup != null) && (
         <div className="editing-banner">
-          <span className="crumbs">{scene.editing != null ? "Editing component" : crumbs.join(" › ")}</span>
-          <button onClick={() => run({ cmd: "close" })} title="Back out one level (Esc)">
-            {crumbs.length > 1 ? "Back" : "Done"}
+          <span className="crumbs">{scene.editing != null ? t("outliner.editingComponent") : crumbs.join(" › ")}</span>
+          <button onClick={() => run({ cmd: "close" })} title={t("outliner.backTip")}>
+            {crumbs.length > 1 ? t("menu.view.back") : t("pos.done")}
           </button>
         </div>
       )}
       {dragging && (
         <div className={`top-drop ${over === "top" ? "drop" : ""}`} data-drop="top">
-          Drop here to take it out to the top level
+          {t("outliner.dropTop")}
         </div>
       )}
       <div className="otools">
         <button
           className="btn small ghost"
-          title={scene.activeGroup != null ? "An empty group inside the open group" : "An empty group to organize things into: drag rows onto it"}
+          title={scene.activeGroup != null ? t("outliner.newGroupInTip") : t("outliner.newGroupTip")}
           onClick={async () => {
-            const n = await ask("Name the new group", "Upper floor", "An empty group to organize with. Drag things onto it in this list.");
+            const n = await ask(t("outliner.nameGroup"), "Upper floor", t("outliner.groupHint"));
             if (n?.trim()) {
               const r = await run({ cmd: "group", ids: [], name: n.trim() });
               if (r.ok) setSel({ ...EMPTY, groups: [r.group as number] });
             }
           }}
         >
-          + New group
+          {t("outliner.newGroup")}
         </button>
       </div>
       {(scene.groups.length + scene.instances.length > 6 || query) && (
-        <input className="otree-search" type="search" placeholder="Search names and tags" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} aria-label="Search the outliner" />
+        <input className="otree-search" type="search" placeholder={t("outliner.search")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} aria-label={t("outliner.searchAria")} />
       )}
-      <ul className="otree" role="tree" aria-label="Model hierarchy">
-        {query.trim() && !rows.length && <li className="empty">Nothing named "{query.trim()}"</li>}
+      <ul className="otree" role="tree" aria-label={t("outliner.hierarchy")}>
+        {query.trim() && !rows.length && <li className="empty">{t("outliner.nothingNamed").replace("{q}", () => String(query.trim()))}</li>}
         {rows.map(row)}
-        {cut > 0 && <li className="muted-row">{t(cut === 1 ? "outliner.deep.one" : "outliner.deep.many").replace("{n}", String(cut)).replace("{max}", String(MAX_OUTLINE_DEPTH))}</li>}
-        {more > 0 && <li className="muted-row" data-more-rows>{t(more === 1 ? "outliner.more.one" : "outliner.more.many").replace("{n}", String(more))}</li>}
+        {cut > 0 && <li className="muted-row">{t(cut === 1 ? "outliner.deep.one" : "outliner.deep.many").replace("{n}", () => String(String(cut))).replace("{max}", () => String(String(MAX_OUTLINE_DEPTH)))}</li>}
+        {more > 0 && <li className="muted-row" data-more-rows>{t(more === 1 ? "outliner.more.one" : "outliner.more.many").replace("{n}", () => String(String(more)))}</li>}
         {scene.loose > 0 && (
           <li className="muted-row">
             <div className="orow" style={{ paddingLeft: 6 }}>
               <span className="caret none" />
               <Icons.layer />
-              <span className="name">Loose geometry</span>
+              <span className="name">{t("outliner.loose")}</span>
               <span className="count">{scene.loose}</span>
             </div>
           </li>
         )}
-        {!rows.length && !scene.loose && !query.trim() && <li className="empty">Nothing yet. Press R and draw on the ground, or drop something from the Library.</li>}
+        {!rows.length && !scene.loose && !query.trim() && <li className="empty">{t("outliner.nothingYet")}</li>}
       </ul>
-      {rows.length > 0 && !dragging && <p className="hint-line">Right-click › Make group to group a selection; drag rows onto a group to nest them.</p>}
+      {rows.length > 0 && !dragging && <p className="hint-line">{t("outliner.hintLine")}</p>}
       {!!scene.clouds?.length && <Clouds scene={scene} run={run} />}
       <Tags scene={scene} sel={sel} run={run} byTag={byTag} setByTag={setByTag} />
     </>
@@ -235,6 +235,7 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
 }
 
 export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: Sel; run: Run; byTag: boolean; setByTag: (on: boolean) => void }) {
+  const { t: tr } = useLocale();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState("");
   const tags = Object.entries(scene.tags).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
@@ -252,18 +253,18 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
   return (
     <>
       <div className="section-title sub tags-head">
-        <span>Tags</span>
-        <label className="bytag" title="Color every face by its tag (or the tag of the group it's in)">
-          <input type="checkbox" checked={byTag} onChange={(e) => setByTag(e.target.checked)} /> Color by tag
+        <span>{tr("outliner.tags")}</span>
+        <label className="bytag" title={tr("outliner.byTagTip")}>
+          <input type="checkbox" checked={byTag} onChange={(e) => setByTag(e.target.checked)} /> {tr("outliner.byTag")}
         </label>
       </div>
-      <ul className="otree tags" aria-label="Tags">
+      <ul className="otree tags" aria-label={tr("outliner.tags")}>
         {tags.map(([t, vis]) => {
           const color = hex(scene.tagColors?.[t] ?? autoTagColor(t));
           return (
             <li key={t}>
-              <div className={`orow ${vis ? "" : "dim"}`} style={{ paddingLeft: 6 }} onDoubleClick={() => (setRenaming(t), setName(t))} title="Double-click to rename">
-                <label className="swatch-in" title="Tag color">
+              <div className={`orow ${vis ? "" : "dim"}`} style={{ paddingLeft: 6 }} onDoubleClick={() => (setRenaming(t), setName(t))} title={tr("outliner.dblRename")}>
+                <label className="swatch-in" title={tr("outliner.tagColor")}>
                   <span style={{ background: color }} />
                   <input type="color" value={color} onChange={(e) => run({ cmd: "tag_color", tag: t, color: unhex(e.target.value) })} />
                 </label>
@@ -273,37 +274,37 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
                   <span className="name">{t}</span>
                 )}
                 <span className="count">{used(t)}</span>
-                <button className="rowbtn" title="Solo: show only this tag (again: show all)" aria-label={`Solo ${t}`} onClick={() => solo(t)}>
+                <button className="rowbtn" title={tr("outliner.soloTip")} aria-label={tr("outliner.solo").replace("{tag}", () => String(t))} onClick={() => solo(t)}>
                   <Icons.solo />
                 </button>
-                <button className={`rowbtn eye ${vis ? "" : "keep"}`} title={vis ? "Hide this tag" : "Show this tag"} aria-label={vis ? "Hide" : "Show"} onClick={() => run({ cmd: "tag_visible", tag: t, visible: !vis })}>
+                <button className={`rowbtn eye ${vis ? "" : "keep"}`} title={vis ? tr("outliner.hideTag") : tr("outliner.showTag")} aria-label={vis ? tr("menu.hide") : tr("cut.show")} onClick={() => run({ cmd: "tag_visible", tag: t, visible: !vis })}>
                   {vis ? <Icons.eye /> : <Icons.eyeOff />}
                 </button>
               </div>
               <div className="tag-line">
-                <LineStyleControls label={`tag ${t}`} none="Default" value={scene.tagStyles?.[t] ?? {}} onChange={(c) => run({ cmd: "tag_style", tag: t, ...c })} />
+                <LineStyleControls label={`tag ${t}`} none={tr("outliner.default")} value={scene.tagStyles?.[t] ?? {}} onChange={(c) => run({ cmd: "tag_style", tag: t, ...c })} />
                 <CutStyleControls tag={t} style={scene.tagStyles?.[t]} run={run} />
                 <HatchControls tag={t} value={scene.tagStyles?.[t]?.cut?.fill === "hatch" ? scene.tagStyles?.[t]?.cut?.hatch : null} run={run} />
               </div>
             </li>
           );
         })}
-        {!tags.length && <li className="empty">Tags are layers: give things a tag to show, hide or color them together.</li>}
+        {!tags.length && <li className="empty">{tr("outliner.tagsEmpty")}</li>}
       </ul>
       <CutPriority tags={tags.map(([t]) => t)} styles={scene.tagStyles} run={run} />
       <button
         className="btn small ghost new-tag"
         disabled={!taggable.length}
-        title={taggable.length ? "Tag what's selected" : "Select groups or components first"}
+        title={taggable.length ? tr("outliner.tagSelTip") : tr("outliner.tagSelNone")}
         onClick={async () => {
-          const t = await ask(`Tag ${taggable.length} selected`, tags[0]?.[0] ?? "Walls", "A new tag name, or one you already have.");
+          const t = await ask(tr("outliner.tagN").replace("{n}", () => String(String(taggable.length))), tags[0]?.[0] ?? "Walls", tr("outliner.tagHint"));
           if (t?.trim()) {
             await run({ cmd: "tag", ids: taggable, tag: t.trim() });
             if (!(t.trim() in scene.tags)) await run({ cmd: "tag_visible", tag: t.trim(), visible: true });
           }
         }}
       >
-        {taggable.length ? `Tag ${taggable.length} selected…` : "New tag (select something first)"}
+        {taggable.length ? `${tr("outliner.tagN").replace("{n}", () => String(String(taggable.length)))}…` : tr("outliner.newTag")}
       </button>
     </>
   );
@@ -311,6 +312,7 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
 
 /** Point clouds (scans): show / hide, rename, delete. */
 function Clouds({ scene, run }: { scene: Scene; run: Run }) {
+  const { t } = useLocale();
   const [renaming, setRenaming] = useState<number | null>(null);
   const [name, setName] = useState("");
   const commit = async () => {
@@ -319,23 +321,23 @@ function Clouds({ scene, run }: { scene: Scene; run: Run }) {
   };
   return (
     <>
-      <div className="section-title sub">Point clouds</div>
-      <ul className="otree" aria-label="Point clouds">
+      <div className="section-title sub">{t("outliner.clouds")}</div>
+      <ul className="otree" aria-label={t("outliner.clouds")}>
         {scene.clouds!.map((c) => (
           <li key={c.id}>
-            <div className={`orow ${c.hidden ? "dim" : ""}`} style={{ paddingLeft: 6 }} onDoubleClick={() => (setRenaming(c.id), setName(c.name))} title="Double-click to rename. Drawing tools snap to its points.">
+            <div className={`orow ${c.hidden ? "dim" : ""}`} style={{ paddingLeft: 6 }} onDoubleClick={() => (setRenaming(c.id), setName(c.name))} title={t("outliner.cloudTip")}>
               {renaming === c.id ? (
                 <input className="rename" autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
               ) : (
                 <span className="name">{c.name}</span>
               )}
-              <span className="count" title={`${c.count.toLocaleString()} points`}>
+              <span className="count" title={t("outliner.points").replace("{n}", () => String(c.count.toLocaleString()))}>
                 {c.count >= 1e6 ? `${(c.count / 1e6).toFixed(1)}M` : c.count >= 1e3 ? `${Math.round(c.count / 1e3)}k` : c.count}
               </span>
-              <button className="rowbtn" title="Delete this point cloud" aria-label={`Delete ${c.name}`} onClick={() => run({ cmd: "cloud", id: c.id, delete: true })}>
+              <button className="rowbtn" title={t("outliner.cloudDelete")} aria-label={t("outliner.deleteName").replace("{name}", () => String(c.name))} onClick={() => run({ cmd: "cloud", id: c.id, delete: true })}>
                 ×
               </button>
-              <button className={`rowbtn eye ${c.hidden ? "keep" : ""}`} title={c.hidden ? "Show" : "Hide"} aria-label={c.hidden ? "Show" : "Hide"} onClick={() => run({ cmd: "cloud", id: c.id, hidden: !c.hidden })}>
+              <button className={`rowbtn eye ${c.hidden ? "keep" : ""}`} title={c.hidden ? t("cut.show") : t("menu.hide")} aria-label={c.hidden ? t("cut.show") : t("menu.hide")} onClick={() => run({ cmd: "cloud", id: c.id, hidden: !c.hidden })}>
                 {c.hidden ? <Icons.eyeOff /> : <Icons.eye />}
               </button>
             </div>

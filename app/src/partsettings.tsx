@@ -3,14 +3,16 @@
 // roof"). The engine keeps each part's recipe (core/src/recipe.rs); changing a setting runs `rebuild`.
 import { useEffect, useState } from "react";
 import { exec, type Scene } from "./engine";
+import { useLocale } from "./locale";
 import { LengthInput, type Run } from "./panelkit";
 import { parsePitch } from "./pitch";
 
 type Info = { group: number; kind: "wall" | "stairs" | "roof" | "column" | null; settings?: Record<string, number | string | boolean>; edited?: boolean };
 
-const NAMES: Record<string, string> = { wall: "Wall", stairs: "Stairs", roof: "Roof", column: "Column" };
+const NAME_KEYS: Record<string, string> = { wall: "build.wall", stairs: "build.stairs", roof: "build.roof", column: "tool.column" };
 
 export function PartSettings({ group, scene, run }: { group: number; scene: Scene; run: Run }) {
+  const { t } = useLocale();
   const [info, setInfo] = useState<Info | null>(null);
   const [replace, setReplace] = useState(false);
   useEffect(() => {
@@ -33,43 +35,43 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
   const len = (k: string, label: string) => <LengthInput key={k} label={label} value={Number(s[k])} units={units} onChange={set(k)} />;
   return (
     <div className="part-settings">
-      <div className="part-settings-title">{NAMES[info.kind]} settings</div>
+      <div className="part-settings-title">{t("part.title").replace("{name}", () => String(t(NAME_KEYS[info.kind!])))}</div>
       {info.edited && (
         // outside the fieldset below, which is disabled until this is ticked
-        <label className="field check part-edited" title="Changing a setting remakes it from its settings, so the edits made by hand since are lost">
+        <label className="field check part-edited" title={t("part.edited.tip")}>
           <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-          <span>Edited by hand since it was made. Replace those edits when I change a setting</span>
+          <span>{t("part.edited")}</span>
         </label>
       )}
       <fieldset disabled={blocked}>
-      {info.kind === "wall" && [len("thickness", "Thickness"), len("height", "Height")]}
-      {info.kind === "stairs" && [len("rise", "Total rise"), len("width", "Width"), len("tread", "Tread depth")]}
+      {info.kind === "wall" && [len("thickness", t("build.f.thickness")), len("height", t("build.f.height"))]}
+      {info.kind === "stairs" && [len("rise", t("build.f.rise")), len("width", t("build.f.width")), len("tread", t("part.tread"))]}
       {info.kind === "column" && (
         <>
-          {len("size", "Size")}
-          {len("height", "Height")}
+          {len("size", t("build.f.size"))}
+          {len("height", t("build.f.height"))}
           <label className="field check">
             <input type="checkbox" checked={Boolean(s.round)} onChange={(e) => set("round")(e.target.checked)} />
-            <span>Round</span>
+            <span>{t("build.f.round")}</span>
           </label>
         </>
       )}
       {info.kind === "roof" && (
         <>
           <label className="field">
-            <span>Type</span>
+            <span>{t("build.f.type")}</span>
             <select value={String(s.style)} onChange={(e) => set("style")(e.target.value)}>
-              <option value="gable">Gable</option>
-              <option value="hip">Hip</option>
-              <option value="shed">Shed</option>
+              <option value="gable">{t("build.roof.gable")}</option>
+              <option value="hip">{t("build.roof.hip")}</option>
+              <option value="shed">{t("build.roof.shed")}</option>
             </select>
           </label>
           <label className="field">
-            <span>Pitch</span>
+            <span>{t("build.f.pitch")}</span>
             <input
               key={`pitch-${s.pitch}`}
               defaultValue={`${s.pitch}°`}
-              title="Degrees, or rise/run like 6/12"
+              title={t("build.pitch.hint")}
               onBlur={(e) => {
                 const deg = parsePitch(e.target.value);
                 if (deg != null) set("pitch")(deg);
@@ -78,8 +80,8 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
               onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
             />
           </label>
-          {len("overhang", "Overhang")}
-          {len("thickness", "Thickness")}
+          {len("overhang", t("build.f.overhang"))}
+          {len("thickness", t("build.f.thickness"))}
         </>
       )}
       </fieldset>
@@ -91,6 +93,7 @@ type OpeningInfo = { instance: number; kind: "door" | "window" | null; width?: n
 
 /** A door or window from the Door or Window tool: its size, and a window's sill, changed in place (#264). */
 export function OpeningSettings({ instance, scene, run }: { instance: number; scene: Scene; run: Run }) {
+  const { t } = useLocale();
   const [info, setInfo] = useState<OpeningInfo | null>(null);
   useEffect(() => {
     let live = true;
@@ -107,12 +110,12 @@ export function OpeningSettings({ instance, scene, run }: { instance: number; sc
   };
   return (
     <div className="part-settings">
-      <div className="part-settings-title">{info.kind === "door" ? "Door" : "Window"} size</div>
-      {!info.resizable && <p className="hint">Only a door or window in a wall made with the Wall tool can be resized here. Delete this one and place a new one.</p>}
+      <div className="part-settings-title">{t(info.kind === "door" ? "part.opening.door" : "part.opening.window")}</div>
+      {!info.resizable && <p className="hint">{t("part.opening.fixed")}</p>}
       <fieldset disabled={!info.resizable}>
-        <LengthInput label="Width" value={Number(info.width)} units={units} onChange={set("width")} />
-        <LengthInput label="Height" value={Number(info.height)} units={units} onChange={set("height")} />
-        {info.kind === "window" && info.sill != null && <LengthInput label="Sill height" value={info.sill} units={units} onChange={set("sill")} />}
+        <LengthInput label={t("build.f.width")} value={Number(info.width)} units={units} onChange={set("width")} />
+        <LengthInput label={t("build.f.height")} value={Number(info.height)} units={units} onChange={set("height")} />
+        {info.kind === "window" && info.sill != null && <LengthInput label={t("build.f.sill")} value={info.sill} units={units} onChange={set("sill")} />}
       </fieldset>
     </div>
   );

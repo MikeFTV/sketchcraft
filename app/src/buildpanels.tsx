@@ -8,16 +8,10 @@ import { type Sel } from "./selection";
 import type { BuildSettings, Tool } from "./Viewport";
 import { LengthInput, type Run } from "./panelkit";
 
-const BUILD_TOOLS: { id: Tool; name: string; how: string }[] = [
-  { id: "room", name: "Room", how: "Press and drag on the ground to draw a room: four walls and a floor. Rooms drawn next to each other share a wall." },
-  { id: "wall", name: "Wall", how: "Click points along the wall. Double-click or Enter to finish; click the first point to close a room." },
-  { id: "wallpull", name: "Pull wall", how: "Hover a wall, then drag it (or click, move, click). It slides sideways and the walls joined to it stretch. Type a distance, then Enter. Esc cancels." },
-  { id: "stairs", name: "Stairs", how: "Click where the bottom step starts, then the direction it climbs." },
-  { id: "roof", name: "Roof", how: "Click a flat top face: the top of your walls or a ceiling you drew." },
-  { id: "column", name: "Column", how: "Click to drop a column." },
-  { id: "door", name: "Door", how: "Click the side of a wall: a door on the floor, cut through the wall." },
-  { id: "window", name: "Window", how: "Click the side of a wall: a window at its sill height, cut through the wall." },
-];
+const BUILD_TOOLS: { id: Tool }[] = [{ id: "room" }, { id: "wall" }, { id: "wallpull" }, { id: "stairs" }, { id: "roof" }, { id: "column" }, { id: "door" }, { id: "window" }];
+
+/** The catalog ids of the tool names that already existed under another key. */
+const BUILD_NAME_KEY: Record<string, string> = { column: "tool.column", door: "room.opening.door", window: "room.opening.window" };
 
 /** Room mode's panel: what a click on a wall adds, walls down, and the rooms by name (rename here). */
 function RoomOptions({ build, set, units, scene, run }: { build: BuildSettings; set: (k: keyof BuildSettings) => (v: unknown) => void; units: string; scene: Scene | null; run: Run }) {
@@ -69,9 +63,8 @@ function RoomOptions({ build, set, units, scene, run }: { build: BuildSettings; 
 
 export function BuildTools({ tool, setTool, build, setBuild, units, scene, run }: { tool: Tool; setTool: (t: Tool) => void; build: BuildSettings; setBuild: (b: BuildSettings) => void; units: string; scene: Scene | null; run: Run }) {
   const { t } = useLocale();
-  // the labels the app translates; the rest of this panel is still English
-  const name = (b: (typeof BUILD_TOOLS)[number]) => (b.id === "wallpull" ? t("build.wallpull") : b.id === "room" ? t("build.room") : b.name);
-  const how = (b: (typeof BUILD_TOOLS)[number]) => (b.id === "wallpull" ? t("build.wallpull.how") : b.id === "room" ? t("build.room.how") : b.how);
+  const name = (b: (typeof BUILD_TOOLS)[number]) => t(BUILD_NAME_KEY[b.id] ?? `build.${b.id}`);
+  const how = (b: (typeof BUILD_TOOLS)[number]) => t(`build.${b.id}.how`);
   const active = BUILD_TOOLS.find((b) => b.id === tool);
   return (
     <>
@@ -94,7 +87,7 @@ export const SETTINGS_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["room", "wall", 
 /** A build tool's settings. `compact`: just the inputs, for the card over the view while the tool is in use. */
 export function BuildOptions({ tool, build, setBuild, units, scene, run, compact = false }: { tool: Tool; build: BuildSettings; setBuild: (b: BuildSettings) => void; units: string; scene: Scene | null; run: Run; compact?: boolean }) {
   const { t } = useLocale();
-  const how = (b: (typeof BUILD_TOOLS)[number]) => (b.id === "wallpull" ? t("build.wallpull.how") : b.id === "room" ? t("build.room.how") : b.how);
+  const how = (b: (typeof BUILD_TOOLS)[number]) => t(`build.${b.id}.how`);
   const active = BUILD_TOOLS.find((b) => b.id === tool);
   const set = (k: keyof BuildSettings) => (v: unknown) => setBuild({ ...build, [k]: v });
   if (!active) return null;
@@ -103,38 +96,38 @@ export function BuildOptions({ tool, build, setBuild, units, scene, run, compact
       {!compact && <p>{how(active)}</p>}
       {tool === "room" && (
         <>
-          <LengthInput label="Thickness" value={build.wallThickness} units={units} onChange={set("wallThickness")} />
-          <LengthInput label="Height" value={build.wallHeight} units={units} onChange={set("wallHeight")} />
+          <LengthInput label={t("build.f.thickness")} value={build.wallThickness} units={units} onChange={set("wallThickness")} />
+          <LengthInput label={t("build.f.height")} value={build.wallHeight} units={units} onChange={set("wallHeight")} />
           {!compact && <RoomOptions build={build} set={set} units={units} scene={scene} run={run} />}
         </>
       )}
       {tool === "wall" && (
         <>
-          <LengthInput label="Thickness" value={build.wallThickness} units={units} onChange={set("wallThickness")} />
-          <LengthInput label="Height" value={build.wallHeight} units={units} onChange={set("wallHeight")} />
+          <LengthInput label={t("build.f.thickness")} value={build.wallThickness} units={units} onChange={set("wallThickness")} />
+          <LengthInput label={t("build.f.height")} value={build.wallHeight} units={units} onChange={set("wallHeight")} />
         </>
       )}
       {tool === "stairs" && (
         <>
-          <LengthInput label="Total rise" value={build.stairRise} units={units} onChange={set("stairRise")} />
-          <LengthInput label="Width" value={build.stairWidth} units={units} onChange={set("stairWidth")} />
+          <LengthInput label={t("build.f.rise")} value={build.stairRise} units={units} onChange={set("stairRise")} />
+          <LengthInput label={t("build.f.width")} value={build.stairWidth} units={units} onChange={set("stairWidth")} />
         </>
       )}
       {tool === "roof" && (
         <>
           <label className="field">
-            <span>Type</span>
+            <span>{t("build.f.type")}</span>
             <select value={build.roofKind} onChange={(e) => set("roofKind")(e.target.value)}>
-              <option value="gable">Gable</option>
-              <option value="hip">Hip</option>
-              <option value="shed">Shed</option>
+              <option value="gable">{t("build.roof.gable")}</option>
+              <option value="hip">{t("build.roof.hip")}</option>
+              <option value="shed">{t("build.roof.shed")}</option>
             </select>
           </label>
           <label className="field">
-            <span>Pitch</span>
+            <span>{t("build.f.pitch")}</span>
             <input
               defaultValue={`${build.roofPitch}°`}
-              title="Degrees, or rise/run like 6/12"
+              title={t("build.pitch.hint")}
               onBlur={(e) => {
                 const t = e.target.value.trim();
                 const ratio = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(t);
@@ -144,29 +137,29 @@ export function BuildOptions({ tool, build, setBuild, units, scene, run, compact
               }}
             />
           </label>
-          <LengthInput label="Overhang" value={build.roofOverhang} units={units} onChange={set("roofOverhang")} />
+          <LengthInput label={t("build.f.overhang")} value={build.roofOverhang} units={units} onChange={set("roofOverhang")} />
         </>
       )}
       {tool === "door" && (
         <>
-          <LengthInput label="Width" value={build.doorWidth} units={units} onChange={set("doorWidth")} />
-          <LengthInput label="Height" value={build.doorHeight} units={units} onChange={set("doorHeight")} />
+          <LengthInput label={t("build.f.width")} value={build.doorWidth} units={units} onChange={set("doorWidth")} />
+          <LengthInput label={t("build.f.height")} value={build.doorHeight} units={units} onChange={set("doorHeight")} />
         </>
       )}
       {tool === "window" && (
         <>
-          <LengthInput label="Width" value={build.windowWidth} units={units} onChange={set("windowWidth")} />
-          <LengthInput label="Height" value={build.windowHeight} units={units} onChange={set("windowHeight")} />
-          <LengthInput label="Sill height" value={build.windowSill} units={units} onChange={set("windowSill")} />
+          <LengthInput label={t("build.f.width")} value={build.windowWidth} units={units} onChange={set("windowWidth")} />
+          <LengthInput label={t("build.f.height")} value={build.windowHeight} units={units} onChange={set("windowHeight")} />
+          <LengthInput label={t("build.f.sill")} value={build.windowSill} units={units} onChange={set("windowSill")} />
         </>
       )}
       {tool === "column" && (
         <>
-          <LengthInput label="Size" value={build.columnSize} units={units} onChange={set("columnSize")} />
-          <LengthInput label="Height" value={build.columnHeight} units={units} onChange={set("columnHeight")} />
+          <LengthInput label={t("build.f.size")} value={build.columnSize} units={units} onChange={set("columnSize")} />
+          <LengthInput label={t("build.f.height")} value={build.columnHeight} units={units} onChange={set("columnHeight")} />
           <label className="field check">
             <input type="checkbox" checked={build.columnRound} onChange={(e) => set("columnRound")(e.target.checked)} />
-            <span>Round</span>
+            <span>{t("build.f.round")}</span>
           </label>
         </>
       )}
@@ -174,60 +167,56 @@ export function BuildOptions({ tool, build, setBuild, units, scene, run, compact
   );
 }
 
-const SANDBOX_TOOLS: { id: Tool; name: string; how: string }[] = [
-  { id: "smoove", name: "Smoove", how: "Click a terrain to raise it there (Shift-click digs). Radius and height below." },
-  { id: "stamp", name: "Stamp", how: "Select a footprint face (a rectangle above the terrain), then click the terrain: a flat pad with sloped edges." },
-  { id: "drape", name: "Drape", how: "Select lines (a path, a property line), then click the terrain: they're laid onto it." },
-  { id: "flipedge", name: "Flip edge", how: "Click a diagonal between two triangles to swap it." },
-];
+const SANDBOX_TOOLS: { id: Tool }[] = [{ id: "smoove" }, { id: "stamp" }, { id: "drape" }, { id: "flipedge" }];
 
 /** SketchUp's Sandbox: terrain from contours or a grid, then sculpt it. */
 export function Sandbox({ tool, setTool, build, setBuild, units, run, sel, onToast }: { tool: Tool; setTool: (t: Tool) => void; build: BuildSettings; setBuild: (b: BuildSettings) => void; units: string; run: Run; sel: Sel; onToast: (t: string, bad?: boolean) => void }) {
+  const { t } = useLocale();
   const active = SANDBOX_TOOLS.find((b) => b.id === tool);
   const set = (k: keyof BuildSettings) => (v: unknown) => setBuild({ ...build, [k]: v });
   const contours = async () => {
     const ids = [...sel.edges, ...sel.groups];
-    if (!ids.length) return onToast("Select the contour lines (or a group of them) first.", true);
+    if (!ids.length) return onToast(t("build.sb.nocontours"), true);
     const r = await run({ cmd: "terrain_from_contours", ids, spacing: build.contourSpacing });
-    if (r.ok) onToast("Terrain made from the contours. Smoove, Stamp and Drape work on it.");
+    if (r.ok) onToast(t("build.sb.contoursdone"));
   };
   const grid = async () => {
     const s = build.gridSize;
     const r = await run({ cmd: "terrain_grid", at: [-s / 2, -s / 2, 0], width: s, depth: s, spacing: build.gridSpacing });
-    if (r.ok) onToast("A flat terrain grid. Use Smoove to shape it.");
+    if (r.ok) onToast(t("build.sb.griddone"));
   };
   return (
     <>
       <div className="tiles build">
-        <button className="tile" onClick={contours} title="Select contour lines, then click: a terrain through them">
+        <button className="tile" onClick={contours} title={t("build.sb.contours.tip")}>
           <span className="tile-art build-art">{Icons.terrain()}</span>
-          <span>From contours</span>
+          <span>{t("build.sb.contours")}</span>
         </button>
-        <button className="tile" onClick={grid} title="A flat grid to sculpt">
+        <button className="tile" onClick={grid} title={t("build.sb.scratch.tip")}>
           <span className="tile-art build-art">{Icons.terrain()}</span>
-          <span>From scratch</span>
+          <span>{t("build.sb.scratch")}</span>
         </button>
         {SANDBOX_TOOLS.map((b) => (
-          <button key={b.id} className={`tile ${tool === b.id ? "on" : ""}`} onClick={() => setTool(tool === b.id ? "select" : b.id)} title={b.how}>
+          <button key={b.id} className={`tile ${tool === b.id ? "on" : ""}`} onClick={() => setTool(tool === b.id ? "select" : b.id)} title={t(`build.sb.${b.id}.how`)}>
             <span className="tile-art build-art">{Icons[b.id as "smoove"]()}</span>
-            <span>{b.name}</span>
+            <span>{t(`build.sb.${b.id}`)}</span>
           </button>
         ))}
       </div>
       <div className="build-options">
-        {active && <p>{active.how}</p>}
+        {active && <p>{t(`build.sb.${active.id}.how`)}</p>}
         {tool === "smoove" && (
           <>
-            <LengthInput label="Radius" value={build.smooveRadius} units={units} onChange={set("smooveRadius")} />
-            <LengthInput label="Height" value={build.smooveHeight} units={units} onChange={set("smooveHeight")} />
+            <LengthInput label={t("build.f.radius")} value={build.smooveRadius} units={units} onChange={set("smooveRadius")} />
+            <LengthInput label={t("build.f.height")} value={build.smooveHeight} units={units} onChange={set("smooveHeight")} />
           </>
         )}
-        {tool === "stamp" && <LengthInput label="Slope out" value={build.stampOffset} units={units} onChange={set("stampOffset")} />}
+        {tool === "stamp" && <LengthInput label={t("build.f.slope")} value={build.stampOffset} units={units} onChange={set("stampOffset")} />}
         {!active && (
           <>
-            <LengthInput label="Grid size" value={build.gridSize} units={units} onChange={set("gridSize")} />
-            <LengthInput label="Grid spacing" value={build.gridSpacing} units={units} onChange={set("gridSpacing")} />
-            <LengthInput label="Contour spacing" value={build.contourSpacing} units={units} onChange={set("contourSpacing")} />
+            <LengthInput label={t("build.f.gridsize")} value={build.gridSize} units={units} onChange={set("gridSize")} />
+            <LengthInput label={t("build.f.gridspacing")} value={build.gridSpacing} units={units} onChange={set("gridSpacing")} />
+            <LengthInput label={t("build.f.contourspacing")} value={build.contourSpacing} units={units} onChange={set("contourSpacing")} />
           </>
         )}
       </div>

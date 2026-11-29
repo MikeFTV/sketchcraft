@@ -96,11 +96,11 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
   );
 
   const saveToLibrary = async (id: number, name: string) => {
-    const collection = await ask(`Save "${name}" to my library`, "", "Collection (a folder in your library), or leave blank.");
+    const collection = await ask(t("library.saveAs").replace("{name}", () => String(name)), "", t("library.collectionHint"));
     if (collection === null) return;
     const r = await run({ cmd: "save_to_library", component: id, collection });
     if (r.ok) {
-      onToast(`Saved to your library: ${String(r.path).split("/").slice(-2).join("/")}`);
+      onToast(t("library.saved").replace("{path}", () => String(String(r.path).split("/").slice(-2).join("/"))));
       void reload();
     }
   };
@@ -109,20 +109,20 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
     if (!path) return;
     const r = await run({ cmd: "library_add", paths: [path] });
     if (r.ok) {
-      onToast("Added to your library");
+      onToast(t("library.added"));
       void reload();
     }
   };
 
   return (
     <>
-      <input className="lib-search" placeholder="Search components" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="lib-search" placeholder={t("library.search")} value={q} onChange={(e) => setQ(e.target.value)} />
 
       <div className="section-title sub row-between">
-        <span>In this model</span>
+        <span>{t("library.inModel")}</span>
         {unused.length > 0 && (
-          <button className="link" onClick={() => run({ cmd: "purge" }).then((r) => r.ok && onToast(`Removed ${r.removed} unused component${r.removed === 1 ? "" : "s"}`))} title="Remove components nothing places">
-            Purge {unused.length} unused
+          <button className="link" onClick={() => run({ cmd: "purge" }).then((r) => r.ok && onToast(t(r.removed === 1 ? "library.removedOne" : "library.removedMany").replace("{n}", () => String(String(r.removed)))))} title={t("library.purgeTip")}>
+            {t("library.purge").replace("{n}", () => String(String(unused.length)))}
           </button>
         )}
       </div>
@@ -134,10 +134,10 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
               c.name,
               `c${c.id}:${c.placed}:${scene.faces.length}`,
               { component: c.id },
-              `${c.name}: ${c.placed} placed${c.inside ? `, ${c.inside} inside other components` : ""}. Click, then click in the model to place another.`,
+              `${c.name}: ${t("library.placedN").replace("{n}", () => String(String(c.placed)))}${c.inside ? t("library.insideN").replace("{n}", () => String(String(c.inside))) : ""}. ${t("library.placeAnother")}`,
               <>
                 <span className="tile-count">{c.placed}×</span>
-                <button className="tile-act" title="Save to my library" onClick={() => saveToLibrary(c.id, c.name)}>
+                <button className="tile-act" title={t("library.saveTip")} onClick={() => saveToLibrary(c.id, c.name)}>
                   <Icons.plus />
                 </button>
               </>
@@ -145,40 +145,40 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
           )}
         </div>
       ) : (
-        <p className="hint-text">{q ? "Nothing here matches." : "Components you make (G) or place show up here."}</p>
+        <p className="hint-text">{q ? t("library.noMatch") : t("library.emptyModel")}</p>
       )}
-      {parts > 0 && !q && <p className="hint-text">{parts} more are parts inside these. Search to find them.</p>}
+      {parts > 0 && !q && <p className="hint-text">{t("library.parts").replace("{n}", () => String(String(parts)))}</p>}
 
       <div className="section-title sub row-between">
-        <span>My library</span>
+        <span>{t("library.mine")}</span>
         <span className="row gap-s">
-          <button className="link" onClick={addFiles} title="Copy a .skp, .fbx, .obj or .sketchcraft file into your library">
-            Add file…
+          <button className="link" onClick={addFiles} title={t("library.addFileTip")}>
+            {t("library.addFile")}
           </button>
           <button className="link" onClick={() => run({ cmd: "reveal", path: lib?.dir })} title={lib?.dir}>
-            Open folder
+            {t("library.openFolder")}
           </button>
-          <button className="link" onClick={reload} title="Look for new files">
+          <button className="link" onClick={reload} title={t("library.refreshTip")}>
             ↻
           </button>
         </span>
       </div>
       {collections.size === 0 && (
         <p className="hint-text">
-          {q ? "Nothing in your library matches." : "Your own components: save one from the model (+ on its tile), or drop .skp, .fbx, .obj or .sketchcraft files into the library folder. Subfolders become collections."}
+          {q ? t("library.noMatchMine") : t("library.emptyMine")}
         </p>
       )}
       {[...collections.entries()].map(([col, items]) => (
         <details key={col || "_top"} className="collection" open>
-          <summary>{col || "Unsorted"}</summary>
-          <div className="tiles">{items.map((e) => tile(`file:${e.path}`, e.name, `f:${e.path}`, { path: e.path }, `${e.name}. Click, then click in the model to place it.`))}</div>
+          <summary>{col || t("library.unsorted")}</summary>
+          <div className="tiles">{items.map((e) => tile(`file:${e.path}`, e.name, `f:${e.path}`, { path: e.path }, `${e.name}. ${t("library.placeIt")}`))}</div>
         </details>
       ))}
 
       {starter.length > 0 && (
         <details className="collection" open={!lib?.entries.length}>
-          <summary>Starter</summary>
-          <div className="tiles">{starter.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, `Place ${a.name}: click in the model`))}</div>
+          <summary>{t("library.starter")}</summary>
+          <div className="tiles">{starter.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, t("library.placeNamed").replace("{name}", () => String(a.name))))}</div>
         </details>
       )}
       {fixtureGroups.length > 0 && (
@@ -208,11 +208,11 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
       )}
       {figures.length > 0 && (
         <details className="collection" open={!lib?.entries.length}>
-          <summary title="People, cyclists and flat cars for a sense of size along paths and streets">Scale figures</summary>
-          <div className="tiles">{figures.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, `Place ${a.name}: click in the model${a.key.endsWith("_flat") ? ". Flat, for elevations: rotate it to line up with the road" : ". It always turns to face you"}`))}</div>
+          <summary title={t("library.figuresTip")}>{t("library.figures")}</summary>
+          <div className="tiles">{figures.map((a) => tile(a.key, a.name, `a:${a.key}`, { asset: a.key }, `${t("library.placeNamed").replace("{name}", () => String(a.name))}${a.key.endsWith("_flat") ? t("library.flatNote") : t("library.facesNote")}`))}</div>
         </details>
       )}
-      <p className="hint-text">Components share their geometry: edit one (double-click it) and every copy changes.</p>
+      <p className="hint-text">{t("library.shared")}</p>
     </>
   );
 }

@@ -662,7 +662,13 @@ impl Live {
 
     /// `from`: the plugin the app is running this for (named by the app, never by the plugin).
     pub fn exec_as_from(&mut self, caller: &Caller, cmd: &Value, from: Option<&str>) -> Value {
-        self.exec_attempt(caller, cmd, from, 0)
+        let mut r = self.exec_attempt(caller, cmd, from, 0);
+        // the model's revision after the command (it moves on every change, undo and redo, whoever made it): a client
+        // that remembers a step to repeat ("x5", a retyped length) repeats it only while nothing has changed since
+        if let Some(o) = r.as_object_mut() {
+            o.insert("rev".into(), json!(self.engine.revision()));
+        }
+        r
     }
 
     /// One try at a command. When another program saves between the moment this one read the file and the moment it would
@@ -700,6 +706,20 @@ impl Live {
         }
         if !self.engine.in_batch() {
             self.sync();
+        }
+        // "undo, if the model is still at revision N": a client taking back its own last step (to make an array of it,
+        // or redo it with a typed value) must not take back something an agent, a plugin or another program did since
+        if name == "undo" {
+            if let Some(want) = cmd.get("if_rev").and_then(|v| v.as_u64()) {
+                if want != self.engine.revision() {
+                    return json!({"ok": false, "error": "the model changed since, so nothing was undone", "stale": true});
+                }
+                let mut plain = cmd.clone();
+                if let Some(o) = plain.as_object_mut() {
+                    o.remove("if_rev");
+                }
+                return self.exec_attempt(caller, &plain, from, attempt);
+            }
         }
         let weigh = (!in_call && !self.engine.in_batch()) || name == "begin_batch";
         let (before, size_before, depth_before) = (self.engine.revision(), if weigh { size(&self.engine) } else { 0 }, self.engine.undo_depth());

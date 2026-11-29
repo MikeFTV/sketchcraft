@@ -3,6 +3,7 @@
 // engine works out the camera from where each pair of lines meets.
 
 import { useEffect, useRef, useState } from "react";
+import { useLocale } from "./locale";
 
 type Seg = [number, number, number, number];
 
@@ -28,6 +29,7 @@ function meet(a: Seg, b: Seg): [number, number] | null {
 }
 
 export function MatchPhoto({ src, width, height, onDone, onCancel, defaultName }: { src: string; width: number; height: number; onDone: (m: PhotoMatch) => void; onCancel: () => void; defaultName: string }) {
+  const { t } = useLocale();
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [name, setName] = useState(defaultName);
@@ -140,33 +142,33 @@ export function MatchPhoto({ src, width, height, onDone, onCancel, defaultName }
         />
       </svg>
       <div className="mp-panel">
-        <div className="section-title">Match Photo</div>
+        <div className="section-title">{t("matchphoto.title")}</div>
         <p>
           <span className="mp-key" style={{ background: RED }} />
-          Drag both red lines along edges that run one way (say, the top and bottom of a wall), drawn outward from the corner.
+          {t("matchphoto.red")}
         </p>
         <p>
           <span className="mp-key" style={{ background: GREEN }} />
-          Green along edges running the other way.
+          {t("matchphoto.green")}
         </p>
         <p>
           <span className="mp-key" style={{ background: "#f5d90a" }} />
-          The yellow dot goes where the model's origin should be (a corner on the ground).
+          {t("matchphoto.origin")}
         </p>
         <label className="field">
-          <span>Scene name</span>
+          <span>{t("matchphoto.sceneName")}</span>
           <input value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="field">
-          <span>Camera to dot (m)</span>
-          <input value={distance} onChange={(e) => setDistance(e.target.value)} title="Sets the scale: how far the camera was from the yellow dot" />
+          <span>{t("matchphoto.distance")}</span>
+          <input value={distance} onChange={(e) => setDistance(e.target.value)} title={t("matchphoto.distanceTip")} />
         </label>
         <div className="row gap" style={{ marginTop: 10 }}>
           <button className="btn small" onClick={() => onDone({ red, green, origin, distance: parseFloat(distance) || 15, name: name.trim() || defaultName })}>
-            Done
+            {t("pos.done")}
           </button>
           <button className="btn small ghost" onClick={onCancel}>
-            Cancel
+            {t("dialog.cancel")}
           </button>
         </div>
       </div>

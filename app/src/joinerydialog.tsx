@@ -18,7 +18,7 @@ export function JoineryDialog({ kind, boards, names, units, run, onClose, onSay 
   const apply = async () => {
     const made = jointCommand(kind, boards, form, units);
     if ("error" in made) {
-      setError(t("joint.err.field").replace("{field}", t(`joint.f.${made.error}`)));
+      setError(t("joint.err.field").replace("{field}", () => String(t(`joint.f.${made.error}`))));
       return;
     }
     setError(null);
@@ -43,7 +43,7 @@ export function JoineryDialog({ kind, boards, names, units, run, onClose, onSay 
         </select>
       </label>
       <p className="muted" style={{ margin: "2px 0 8px" }} data-cut={cutName} data-fit={fitName}>
-        {t(`joint.says.${kind}`).replace("{cut}", cutName).replace("{fit}", fitName)}
+        {t(`joint.says.${kind}`).replace("{cut}", () => String(cutName)).replace("{fit}", () => String(fitName))}
       </p>
       <div className="row gap" style={{ flexWrap: "wrap" }}>
         {JOINT_FIELDS[kind].map((f) => (

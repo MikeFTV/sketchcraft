@@ -1,6 +1,7 @@
 // Making a SubD object from the app: Subdivide (a group or component you already modeled)
 // and the SubD box starter. Both end in SubD mode with the cage ready to shape.
 import { useState } from "react";
+import { useLocale } from "./locale";
 import { Sheet, SheetHead } from "./sheet";
 import { type Run } from "./panelkit";
 
@@ -20,33 +21,34 @@ export interface SubdivideOptions {
 }
 
 export function SubdivideDialog({ name, component, onGo, onClose }: { name: string; component: boolean; onGo: (o: SubdivideOptions) => void; onClose: () => void }) {
+  const { t } = useLocale();
   const [levels, setLevels] = useState(2);
   const [keepSharp, setKeepSharp] = useState(false);
   return (
-    <Sheet onClose={onClose} label="Subdivide" width={420}>
-      <SheetHead title="Subdivide" note={`Smooth “${name}” into a soft SubD shape.`} />
+    <Sheet onClose={onClose} label={t("subdiv.title")} width={420}>
+      <SheetHead title={t("subdiv.title")} note={t("subdiv.note").replace("{name}", () => String(name))} />
       <label className="field">
-        <span>Smoothness</span>
-        <select value={levels} onChange={(e) => setLevels(Number(e.target.value))} aria-label="Smoothness (levels)">
-          <option value={1}>1 · light</option>
-          <option value={2}>2 · smooth (usual)</option>
-          <option value={3}>3 · very smooth</option>
+        <span>{t("subdiv.smooth")}</span>
+        <select value={levels} onChange={(e) => setLevels(Number(e.target.value))} aria-label={t("subdiv.smooth.aria")}>
+          <option value={1}>{t("subdiv.l1")}</option>
+          <option value={2}>{t("subdiv.l2")}</option>
+          <option value={3}>{t("subdiv.l3")}</option>
         </select>
       </label>
       <label className="field check">
         <input type="checkbox" checked={keepSharp} onChange={(e) => setKeepSharp(e.target.checked)} />
-        <span>Keep sharp edges (corners that are sharp now stay sharp)</span>
+        <span>{t("subdiv.sharp")}</span>
       </label>
       <p className="muted small" style={{ margin: "8px 0 0" }}>
-        {component ? "The component is made a group first (just this one). " : ""}
-        You land in SubD mode on its cage: {SUBD_HOW}.
+        {component ? `${t("subdiv.comp")} ` : ""}
+        {t("subdiv.land").replace("{how}", () => String(t("subdiv.how")))}
       </p>
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small primary" autoFocus onClick={() => onGo({ levels, keepSharp })}>
-          Subdivide
+          {t("subdiv.title")}
         </button>
         <button className="btn small ghost" onClick={onClose}>
-          Cancel
+          {t("dialog.cancel")}
         </button>
       </div>
     </Sheet>

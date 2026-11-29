@@ -96,7 +96,7 @@ export async function editInPhotoCraft(scene: Scene, ids: number[], sel: { faces
   } catch (e) {
     return say(String(e), true);
   }
-  say(t(opened.reused ? "pc.reopened" : "pc.opened").replace("{name}", material));
+  say(t(opened.reused ? "pc.reopened" : "pc.opened").replace("{name}", () => String(material)));
   watch(material, opened.modified, run, say, t);
 }
 
@@ -119,7 +119,7 @@ function watch(material: string, since: number, run: (cmd: Record<string, unknow
       if (r.data) {
         last = r.modified;
         const done = await run({ cmd: "texture", name: material, data: r.data });
-        if (done.ok) say(t("pc.back").replace("{name}", material));
+        if (done.ok) say(t("pc.back").replace("{name}", () => String(material)));
       } else if (r.psd && !warnedPsd) {
         warnedPsd = true;
         say(t("pc.psd"), true);

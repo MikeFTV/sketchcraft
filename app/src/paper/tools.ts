@@ -282,45 +282,57 @@ export function dimCommand(picks: DimPick[], at: P, baseline: boolean, c: { shee
   return { cmd: "sheet_dim", sheet: c.sheet, anchors: picks.map((k) => k.anchor), mode, offset_mm: offset, ...(viewport != null ? { viewport } : {}) };
 }
 
-/** What the step hint says: what to do next with this tool, given where it is. */
-export function stepHint(tool: PaperTool, s: ToolState): string {
-  const esc = " · Esc cancels";
+/** What the step hint says: what to do next with this tool, given where it is. `t` (optional) translates it. */
+export function stepHint(tool: PaperTool, s: ToolState, t?: (id: string) => string): string {
+  const T = (id: string, en: string) => (t ? t(`paper.hint.${id}`) : en);
+  const esc = T("esc", " · Esc cancels");
   switch (tool) {
     case "select":
-      if (s.t === "cell") return "Type in the cell · Tab next cell, Enter the cell below · paste a grid from a spreadsheet · Esc stops";
-      return "Click to select · drag a view to move it, its handles to resize · arrows nudge · double-click text, a table's cell or the title block to edit";
+      if (s.t === "cell") return T("cell", "Type in the cell · Tab next cell, Enter the cell below · paste a grid from a spreadsheet · Esc stops");
+      return T("select", "Click to select · drag a view to move it, its handles to resize · arrows nudge · double-click text, a table's cell or the title block to edit");
     case "viewport":
-      if (s.t === "drag") return s.click ? `Click the opposite corner${esc}` : `Let go to finish the frame${esc}`;
-      if (s.t === "choose") return `Pick the view this frame shows${esc}`;
-      return "Drag a frame where the view goes (or click two corners)";
+      if (s.t === "drag") return s.click ? `${T("corner", "Click the opposite corner")}${esc}` : `${T("frameEnd", "Let go to finish the frame")}${esc}`;
+      if (s.t === "choose") return `${T("choose", "Pick the view this frame shows")}${esc}`;
+      return T("viewport", "Drag a frame where the view goes (or click two corners)");
     case "rect":
-      if (s.t === "drag") return s.click ? `Click the opposite corner${esc}` : `Let go to finish${esc}`;
-      return "Drag a rectangle (or click two corners)";
+      if (s.t === "drag") return s.click ? `${T("corner", "Click the opposite corner")}${esc}` : `${T("finish", "Let go to finish")}${esc}`;
+      return T("rect", "Drag a rectangle (or click two corners)");
     case "line":
-      return s.t === "pts" ? `Click the end · Shift keeps it straight · Enter stops${esc}` : "Click where the line starts";
+      return s.t === "pts" ? `${T("lineEnd", "Click the end · Shift keeps it straight · Enter stops")}${esc}` : T("lineStart", "Click where the line starts");
     case "polyline":
-      if (s.t !== "pts") return "Click the first point";
-      return s.pts.length >= 3 ? `Click the next point, the first to close · double-click or Enter finishes · Backspace undoes a point${esc}` : `Click the next point · double-click or Enter finishes${esc}`;
+      if (s.t !== "pts") return T("polyFirst", "Click the first point");
+      return s.pts.length >= 3 ? `${T("polyClose", "Click the next point, the first to close · double-click or Enter finishes · Backspace undoes a point")}${esc}` : `${T("polyNext", "Click the next point · double-click or Enter finishes")}${esc}`;
     case "arc":
-      if (s.t !== "pts") return "Click where the arc starts";
-      return s.pts.length === 1 ? `Click where it ends${esc}` : `Move to bend it, click to finish${esc}`;
+      if (s.t !== "pts") return T("arcStart", "Click where the arc starts");
+      return s.pts.length === 1 ? `${T("arcEnd", "Click where it ends")}${esc}` : `${T("arcBend", "Move to bend it, click to finish")}${esc}`;
     case "dimension":
-      if (s.t !== "dim" || !s.picks.length) return "Click a point of the model (a marker shows on corners and middles)";
-      return s.picks.length === 1 ? `Click the next point${esc}` : `Click more points to chain · Enter or double-click finishes where the mouse is · Shift+Enter for baseline${esc}`;
+      if (s.t !== "dim" || !s.picks.length) return T("dimFirst", "Click a point of the model (a marker shows on corners and middles)");
+      return s.picks.length === 1 ? `${T("dimNext", "Click the next point")}${esc}` : `${T("dimChain", "Click more points to chain · Enter or double-click finishes where the mouse is · Shift+Enter for baseline")}${esc}`;
     case "text":
-      if (s.t === "drag") return `Let go where the block's right edge goes (a click makes plain text)${esc}`;
-      return s.t === "text" ? (s.width ? "Type · Enter finishes, Shift+Enter starts a new paragraph · lines wrap to the block · Esc cancels" : "Type · Enter finishes, Shift+Enter starts a new line · Esc cancels") : "Click where the text starts, or drag across for a text block that wraps · double-click text to change it";
+      if (s.t === "drag") return `${T("textDrag", "Let go where the block's right edge goes (a click makes plain text)")}${esc}`;
+      return s.t === "text" ? (s.width ? T("textBlock", "Type · Enter finishes, Shift+Enter starts a new paragraph · lines wrap to the block · Esc cancels") : T("textType", "Type · Enter finishes, Shift+Enter starts a new line · Esc cancels")) : T("textStart", "Click where the text starts, or drag across for a text block that wraps · double-click text to change it");
     case "table":
-      if (s.t === "drag") return `Let go to make the table (about 25 mm columns, 6 mm rows)${esc}`;
-      if (s.t === "cell") return "Type in the cell · Tab next cell, Enter the cell below · paste a grid from a spreadsheet · Esc stops";
-      return "Click for a table, or drag its size · double-click a cell to type · paste from a spreadsheet";
+      if (s.t === "drag") return `${T("tableDrag", "Let go to make the table (about 25 mm columns, 6 mm rows)")}${esc}`;
+      if (s.t === "cell") return T("cell", "Type in the cell · Tab next cell, Enter the cell below · paste a grid from a spreadsheet · Esc stops");
+      return T("table", "Click for a table, or drag its size · double-click a cell to type · paste from a spreadsheet");
     case "trim":
-      return "Click the piece of a line to cut away (red shows what goes) · Shift+click extends instead";
+      return T("trim", "Click the piece of a line to cut away (red shows what goes) · Shift+click extends instead");
     case "extend":
-      return "Click near the end of a line to run it on to the next line (the dashes show where)";
+      return T("extend", "Click near the end of a line to run it on to the next line (the dashes show where)");
     case "offset":
-      return s.t === "offset" ? `Click the side the copy goes, at the distance shown, or type a distance and Enter${esc}` : "Click a line, rectangle or arc to copy";
+      return s.t === "offset" ? `${T("offsetSide", "Click the side the copy goes, at the distance shown, or type a distance and Enter")}${esc}` : T("offset", "Click a line, rectangle or arc to copy");
     case "erase":
-      return "Click something on the page to delete it (Undo brings it back)";
+      return T("erase", "Click something on the page to delete it (Undo brings it back)");
   }
 }
+
+/** The refusals a tool says (`say`), as message ids: the English text is what the state machine returns. */
+export const SAY_IDS: Record<string, string> = {
+  "That point is on the straight line: move off it to bend the arc": "paper.say.arcStraight",
+  "Click a point of the model: a corner or a middle (a marker shows when you're on one)": "paper.say.dimPoint",
+  "A dimension needs two points at least": "paper.say.dimTwo",
+  "Nothing there to delete": "paper.say.nothing",
+  "Click on a piece of paper line work": "paper.say.lineWork",
+  "Move away from the line to say how far the copy goes": "paper.say.offsetFar",
+  "Click a piece of paper line work to copy": "paper.say.copyWork",
+};

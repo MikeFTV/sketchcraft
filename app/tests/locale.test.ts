@@ -32,8 +32,8 @@ it("covers every English message in every catalog, with the same placeholders", 
   }
 });
 
-it("translates everything in French, Spanish, German, Portuguese and Simplified Chinese", () => {
-  for (const lang of ["fr", "es", "de", "pt", "zh"] as const) {
+it("translates everything in French, Spanish, German, Portuguese, Simplified Chinese and Japanese", () => {
+  for (const lang of ["fr", "es", "de", "pt", "zh", "ja"] as const) {
     expect(Object.values(LANGUAGE_TABLE[lang].catalog).every((text) => text !== null), lang).toBe(true);
   }
 });
@@ -47,6 +47,7 @@ it("starts from the system locale and honors the selected language", () => {
   expect(resolveLanguage("system", "zh-Hans-CN")).toBe("zh");
   expect(resolveLanguage("system", "zh-TW")).toBe("en");
   expect(resolveLanguage("zh", "en-GB")).toBe("zh");
+  expect(resolveLanguage("system", "ja-JP")).toBe("ja");
   expect(resolveLanguage("system", "fr-FR")).toBe("fr");
   expect(resolveLanguage("system", "fr-CA")).toBe("fr");
   expect(resolveLanguage("system", "es-ES")).toBe("es");
@@ -70,6 +71,11 @@ it("keeps the modifier hints for the Italian paint and eraser tools", () => {
 it("has Simplified Chinese words for the paint and eraser tools", () => {
   expect(translate("zh", "tool.paint")).toMatch(/油漆桶.*Ctrl.*Option.*Shift/);
   expect(translate("zh", "tool.erase")).toMatch(/橡皮擦.*Shift.*Ctrl.*软化/);
+});
+
+it("keeps the modifier hints for the Japanese paint and eraser tools", () => {
+  expect(translate("ja", "tool.paint")).toMatch(/ペイント.*Ctrl.*Option.*Shift/);
+  expect(translate("ja", "tool.erase")).toMatch(/消しゴム.*Shift.*Option.*Ctrl/);
 });
 
 it("keeps the modifier hints for the French and Spanish paint and eraser tools", () => {

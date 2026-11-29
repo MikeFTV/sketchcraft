@@ -91,6 +91,12 @@ export interface Cam {
 
 export interface ViewportApi {
   applyTyped: (text: string) => void;
+  /** Esc from the Value box: drop the operation in progress, as Esc in the view does */
+  cancelOp: () => void;
+  /** Tools › Solid Tools: the next two clicks on solids run `op` on them */
+  pickSolids: (op: string, label: string) => void;
+  /** Paste: hold a copy of these on the cursor with Move; a click puts it down */
+  grabCopy: (ids: number[]) => void;
   fit: () => void;
   fitSoon: () => void;
   /** frame this box (world corners), e.g. where most of an imported drawing is */
@@ -161,6 +167,8 @@ export interface Props {
   onHideHelp?: () => void;
   /** the view is put away (the Layout workspace covers it): it keeps everything but draws nothing and takes no keys */
   paused?: boolean;
+  /** View › Scroll wheel: what a wheel event is (auto: worked out from the events, viewport/wheel.ts) */
+  wheelMode?: import("./wheel").WheelMode;
   api: React.MutableRefObject<ViewportApi | null>;
   /** a plugin's tool in use (tool "plugin"): where its moves and clicks go,
    * what it draws, its hint, and the point its rubber band starts from */
@@ -241,7 +249,7 @@ export type Op =
   | { t: "free"; pts: THREE.Vector3[]; n: THREE.Vector3; o: THREE.Vector3 }
   /** Axes: the new origin, then the red direction, then green */
   | { t: "axes"; o: THREE.Vector3; x: THREE.Vector3 | null; cur: THREE.Vector3 }
-  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean }
+  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean }
   | { t: "offset"; face: FaceInfo; start: THREE.Vector3; d: number }
   /** Wall pull: the wall the picked face belongs to, and what the engine says moves with it */
   /** Room mode: dragging a room out between two ground corners (a, b); what the engine says about it (null: not asked yet) */
@@ -251,6 +259,8 @@ export type Op =
   /** Texture Paint: the material's picture being painted, the stroke's points so far, and the preview copy of the pixels */
   | { t: "tpaint"; mat: string; pts: [number, number, number][]; radius: number; erase: boolean; run: TPaintRun }
   | { t: "vpaint"; targets: number[]; pts: [number, number, number][]; radius: number; erase: boolean }
+  /** Eraser: press, drag over edges (each one marked), let go: all of them in one step */
+  | { t: "erase"; ids: number[]; marked: Set<number>; face: number | null; shift: boolean; soften: boolean }
   | { t: "move"; base: THREE.Vector3; ids: number[]; delta: THREE.Vector3; copy: boolean; vertex?: { far: THREE.Vector3[] } }
   | { t: "rotate"; center: THREE.Vector3; n: THREE.Vector3; ref: THREE.Vector3 | null; angle: number; ids: number[]; copy?: boolean }
   | { t: "scale"; center: THREE.Vector3; start: THREE.Vector3; factor: number; ids: number[] }
@@ -275,7 +285,7 @@ export interface LabelSpec {
 export type Last =
   | { t: "push"; face: number; d: number }
   | { t: "move"; ids: number[]; by: THREE.Vector3; copy: boolean }
-  | { t: "rotate"; ids: number[]; center: THREE.Vector3; n: THREE.Vector3; angle: number }
+  | { t: "rotate"; ids: number[]; center: THREE.Vector3; n: THREE.Vector3; angle: number; /** a copy was turned: the originals it was made from */ src?: number[] }
   | { t: "scale"; ids: number[]; center: THREE.Vector3; factor: number }
   /** a Tape Measure reading (typing its real length then resizes the model) */
   | { t: "tape"; d: number }

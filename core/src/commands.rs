@@ -1122,7 +1122,7 @@ impl Engine {
                 let was = if is_open { None } else { before.and_then(|b| b.expanded_count().ok()) };
                 match was {
                     Some(w) if n <= w => None,
-                    _ => Some(anyhow::anyhow!("the components in it would add up to about {n} edges and faces once every placement is counted (the limit is {limit}): a component placed many times inside a component placed many times multiplies. It was not done.")),
+                    _ => Some(anyhow::anyhow!("{}. It was not done, and the model is as it was.", self.model.too_big_text(n, limit))),
                 }
             }
             Ok(_) => None,
@@ -1261,7 +1261,7 @@ impl Engine {
                 Command::Place { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
                 Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
-                Command::SameAs { .. } | Command::Resize { .. } | Command::SetAxes { .. }
+                Command::SameAs { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),
             c @ (
                 Command::Hide { .. } | Command::Unhide { .. } | Command::Tag { .. } | Command::TagVisible { .. } |
