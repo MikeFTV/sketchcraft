@@ -69,13 +69,15 @@ struct Entry {
 /// What each file must read as. These are what the reader gives today for files SketchUp wrote, checked against
 /// the model each file holds; a change here is a change in what we import, so it should be deliberate.
 const CORPUS: [Entry; 8] = [
-    Entry { file: "v06-extruded-box.skp", version: "{6.0.1}", faces: 6, components: 1, placed: 1 },
+    // the box is a SketchUp group: it comes across as a group, so no component (#201)
+    Entry { file: "v06-extruded-box.skp", version: "{6.0.1}", faces: 6, components: 0, placed: 1 },
     Entry { file: "v06-screen-text.skp", version: "{6.0.1}", faces: 0, components: 0, placed: 0 },
     Entry { file: "v13-extruded-circle.skp", version: "{13.0.1}", faces: 26, components: 1, placed: 1 },
     Entry { file: "v15-materials.skp", version: "{15.0.0}", faces: 4, components: 1, placed: 1 },
     Entry { file: "v16-textured.skp", version: "{16.0.1}", faces: 5, components: 5, placed: 5 },
     Entry { file: "v20-model.skp", version: "{20.2.160}", faces: 63, components: 1, placed: 1 },
-    Entry { file: "v21-components.skp", version: "{21.0.0}", faces: 2453, components: 12, placed: 2 },
+    // two of its twelve definitions only hold other placements: they come across as groups (#201)
+    Entry { file: "v21-components.skp", version: "{21.0.0}", faces: 2453, components: 10, placed: 2 },
     Entry { file: "v22-soft-block.skp", version: "{22.0.0}", faces: 69, components: 1, placed: 1 },
 ];
 
@@ -187,12 +189,13 @@ fn corrupted_files_never_panic_hang_or_balloon() {
 /// SketchUp 6's `screentext.skp`: a model holding only a screen text ("Screentext", fixed to the window). It reads; the
 /// text is found and counted, and named in the summary, but not placed (a screen text has no point in the model).
 #[test]
-fn a_screen_text_is_read_counted_and_named_not_placed() {
+fn a_screen_text_is_read_counted_and_set_out_as_a_label() {
+    // SketchUp pins it to its window; SketchCraft has no such place, so it stands as a label (#200)
     let mut m = Model::default();
     let s = sketchcraft::skp::import(&mut m, &read("v06-screen-text.skp"), DVec3::ZERO, "t").expect("reads");
-    assert_eq!((s.dimensions, s.labels, s.skipped_annotations, s.screen_texts), (0, 0, 1, 1));
-    assert_eq!(s.skipped_labels, ["Screentext"]);
-    assert!(m.annotations.is_empty());
+    assert_eq!((s.dimensions, s.labels, s.skipped_annotations, s.screen_texts), (0, 1, 0, 1));
+    assert!(s.skipped_labels.is_empty());
+    assert!(matches!(&m.annotations[..], [sketchcraft::model::Annotation::Text { text, leader: None, .. }] if text == "Screentext"), "{:?}", m.annotations);
 }
 
 /// Every cut through the screen text's record (and a cut every 64 bytes elsewhere) reads or is refused, never panics.
@@ -203,7 +206,8 @@ fn every_truncation_of_the_screen_text_file_is_safe() {
     for n in (0..d.len()).filter(|n| n % 64 == 0 || (4100..4500).contains(n)) {
         let mut m = Model::default();
         if let Ok(s) = sketchcraft::skp::import(&mut m, &d[..n], DVec3::ZERO, "t") {
-            assert!(s.skipped_annotations <= 1 && m.annotations.is_empty(), "cut at {n}");
+            // at most the one screen text, set out as a label
+            assert!(s.skipped_annotations <= 1 && m.annotations.len() <= 1, "cut at {n}");
         }
     }
     assert!(t.elapsed() < Duration::from_secs(60), "{:?}", t.elapsed());

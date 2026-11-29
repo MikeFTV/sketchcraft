@@ -37,6 +37,7 @@
 //! Face records of textured faces carry 0x5dd/../0x2715 texture matrices;
 //! their scale gives the tile size. Edge flag bit 0x10 marks soft edges.
 
+use crate::geom;
 use crate::skp::{Entities, SkpFace, SkpFile};
 use anyhow::{bail, Context, Result};
 use glam::{DMat4, DVec3, DVec4};
@@ -393,7 +394,7 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
                 }
             }
             let outer = rings.remove(0);
-            out.faces.push(SkpFace { outer, holes: rings, material: material as u32 });
+            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, map: None, layer: 0 });
         }
     }
     // soft flags for the faces' edges, and loose lines
