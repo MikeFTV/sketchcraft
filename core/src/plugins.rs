@@ -408,7 +408,7 @@ fn write_plugin(id: &str, files: &[(String, Vec<u8>)]) -> Result<bool> {
     std::fs::create_dir_all(&root)?;
     let target = root.join(id);
     // write the new copy beside it first: if that fails, the old one is untouched
-    let staging = root.join(format!(".installing-{id}-{}", std::process::id()));
+    let staging = root.join(format!(".installing-{id}-{}", crate::par::process_id()));
     std::fs::remove_dir_all(&staging).ok();
     let written = (|| -> Result<()> {
         for (rel, b) in files {
@@ -439,7 +439,7 @@ fn write_plugin(id: &str, files: &[(String, Vec<u8>)]) -> Result<bool> {
 }
 
 fn set_aside(folder: &Path, id: &str) -> Result<PathBuf> {
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let stamp = crate::clock::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     // a fresh name, even twice in one second
     let mut away = dir().join(".removed").join(format!("{id}-{stamp}"));
     let mut n = 1;

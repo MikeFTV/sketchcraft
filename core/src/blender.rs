@@ -84,7 +84,7 @@ pub struct Job {
     pub png: PathBuf,
     pub blend: PathBuf,
     pub progress: Arc<Mutex<Progress>>,
-    pub started: std::time::Instant,
+    pub started: crate::clock::Instant,
     /// set once the process has ended: whether it went well
     pub ended: Option<Result<(), String>>,
 }
@@ -116,7 +116,7 @@ static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0)
 /// Write the model, the scene and the script to a new folder, and start Blender on them.
 pub fn start(s: Setup) -> Result<Job> {
     let n = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("sketchcraft-blender-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sketchcraft-blender-{}-{n}", crate::par::process_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).with_context(|| format!("couldn't make a folder for the render in {}", dir.display()))?;
     let glb = dir.join("model.glb");
@@ -160,7 +160,7 @@ pub fn start(s: Setup) -> Result<Job> {
             }
         });
     }
-    Ok(Job { child, dir, png, blend, progress, started: std::time::Instant::now(), ended: None })
+    Ok(Job { child, dir, png, blend, progress, started: crate::clock::Instant::now(), ended: None })
 }
 
 /// Take what a line of Blender's output says about progress.

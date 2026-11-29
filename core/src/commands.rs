@@ -240,11 +240,11 @@ pub struct Engine {
     /// what each copy of the model in the undo and redo lists measured, so a step is measured once, not on every command
     step_sizes: HashMap<(usize, usize, usize), usize>,
     /// an open batch: the model before it began, the revision then, and when
-    batch: Option<(Model, u64, std::time::Instant)>,
+    batch: Option<(Model, u64, crate::clock::Instant)>,
     /// whose the open batch is (see `BatchKind`)
     batch_kind: BatchKind,
     /// when a command last joined the open batch (an app-made batch that goes quiet is closed, see `BATCH_IDLE_APP`)
-    batch_last: Option<std::time::Instant>,
+    batch_last: Option<crate::clock::Instant>,
     /// counts batches, so an `end_batch` can say which one it means
     batch_seq: u64,
     /// what the plugin commands in the open batch have used so far: how many, and how much engine time
@@ -256,7 +256,7 @@ pub struct Engine {
     /// another client (the app, a plugin's run) was told to wait for an agent's batch and hasn't had its turn yet
     turn_waiting: bool,
     /// when an agent's batch last closed: while someone waits, the agent's next batch waits `BATCH_TURN` after it
-    agent_batch_ended: Option<std::time::Instant>,
+    agent_batch_ended: Option<crate::clock::Instant>,
     /// the model was opened with more geometry than the limit allows: it can be looked at and
     /// cut down, but nothing that adds geometry runs and it can't be saved until it is under
     pub oversize: bool,
@@ -489,7 +489,7 @@ impl Engine {
             limit = limit.min(crate::deadline::call_seconds().saturating_sub(self.batch_used.1));
         }
         self.limit_secs = limit.as_secs();
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         let r = match serde_json::from_value::<Command>(v) {
             // an agent's or a plugin's command (read-only ones too) runs under the engine-wide limit; the person's has none
             Ok(cmd) if self.untrusted => crate::deadline::command_scope(limit, || self.exec(cmd)),
@@ -605,7 +605,7 @@ impl Engine {
         if matches!(name, "begin_batch" | "end_batch" | "undo" | "redo") || !serde_json::from_value::<Command>(v.clone()).is_ok_and(|c| c.mutates()) {
             // an agent that is still reading is still at work on its batch
             if self.batch_kind == BatchKind::Agent && matches!(caller, Caller::Mcp(_)) {
-                self.batch_last = Some(std::time::Instant::now());
+                self.batch_last = Some(crate::clock::Instant::now());
             }
             return Ok(());
         }
@@ -626,7 +626,7 @@ impl Engine {
                 return Err(format!("Another client's batch is open (a plugin run or an agent's changes); try again when it has finished (at the latest in {} s).", self.batch_left().as_secs().max(1)));
             }
         }
-        self.batch_last = Some(std::time::Instant::now());
+        self.batch_last = Some(crate::clock::Instant::now());
         Ok(())
     }
 
@@ -638,19 +638,19 @@ impl Engine {
     #[doc(hidden)]
     pub fn expire_batch_for_test(&mut self) {
         if let Some(b) = self.batch.as_mut() {
-            b.2 = std::time::Instant::now() - BATCH_MAX - std::time::Duration::from_secs(1);
+            b.2 = crate::clock::Instant::now() - BATCH_MAX - std::time::Duration::from_secs(1);
         }
     }
 
     /// As if the open batch's owner sent its last command `secs` seconds ago.
     #[doc(hidden)]
     pub fn quiet_batch_for_test(&mut self, secs: u64) {
-        self.batch_last = Some(std::time::Instant::now() - std::time::Duration::from_secs(secs));
+        self.batch_last = Some(crate::clock::Instant::now() - std::time::Duration::from_secs(secs));
     }
 
     #[doc(hidden)]
     pub fn idle_batch_for_test(&mut self) {
-        self.batch_last = Some(std::time::Instant::now() - BATCH_IDLE_APP - std::time::Duration::from_secs(1));
+        self.batch_last = Some(crate::clock::Instant::now() - BATCH_IDLE_APP - std::time::Duration::from_secs(1));
     }
 
     /// Close a batch nobody closed in time (the page went away mid-run). True if one was closed.
@@ -665,7 +665,7 @@ impl Engine {
     /// Close a batch: everything since it began is ONE undo step.
     fn end_batch(&mut self) {
         if self.batch.is_some() && self.batch_kind == BatchKind::Agent {
-            self.agent_batch_ended = Some(std::time::Instant::now());
+            self.agent_batch_ended = Some(crate::clock::Instant::now());
         }
         let who = self.batch_origin.take();
         if let Some((before, rev, _)) = self.batch.take() {

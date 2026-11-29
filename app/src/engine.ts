@@ -264,6 +264,8 @@ export interface Reply {
 }
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
+/** the /try page: the engine is WebAssembly in a worker in this tab (wasmworker.ts), built with VITE_ENGINE=wasm */
+export const inWasm = !inTauri && import.meta.env.VITE_ENGINE === "wasm";
 /** the Android (later iOS) app: tablets for now; it doesn't update itself */
 export const onMobileApp = inTauri && /Android|iPhone|iPad/i.test(navigator.userAgent);
 const BRIDGE = `http://127.0.0.1:${import.meta.env.VITE_BRIDGE_PORT ?? 5175}`;
@@ -293,8 +295,61 @@ const noteRev = (r: Reply): Reply => {
   if (typeof r?.rev === "number") rev = r.rev;
   return r;
 };
+// ---- the /try page: the engine in a worker ----
+let worker: Worker | null = null;
+let nextId = 0;
+const waiting = new Map<number, { ok: (v: unknown) => void; bad: (e: Error) => void }>();
+function ask<T>(msg: Record<string, unknown>): Promise<T> {
+  if (!worker) {
+    worker = new Worker(new URL("./wasmworker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (ev: MessageEvent<{ id: number; result?: unknown; error?: string }>) => {
+      const w = waiting.get(ev.data.id);
+      waiting.delete(ev.data.id);
+      if (ev.data.error != null) w?.bad(new Error(ev.data.error));
+      else w?.ok(ev.data.result);
+    };
+  }
+  const id = ++nextId;
+  return new Promise<T>((ok, bad) => {
+    waiting.set(id, { ok: ok as (v: unknown) => void, bad });
+    worker!.postMessage({ id, ...msg });
+  });
+}
+// The model lives only in this tab: leaving with changes not downloaded asks first (the browser's own "Leave site?").
+let unsaved = false;
+if (inWasm) window.addEventListener("beforeunload", (e) => {
+  if (unsaved) e.preventDefault();
+});
+let lastRev = -1;
+
+/** A save or an export in the browser: what it wrote comes back with the reply, and goes to the browser's downloads. */
+function handOver(r: Reply): Reply {
+  if (typeof r.rev === "number" && r.rev !== lastRev) {
+    if (lastRev !== -1) unsaved = true;
+    lastRev = r.rev;
+  }
+  const files = r.files as { name: string; data: Uint8Array }[] | undefined;
+  if (!files) return r;
+  if (files.some((f) => /\.sketchcraft$/i.test(f.name))) unsaved = false;
+  delete r.files;
+  files.forEach((f, i) => {
+    const url = URL.createObjectURL(new Blob([f.data as BlobPart]));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = f.name.split("/").pop() ?? "download";
+    // a few files from one export (an .obj and its .mtl): one after another, or the browser keeps only the first
+    setTimeout(() => {
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    }, i * 300);
+  });
+  return r;
+}
+const wasmExec = (cmd: Record<string, unknown>, as: "ui" | "plugin", plugin: string | null = null) =>
+  ask<Reply>({ op: "exec", cmd, as, plugin }).then(handOver, (e: Error) => ({ ok: false, error: `SketchCraft's engine stopped: ${e.message}` }) as Reply);
+
 /** Run an engine command as the person using the app. */
-export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("exec", { cmd }) : http<Reply>("/exec", cmd)).then(noteRev);
+export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("exec", { cmd }) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or
@@ -302,9 +357,10 @@ export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("
  * through here, never through `exec`.
  */
 export const execPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
-  (inTauri ? invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null }) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
-export const loadScene = () => (inTauri ? invoke<Scene>("scene") : http<Scene>("/scene"));
-export const sync = () => (inTauri ? invoke<boolean>("sync") : http<boolean>("/sync"));
+  (inTauri ? invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null }) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
+export const loadScene = () => (inTauri ? invoke<Scene>("scene") : inWasm ? ask<Scene>({ op: "scene" }) : http<Scene>("/scene"));
+/** whether another program changed the model; in a browser tab nothing else can */
+export const sync = () => (inTauri ? invoke<boolean>("sync") : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
 
 /** The built-in library. `figure`: a scale figure (people, cyclists, flat cars), listed on its own. */
 export const ASSETS: readonly { key: string; name: string; figure?: boolean }[] = [

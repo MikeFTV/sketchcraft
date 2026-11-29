@@ -75,7 +75,7 @@ pub fn new_token() -> String {
         use std::hash::{BuildHasher, Hasher};
         for (i, chunk) in bytes.chunks_mut(8).enumerate() {
             let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-            h.write_u64(i as u64 ^ std::process::id() as u64);
+            h.write_u64(i as u64 ^ crate::par::process_id() as u64);
             chunk.copy_from_slice(&h.finish().to_le_bytes());
         }
     }

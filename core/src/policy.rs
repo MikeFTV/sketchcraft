@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn agents_stay_in_their_workspace() {
-        let base = std::env::temp_dir().join(format!("sc-policy-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("sc-policy-{}", crate::par::process_id()));
         std::fs::create_dir_all(base.join("ws")).unwrap();
         let ws = Workspace::at(base.join("ws"));
         let c = Caller::Mcp(ws);

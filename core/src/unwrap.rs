@@ -1795,7 +1795,7 @@ mod tests {
     #[test]
     fn many_islands_pack_on_shelves_quickly_inside_and_apart() {
         let items: Vec<Item> = (0..4000).map(|i| Item { w: 0.3 + (i % 7) as f64 * 0.1, h: 0.2 + (i % 5) as f64 * 0.15, rotatable: i % 2 == 0 }).collect();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         let used = check_packing(&items, &[], 0.002);
         assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
         assert!(used > 0.35, "{used}");
@@ -1827,12 +1827,12 @@ mod tests {
         let items: Vec<Item> = (0..400).map(|i| Item { w: 0.3 + (i % 7) as f64 * 0.1, h: 0.2 + (i % 5) as f64 * 0.15, rotatable: i % 2 == 0 }).collect();
         // the whole sheet, many times: nothing fits
         let full = vec![Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }; 40_000];
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert!(pack(&items, 0.0, &full).is_none());
         assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
         // many different big ones over most of it: an answer either way, and the same every time
         let big: Vec<Rect> = (0..40_000).map(|i| Rect { x: 0.0, y: 0.0, w: 0.6 + i as f64 * 1e-6, h: 0.9 - i as f64 * 1e-6 }).collect();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         let first = format!("{:?}", pack(&items, 0.0, &big));
         assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
         assert_eq!(first, format!("{:?}", pack(&items, 0.0, &big)));
