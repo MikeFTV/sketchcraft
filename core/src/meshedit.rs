@@ -9,6 +9,7 @@ use crate::meshsel::{is_quad, key, Topo};
 use crate::model::{Id, Model};
 use anyhow::{bail, Result};
 use glam::DVec3;
+use std::collections::{BTreeSet, HashMap};
 
 /// Most loops one `insert_loop` makes.
 pub const MAX_LOOPS: usize = 64;
@@ -109,5 +110,182 @@ impl Model {
         });
         self.active_group = was;
         r
+    }
+}
+
+/// Most faces one `inset` takes.
+pub const MAX_INSET_FACES: usize = 10_000;
+
+impl Model {
+    /// Inset faces by `distance` (inward, in their plane), joined to where they were by a border of new faces; with
+    /// `depth` the inset part also moves that far along the normal (+ out, - in) in the same step. Neighbouring faces
+    /// are inset as one region (no wall between them) unless `individual`, where each face gets its own border.
+    /// Returns (the inset faces, the border faces).
+    pub fn inset(&mut self, faces: &[Id], distance: f64, depth: f64, individual: bool) -> Result<(Vec<Id>, Vec<Id>)> {
+        if faces.is_empty() {
+            bail!("pick the faces to inset");
+        }
+        if faces.len() > MAX_INSET_FACES {
+            bail!("inset at most {MAX_INSET_FACES} faces at once");
+        }
+        if !(distance.is_finite() && distance > 0.0) || !depth.is_finite() {
+            bail!("the inset distance is a length greater than 0 (got {distance})");
+        }
+        let mut uniq: Vec<Id> = faces.to_vec();
+        uniq.sort_unstable();
+        uniq.dedup();
+        for f in &uniq {
+            if !self.faces.contains_key(f) {
+                bail!("{f} isn't a face: pick faces to inset");
+            }
+        }
+        self.check_unlocked(&uniq)?;
+        let group = self.faces[&uniq[0]].group;
+        if uniq.iter().any(|f| self.faces[f].group != group) {
+            bail!("the faces to inset are in different groups: inset them one group at a time");
+        }
+        let regions: Vec<Vec<Id>> = if individual { uniq.iter().map(|&f| vec![f]).collect() } else { vec![uniq.clone()] };
+        self.keep_closed(|m| {
+            let mut borders = vec![];
+            for r in &regions {
+                borders.extend(m.inset_region(r, distance, depth)?);
+            }
+            Ok((uniq.clone(), borders))
+        })
+    }
+
+    /// Inset one region of faces lying in one plane (see `inset`). Returns the border faces.
+    fn inset_region(&mut self, region: &[Id], d: f64, depth: f64) -> Result<Vec<Id>> {
+        let n = self.normal(region[0]);
+        if n.length_squared() < 0.5 {
+            bail!("face {} has no area to inset", region[0]);
+        }
+        let plane = self.p(self.faces[&region[0]].outer[0]).dot(n);
+        for &f in region {
+            let ok = self.normal(f).dot(n) > 1.0 - 1e-6 && self.faces[&f].loops().flatten().all(|&v| (self.p(v).dot(n) - plane).abs() < 1e-6);
+            if !ok {
+                bail!("inset a region of faces lying flat in one plane (face {f} isn't in the plane of face {}); turn on individual to inset each face on its own", region[0]);
+            }
+        }
+        // the region's outline: directed edges used once within it (the region lies to their left)
+        let mut uses: HashMap<(Id, Id), usize> = HashMap::new();
+        let mut owner: HashMap<(Id, Id), Id> = HashMap::new();
+        for &f in region {
+            for l in self.faces[&f].loops() {
+                for (a, b) in crate::model::pairs(l) {
+                    *uses.entry(key(a, b)).or_default() += 1;
+                    owner.insert((a, b), f);
+                }
+            }
+        }
+        let mut next: HashMap<Id, Id> = HashMap::new();
+        for (&(a, b), _) in owner.iter().filter(|((a, b), _)| uses[&key(*a, *b)] == 1) {
+            if next.insert(a, b).is_some() {
+                bail!("the faces to inset only touch at a corner there: inset them individually, or pick a region joined along its edges");
+            }
+        }
+        if next.is_empty() {
+            bail!("these faces close up on themselves (no outline to inset from)");
+        }
+        // chain the outline into loops
+        let mut loops: Vec<Vec<Id>> = vec![];
+        let mut left: BTreeSet<Id> = next.keys().copied().collect();
+        while let Some(&s) = left.iter().next() {
+            let mut lp = vec![s];
+            left.remove(&s);
+            let mut v = next[&s];
+            while v != s {
+                if !left.remove(&v) {
+                    bail!("the outline of the faces to inset doesn't close");
+                }
+                lp.push(v);
+                v = *next.get(&v).ok_or_else(|| anyhow::anyhow!("the outline of the faces to inset doesn't close"))?;
+            }
+            loops.push(lp);
+        }
+        // the inner points: each outline point moved inward by d, mitred
+        let mut moved: HashMap<Id, DVec3> = HashMap::new();
+        for lp in &loops {
+            let k = lp.len();
+            for i in 0..k {
+                let (a, b, c) = (self.p(lp[(i + k - 1) % k]), self.p(lp[i]), self.p(lp[(i + 1) % k]));
+                let (l1, l2) = (n.cross(b - a).normalize(), n.cross(c - b).normalize());
+                let m = (l1 + l2) * (d / (1.0 + l1.dot(l2)).max(0.2));
+                moved.insert(lp[i], b + m + n * depth);
+            }
+            // too far: an inner side turns round or vanishes
+            for i in 0..k {
+                let (a, b) = (lp[i], lp[(i + 1) % k]);
+                let (pa, pb) = (self.p(a), self.p(b));
+                let (qa, qb) = (moved[&a], moved[&b]);
+                if (qb - qa).dot(pb - pa) <= 1e-9 * (pb - pa).length().max(1.0) || (qb - qa).length() < 1e-7 {
+                    bail!("an inset of {d} m is too far for these faces: the inner outline folds over (try less)");
+                }
+            }
+        }
+        let inner: BTreeSet<Id> = region.iter().flat_map(|f| self.faces[f].loops().flatten().copied().collect::<Vec<_>>()).filter(|v| !moved.contains_key(v)).collect();
+        if depth != 0.0 {
+            // points inside the region ride along with it; they must belong to it alone
+            let outside = self.faces.iter().filter(|(k, _)| !region.contains(k)).any(|(_, f)| f.loops().flatten().any(|v| inner.contains(v)));
+            if outside {
+                bail!("a point inside these faces is also used by other faces, so they can't move by a depth: inset without a depth, or pick the faces around it too");
+            }
+        }
+        // the old edges inside the region that ran to the outline are replaced
+        let inner_edges: Vec<(Id, Id)> = uses.iter().filter(|(_, &u)| u >= 2).map(|(&e, _)| e).filter(|(a, b)| moved.contains_key(a) || moved.contains_key(b)).collect();
+        let group = self.faces[&region[0]].group;
+        // new points
+        let mut w: HashMap<Id, Id> = HashMap::new();
+        let mut order: Vec<Id> = moved.keys().copied().collect();
+        order.sort_unstable();
+        for v in order {
+            let id = self.new_id();
+            self.vertices.insert(id, crate::model::Vertex { p: moved[&v], group });
+            w.insert(v, id);
+        }
+        for &v in &inner {
+            if let Some(x) = self.vertices.get_mut(&v) {
+                x.p += n * depth;
+            }
+        }
+        // the region's faces now run through the inner points
+        for &f in region {
+            let face = self.faces.get_mut(&f).unwrap();
+            for l in std::iter::once(&mut face.outer).chain(face.holes.iter_mut()) {
+                for v in l.iter_mut() {
+                    if let Some(&x) = w.get(v) {
+                        *v = x;
+                    }
+                }
+            }
+            face.uv = None;
+            face.uv2 = None;
+            face.vcol = None;
+            let loops: Vec<Vec<Id>> = face.loops().cloned().collect();
+            for l in loops {
+                for (a, b) in crate::model::pairs(&l) {
+                    self.edge(a, b);
+                }
+            }
+        }
+        for (a, b) in inner_edges {
+            if let Some(e) = self.find_edge(a, b) {
+                if self.faces_using_edge(a, b).is_empty() {
+                    self.edges.remove(&e);
+                }
+            }
+        }
+        // the border: one quad per outline edge
+        let mut made = vec![];
+        for lp in &loops {
+            let k = lp.len();
+            for i in 0..k {
+                let (a, b) = (lp[i], lp[(i + 1) % k]);
+                let src = &self.faces[&owner[&(a, b)]];
+                let face = crate::model::Face { outer: vec![a, b, w[&b], w[&a]], material: src.material.clone(), group, tex: src.tex.clone(), ..Default::default() };
+                made.push(self.insert_face(face));
+            }
+        }
+        Ok(made)
     }
 }

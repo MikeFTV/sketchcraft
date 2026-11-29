@@ -260,3 +260,89 @@ fn insert_loop_refuses_an_edge_with_no_quads() {
     assert_eq!(r["ok"], false, "{r}");
     assert!(r["error"].as_str().unwrap().contains("quads"), "{r}");
 }
+
+// ----- #314 inset ------------------------------------------------------------------------------------------------
+
+#[test]
+fn inset_the_top_of_a_cube() {
+    let mut e = Engine::default();
+    let top = cube(&mut e);
+    let r = ok(&mut e, json!({"cmd":"inset","faces":[top],"distance":0.1}));
+    assert_eq!(ids(&r["border"]).len(), 4, "{r}");
+    assert!((e.model.face_area(top) - 0.64).abs() < 1e-9, "a 0.8 m square: {}", e.model.face_area(top));
+    assert_eq!(e.model.faces.len(), 10);
+    assert_eq!(bad_edges(&e), 0);
+    for b in ids(&r["border"]) {
+        assert!(e.model.normal(b).z > 0.999, "the border faces up with the top");
+    }
+    // one undo
+    ok(&mut e, json!({"cmd":"undo"}));
+    assert_eq!(e.model.faces.len(), 6);
+}
+
+#[test]
+fn inset_with_a_depth_makes_a_recess_and_stays_closed() {
+    let mut e = Engine::default();
+    let top = cube(&mut e);
+    ok(&mut e, json!({"cmd":"inset","faces":[top],"distance":0.2,"depth":-0.3}));
+    assert_eq!(bad_edges(&e), 0);
+    let zs: Vec<f64> = e.model.faces[&top].outer.iter().map(|v| p(&e, *v).z).collect();
+    assert!(zs.iter().all(|z| (z - 0.7).abs() < 1e-9), "{zs:?}");
+}
+
+#[test]
+fn two_neighbours_inset_as_a_region_or_one_by_one() {
+    // two squares side by side: as a region there's no wall between them
+    let mut e = Engine::default();
+    grid(&mut e, 1);
+    ok(&mut e, json!({"cmd":"rect","from":[1,0,0],"to":[2,1,0]}));
+    let fs: Vec<u32> = e.model.faces.keys().copied().collect();
+    assert_eq!(fs.len(), 2);
+    let r = ok(&mut e, json!({"cmd":"inset","faces":fs,"distance":0.1}));
+    assert_eq!(ids(&r["border"]).len(), 6, "the outline has 6 sides: {r}");
+    assert_eq!(e.model.faces.len(), 8);
+    // the edge between the two inset faces runs from y 0.1 to 0.9 at x 1
+    let mid = edge_near(&e, [1.0, 0.5, 0.0]);
+    let ed = &e.model.edges[&mid];
+    let (a, b) = (p(&e, ed.a), p(&e, ed.b));
+    assert!((a.x - 1.0).abs() < 1e-9 && (b.x - 1.0).abs() < 1e-9 && (a.y.min(b.y) - 0.1).abs() < 1e-9 && (a.y.max(b.y) - 0.9).abs() < 1e-9, "{a} {b}");
+    // nothing left dangling where the old shared edge was
+    assert!(e.model.edges.values().all(|ed| !e.model.faces_using_edge(ed.a, ed.b).is_empty()), "no loose edges");
+
+    // one by one: two separate insets, 4 borders each
+    let mut e = Engine::default();
+    grid(&mut e, 1);
+    ok(&mut e, json!({"cmd":"rect","from":[1,0,0],"to":[2,1,0]}));
+    let fs: Vec<u32> = e.model.faces.keys().copied().collect();
+    let r = ok(&mut e, json!({"cmd":"inset","faces":fs,"distance":0.1,"individual":true}));
+    assert_eq!(ids(&r["border"]).len(), 8, "{r}");
+    for f in fs {
+        assert!((e.model.face_area(f) - 0.64).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn inset_keeps_paint_and_refuses_too_far() {
+    let mut e = Engine::default();
+    let top = cube(&mut e);
+    ok(&mut e, json!({"cmd":"paint","ids":[top],"color":[0.1,0.5,0.9]}));
+    let r = ok(&mut e, json!({"cmd":"inset","faces":[top],"distance":0.1}));
+    let m = e.model.faces[&top].material.clone();
+    assert!(m.is_some());
+    assert!(ids(&r["border"]).iter().all(|b| e.model.faces[b].material == m));
+    let before = e.model.faces.len();
+    let bad = run(&mut e, json!({"cmd":"inset","faces":[top],"distance":0.5}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    assert_eq!(e.model.faces.len(), before, "a refused inset changes nothing");
+    assert_eq!(run(&mut e, json!({"cmd":"inset","faces":[top],"distance":-1}))["ok"], false);
+}
+
+#[test]
+fn inset_a_cylinder_cap() {
+    let mut e = Engine::default();
+    cylinder(&mut e, 16);
+    let cap = face_near(&e, [0.0, 0.0, 2.0]);
+    let r = ok(&mut e, json!({"cmd":"inset","faces":[cap],"distance":0.2,"depth":0.5}));
+    assert_eq!(ids(&r["border"]).len(), 16);
+    assert_eq!(bad_edges(&e), 0);
+}

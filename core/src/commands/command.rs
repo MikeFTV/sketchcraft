@@ -1032,6 +1032,17 @@ pub enum Command {
         #[serde(default = "one_step")]
         count: usize,
     },
+    /// Inset faces (Blender's I): each smaller copy sits `distance` in from its outline, joined to it by a border of
+    /// faces. Neighbouring faces inset as one region unless `individual`. `depth` also moves the inset part along the
+    /// normal (+ out, - in), so inset and push/pull happen in one step.
+    Inset {
+        faces: Vec<Id>,
+        distance: f64,
+        #[serde(default)]
+        depth: f64,
+        #[serde(default)]
+        individual: bool,
+    },
     /// The edge ring through an edge: the edges across from each other over a strip of quads. Read-only.
     SelectRing { edge: Id },
     /// Grow (or with `shrink`, shrink) a selection of faces, edges or points by `steps` (default 1): faces by the

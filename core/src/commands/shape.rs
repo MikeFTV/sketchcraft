@@ -9,6 +9,10 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Weld { edges } => json!({"curve": m.weld(&edges)?}),
+            Command::Inset { faces, distance, depth, individual } => {
+                let (faces, border) = m.inset(&faces, distance, depth, individual)?;
+                json!({"faces": faces, "border": border})
+            }
             Command::InsertLoop { edge, t, count } => {
                 m.check_unlocked(&[edge])?;
                 json!({"edges": m.insert_loop(edge, t, count)?})
