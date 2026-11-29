@@ -107,6 +107,10 @@ pub enum Command {
         #[serde(default = "up")]
         axis: [f64; 3],
         angle: f64,
+        /// leave `ids` where they are and make this many copies instead, the k-th turned k × `angle` (a radial array,
+        /// at most 360, one undo step)
+        #[serde(default)]
+        copies: usize,
     },
     /// Scale from `center`: one number for uniform, or [x, y, z].
     Scale { ids: Vec<Id>, center: [f64; 3], factor: Factor },

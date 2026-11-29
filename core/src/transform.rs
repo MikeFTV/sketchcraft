@@ -312,7 +312,31 @@ impl Model {
         }
         Ok(out)
     }
+
+    /// `count` copies turned round `center`, the k-th by k × `degrees` (a radial array: spokes, chairs round a table),
+    /// in one step. Bounded as `array` is.
+    pub fn rotate_array(&mut self, ids: &[Id], center: DVec3, axis: DVec3, degrees: f64, count: usize) -> Result<Vec<Id>> {
+        if count > MAX_ROTATED_COPIES {
+            bail!("a turned array makes at most {MAX_ROTATED_COPIES} copies");
+        }
+        if ids.len().saturating_mul(count) > 100_000 {
+            bail!("that array would make over 100,000 copies: use fewer items or a smaller count");
+        }
+        self.check_room(self.copy_cost(ids).saturating_mul(count))?;
+        let mut out = Vec::new();
+        let mut look = crate::model::Lookup::default();
+        let mut index = crate::model::CopyIndex::new(self);
+        for k in 1..=count {
+            let copy = self.duplicate_with(ids, DVec3::ZERO, &mut look, &mut index)?;
+            self.rotate(&copy, center, axis, degrees * k as f64)?;
+            out.extend(copy);
+        }
+        Ok(out)
+    }
 }
+
+/// The most copies one turned array makes (one a degree, all the way round)
+pub const MAX_ROTATED_COPIES: usize = 360;
 
 fn key(p: DVec3) -> [i64; 3] {
     [(p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64, (p.z * 1e6).round() as i64]
