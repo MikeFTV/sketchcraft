@@ -24,6 +24,11 @@ What changed in each SketchCraft release, newest first. The format follows
   of them: they all go, as one block along their average normal with walls only round its outline; hold Shift at
   that click to push each along its own normal. Typed distances work as for one face. Agents use `extrude_faces`.
   (#315)
+- **Tools › Mesh: merge, merge by distance, collapse, dissolve.** Merge the picked points (or the ends of picked edges)
+  at their centre; merge every point within 0.1 mm of another (for messy SketchUp, OBJ and FBX imports); collapse an
+  edge to a point; dissolve edges so the flat faces either side become one. Faces that end up with no area are removed
+  and bent ones are folded flat. Agents use `merge_vertices`, `merge_by_distance`, `collapse_edge` and `dissolve`.
+  (#316)
 
 ## [0.3.12] - 2026-11-28
 

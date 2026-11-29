@@ -195,6 +195,21 @@ await reload(18);
   check(raised.length === 3, `the three strips are at 2.5 m (${raised.length})`);
 }
 
+// ---- Tools › Mesh (#316): click a rectangle's diagonal, Dissolve edges: one face ----------------------------------
+await X({ cmd: 'new' });
+await X({ cmd: 'rect', from: [0, 0, 0], to: [4, 2, 0] });
+await X({ cmd: 'line', points: [[0, 0, 0], [4, 2, 0]] });
+await reload(2);
+{
+  const [x, y] = await screen([2, 1, 0]);
+  await p.mouse.click(x, y);
+  check(await until(async () => (await sel()).edges.length === 1), `a click picks the diagonal (${JSON.stringify(await sel())})`);
+  await p.getByRole('menubar').getByRole('menuitem', { name: 'Tools', exact: true }).click();
+  await p.getByRole('menuitem', { name: 'Mesh', exact: true }).click();
+  await p.locator('[data-action="mesh.dissolve"]').click();
+  check(await until(async () => (await pageScene(p)).faces.length === 1), `Tools › Mesh › Dissolve edges joins the two halves (${(await pageScene(p)).faces.length} faces)`);
+}
+
 check(problems.length === 0, `no page errors ${problems.join(' | ')}`);
 await b.close();
 console.log(failed ? `${failed} checks failed` : 'all checks passed');

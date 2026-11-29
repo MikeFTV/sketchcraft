@@ -214,6 +214,8 @@ export const MENUS: Menu[] = [
       tool("offset"),
       tool("inset"),
       tool("insertloop"),
+      // Mesh clean-up on the picked edges, faces or points (#316)
+      { label: "menu.mesh", items: [act("mesh.merge", "menu.mesh.merge"), act("mesh.mergeDistance", "menu.mesh.mergeDistance"), act("mesh.collapse", "menu.mesh.collapse"), act("mesh.dissolve", "menu.mesh.dissolve")] },
       SEP,
       tool("tape"),
       tool("dimension"),

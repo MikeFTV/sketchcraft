@@ -632,6 +632,20 @@ function ModelingApp() {
     const r = await exec({ cmd: "select_grow", ids: [...sel.faces, ...sel.edges], shrink });
     if (r.ok) setSel({ ...sel, faces: (r.faces as number[]) ?? [], edges: (r.edges as number[]) ?? [] });
   };
+  /** Tools › Mesh: tidy the picked geometry (merge points, merge near ones, collapse an edge, dissolve edges) */
+  const meshOp = async (op: "merge" | "mergeDistance" | "collapse" | "dissolve") => {
+    const ids = [...sel.faces, ...sel.edges];
+    const cmd =
+      op === "merge" ? { cmd: "merge_vertices", ids, at: "center" }
+      : op === "mergeDistance" ? { cmd: "merge_by_distance", ...(ids.length ? { ids } : {}) }
+      : op === "collapse" ? { cmd: "collapse_edge", edge: sel.edges[0] }
+      : { cmd: "dissolve", ids: sel.edges };
+    const r = await run(cmd);
+    if (!r.ok) return;
+    setSel(EMPTY);
+    if (op === "dissolve") say(tr("mesh.dissolved").replace("{n}", () => String(r.dissolved ?? 0)).replace("{left}", () => String(r.left ?? 0)));
+    else say(tr("mesh.merged").replace("{n}", () => String(r.merged ?? 0)));
+  };
   /** Make Component (SketchUp's G) from the selected faces and groups */
   const makeComponent = async () => {
     const ids = [...sel.faces, ...sel.groups];
@@ -912,6 +926,7 @@ function ModelingApp() {
       setSel(EMPTY);
       api.current?.pickSolids(op, label);
     },
+    mesh: (op) => void meshOp(op),
     setLanguage: setPreference,
     open: {
       restore: () => setShowRestore(true),
