@@ -12,6 +12,7 @@ export type Tool =
   | "position" | "lookaround" | "walk" | "zoomwindow" | "protractor"
   | "wall" | "wallpull" | "room" | "stairs" | "roof" | "column" | "door" | "window"
   | "smoove" | "stamp" | "drape" | "flipedge"
+  | "insertloop"
   | "plugin";
 
 /** Settings for the building-block tools (lengths in meters). */

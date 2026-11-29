@@ -12,6 +12,10 @@ What changed in each SketchCraft release, newest first. The format follows
   to add its ring (the edges across a strip of quads). **Edit › Grow selection** (⌘= / Ctrl+=) and **Shrink
   selection** (⌘- / Ctrl+-) take a step of neighbours. Agents use `select_loop`, `select_ring` and `select_grow`.
   (#312)
+- **Insert Loop on ordinary geometry.** **Tools › Insert Loop**: hover an edge to see the loop it would cut across
+  its strip of four-sided faces, click to cut it. Type a count first (`3`) for that many evenly spaced loops, or a
+  fraction (`0.25`) for one loop that far along. Round a pushed cylinder, along the sides of a box, across a grid;
+  closed solids stay closed, paint follows the split faces, and Undo is one step. Agents use `insert_loop`. (#313)
 
 ## [0.3.12] - 2026-11-28
 

@@ -200,7 +200,9 @@ export default function Viewport(props: Props) {
     fitted: boolean;
     fitNext: boolean;
     section: THREE.Plane | null;
-    segs: { circle: number; polygon: number; spline: number };
+    segs: { circle: number; polygon: number; spline: number; loop: number; loopT: number | null };
+    /** Insert Loop: the strip under the cursor (its ring of edges, in order) */
+    loopRing: { edge: number; ring: number[]; closed: boolean } | null;
     rightDown: { x: number; y: number; t: number; held: boolean } | null;
     /** when our context menu last opened, and when a right-drag pan last ended (performance.now) */
     menuAt: number;
@@ -214,7 +216,7 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS }, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -1511,7 +1513,7 @@ export default function Viewport(props: Props) {
     };
     let best: { id: number; d: number } | null = null;
     for (const ed of s.edgeList) {
-      if (ed.soft && !live.current.styles.xray && live.current.tool !== "flipedge") continue;
+      if (ed.soft && !live.current.styles.xray && live.current.tool !== "flipedge" && live.current.tool !== "insertloop") continue;
       // edges inside a closed group belong to the group: the click takes the group.
       // Flip edge is the exception: it works on terrain, which is always a group (like the other Sandbox tools)
       if (live.current.tool !== "flipedge" && selectableGroup(ed.group) != null) continue;
@@ -1636,6 +1638,46 @@ export default function Viewport(props: Props) {
     return l;
   }
 
+  /** Insert Loop: find the strip under the cursor (asks the engine for the edge's ring; read-only) */
+  const loopAsk = useRef(0);
+  function hoverLoop(he: number | null) {
+    const cur = st.current.loopRing;
+    if (he == null) {
+      if (cur) (st.current.loopRing = null), drawOverlay();
+      return;
+    }
+    if (cur?.edge === he) return;
+    const ask = ++loopAsk.current;
+    void exec({ cmd: "select_ring", edge: he }).then((r) => {
+      if (ask !== loopAsk.current || st.current.hoverEdge !== he || live.current.tool !== "insertloop") return;
+      st.current.loopRing = r.ok && Array.isArray(r.edges) && r.edges.length > 1 ? { edge: he, ring: r.edges as number[], closed: !!r.closed } : null;
+      drawOverlay();
+    });
+  }
+
+  /** Insert Loop's preview: the lines it would cut across the strip, at the typed count or fraction */
+  function loopCuts(s: Scene, ring: number[], closed: boolean): number[] {
+    const { loop, loopT } = st.current.segs;
+    const ts = loopT != null ? [loopT] : Array.from({ length: loop }, (_, k) => (k + 1) / (loop + 1));
+    const byId = new Map(s.edgeList.map((e) => [e.id, e]));
+    const ends: [Vec3, Vec3][] = [];
+    const d2 = (p: Vec3, q: Vec3) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+    for (const id of ring) {
+      const e = byId.get(id);
+      if (!e) return [];
+      const prev = ends[ends.length - 1];
+      // the same way round as the edge before it: its start nearer the previous start
+      ends.push(prev && d2(e.b, prev[0]) < d2(e.a, prev[0]) ? [e.b, e.a] : [e.a, e.b]);
+    }
+    const at = ([a, b]: [Vec3, Vec3], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const seg: number[] = [];
+    const n = ends.length;
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      for (const t of ts) seg.push(...at(ends[i], t), ...at(ends[(i + 1) % n], t));
+    }
+    return seg;
+  }
+
   function drawOverlay() {
     const T = t.current;
     const s = live.current.scene;
@@ -1672,6 +1714,11 @@ export default function Viewport(props: Props) {
     // Wall pull: the whole wall under the cursor, both sides, caps, top and bottom
     const wl = st.current.wall;
     if ((tool === "wallpull" || tool === "room") && wl?.plan && wl.scene === s && !st.current.op) T.overlay.add(overlayMesh(wallTriangles(wl.plan), 0.3));
+    const lr = st.current.loopRing;
+    if (tool === "insertloop" && lr && lr.edge === st.current.hoverEdge) {
+      const seg = loopCuts(s, lr.ring, lr.closed);
+      if (seg.length) T.overlay.add(lines(seg, ACCENT, false));
+    }
     const he = st.current.hoverEdge;
     if (he != null) {
       const seg: number[] = [];
@@ -2303,6 +2350,22 @@ export default function Viewport(props: Props) {
       return void (await commitMove());
     }
 
+    // Insert Loop: "3" cuts three evenly spaced loops on the next click, "0.25" one loop a quarter of the way along
+    if (L.tool === "insertloop") {
+      const n = Number(s);
+      if (Number.isInteger(n) && n >= 1 && n <= 64) {
+        st.current.segs.loop = n;
+        st.current.segs.loopT = null;
+        L.onToast(tl("vp.loopCount").replace("{n}", () => String(n)));
+      } else if (n > 0 && n < 1) {
+        st.current.segs.loop = 1;
+        st.current.segs.loopT = n;
+        L.onToast(tl("vp.loopAt").replace("{t}", () => String(n)));
+      }
+      st.current.loopRing = null;
+      drawOverlay();
+      return;
+    }
     // Curve: how many pieces between two clicked points ("24" or "24s")
     if (L.tool === "spline") {
       const m = /^(\d+)\s*s?$/i.exec(s);
@@ -3631,8 +3694,9 @@ export default function Viewport(props: Props) {
           setHint({ x: (q.x * 0.5 + 0.5) * r.width, y: (-q.y * 0.5 + 0.5) * r.height, label: translate(localeRef.current, "fixtures.snapHint"), kind: "face" });
         }
       } else setHint(null);
-      if (["select", "erase", "paint", "push", "offset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room"].includes(L.tool)) {
-        const he = ["select", "erase", "move"].includes(L.tool) ? pickEdge(e) : null;
+      if (["select", "erase", "paint", "push", "offset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
+        const he = ["select", "erase", "move", "insertloop"].includes(L.tool) ? pickEdge(e) : null;
+        if (L.tool === "insertloop") hoverLoop(he);
         const h = he == null ? pick(e) : null;
         const id = h ? h.owner : null;
         if (L.tool === "wallpull" || L.tool === "room") lookAtWall(h?.face ? h.owner : null, h?.point);
@@ -4034,6 +4098,14 @@ export default function Viewport(props: Props) {
       }
       return;
     };
+    const downInsertLoop = async ({ e, L }: DownArgs) => {
+      const he = pickEdge(e);
+      if (he == null) return L.onToast(tl("vp.clickLoopEdge"), true);
+      const { loop, loopT } = st.current.segs;
+      st.current.loopRing = null;
+      await run(loopT != null ? { cmd: "insert_loop", edge: he, t: loopT } : { cmd: "insert_loop", edge: he, count: loop });
+      return;
+    };
     const downFlipedge = async ({ e, L }: DownArgs) => {
       const he = pickEdge(e);
       if (he == null) return L.onToast(tl("vp.clickTriEdge"), true);
@@ -4341,6 +4413,8 @@ export default function Viewport(props: Props) {
           return downSmoove({ e, L: L as Live, E, op, sel });
         case "flipedge":
           return downFlipedge({ e, L: L as Live, E, op, sel });
+        case "insertloop":
+          return downInsertLoop({ e, L: L as Live, E, op, sel });
         case "column":
           return downColumn({ e, L: L as Live, E, op, sel });
         case "door":

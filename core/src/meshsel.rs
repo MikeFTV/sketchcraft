@@ -164,9 +164,15 @@ impl Model {
 
     /// The edge ring through `edge`: the edges across from each other over strips of quads.
     pub fn select_ring(&self, edge: Id) -> Result<Vec<Id>> {
+        Ok(self.select_ring_closed(edge)?.0)
+    }
+
+    /// The ring, in order along the strip, and whether it closes on itself (round a cylinder).
+    pub fn select_ring_closed(&self, edge: Id) -> Result<(Vec<Id>, bool)> {
         let group = self.edge_group(edge)?;
         let t = Topo::of(self, group);
         let mut out = vec![edge];
+        let mut closed = false;
         let mut seen: HashSet<Id> = HashSet::from([edge]);
         let first = t.faces_of(edge).to_vec();
         for (side, &f0) in first.iter().enumerate().take(2) {
@@ -177,6 +183,9 @@ impl Model {
                 }
                 let (a, b) = ends(self, e).unwrap();
                 let Some(o) = opposite(self, &t, f, a, b) else { break };
+                if o == edge {
+                    closed = true;
+                }
                 if !seen.insert(o) {
                     break;
                 }
@@ -189,8 +198,11 @@ impl Model {
                 e = o;
                 f = nf;
             }
+            if closed {
+                break;
+            }
         }
-        Ok(out)
+        Ok((out, closed))
     }
 
     /// Grow (or shrink) a selection by `steps`. Faces grow to the faces sharing a point with them, edges to the

@@ -136,7 +136,10 @@ impl Engine {
                 json!({"faces": faces, "edges": edges})
             }
             Command::SelectLoop { edge, face, toward } => json!({"edges": m.select_loop(edge, face, toward.map(v3))?}),
-            Command::SelectRing { edge } => json!({"edges": m.select_ring(edge)?}),
+            Command::SelectRing { edge } => {
+                let (edges, closed) = m.select_ring_closed(edge)?;
+                json!({"edges": edges, "closed": closed})
+            }
             Command::SelectGrow { ids, shrink, steps } => {
                 if steps > 1000 {
                     bail!("grow or shrink by at most 1000 steps at once");

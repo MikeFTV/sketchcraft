@@ -262,6 +262,12 @@ export const Icons = {
       <path d="M8 6v6m8-6v5" />
     </Svg>
   ),
+  insertloop: () => (
+    <Svg>
+      <path d="M3 6h18v12H3z" />
+      <path d="M12 6v12" strokeDasharray="2 2" />
+    </Svg>
+  ),
   flipedge: () => (
     <Svg>
       <path d="M4 18 12 5l8 13z" />

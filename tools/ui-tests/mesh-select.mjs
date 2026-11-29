@@ -105,6 +105,47 @@ await reload(49);
   check(await until(async () => (await sel()).edges.length === 8), `Option/Alt+Shift+click on an edge selects its ring (${(await sel()).edges.length} of 8)`);
 }
 
+// ---- Insert Loop (#313): Tools › Insert Loop, click a cylinder's side; type 3 and click a box's upright edge ---------
+const pickTool = async (name) => {
+  await p.getByRole('menubar').getByRole('menuitem', { name: 'Tools', exact: true }).click();
+  await p.locator('[data-action="tool:insertloop"]').click();
+};
+await X({ cmd: 'new' });
+const c2 = await X({ cmd: 'circle', center: [0, 0, 0], radius: 1, segments: 16 });
+await X({ cmd: 'pushpull', face: c2.face, distance: 2, toward: [0, 0, 1] });
+await reload(18);
+{
+  await pickTool();
+  const s = await pageScene(p);
+  const at = await eye();
+  const side = s.edgeList.filter((e) => Math.abs(e.a[2] - e.b[2]) > 1.9).sort((x, y) => dist(mid(x), at) - dist(mid(y), at))[0];
+  const [x, y] = await screen(mid(side));
+  await p.mouse.move(x - 2, y);
+  await p.mouse.move(x, y);
+  // the preview: the strip's cut lines are drawn before the click
+  check(await until(() => p.evaluate(() => window.__sketchcraft.current.loopRing?.ring.length === 16)), 'hovering a side edge previews the loop round all 16 sides');
+  await p.mouse.click(x, y);
+  check(await until(async () => (await pageScene(p)).faces.length === 34), `a click cuts it: 32 sides and 2 caps (${(await pageScene(p)).faces.length})`);
+  await p.keyboard.press('ControlOrMeta+z');
+  check(await until(async () => (await pageScene(p)).faces.length === 18), 'one Undo takes the loop back');
+}
+await X({ cmd: 'new' });
+const r2 = await X({ cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] });
+await X({ cmd: 'pushpull', face: r2.face, distance: 2, toward: [0, 0, 1] });
+await reload(6);
+{
+  await pickTool();
+  await p.keyboard.type('3');
+  await p.keyboard.press('Enter');
+  const s = await pageScene(p);
+  const at = await eye();
+  const upright = s.edgeList.filter((e) => Math.abs(e.a[2] - e.b[2]) > 1.9).sort((x, y) => dist(mid(x), at) - dist(mid(y), at))[0];
+  const [x, y] = await screen(mid(upright));
+  await p.mouse.move(x, y);
+  await p.mouse.click(x, y);
+  check(await until(async () => (await pageScene(p)).faces.length === 18), `typing 3 then clicking an upright edge cuts 3 loops round the box: 16 sides + 2 (${(await pageScene(p)).faces.length})`);
+}
+
 check(problems.length === 0, `no page errors ${problems.join(' | ')}`);
 await b.close();
 console.log(failed ? `${failed} checks failed` : 'all checks passed');

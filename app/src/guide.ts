@@ -162,6 +162,8 @@ export function guide(tool: Tool, c: GuideCtx, language: Language = "en"): Guide
       return g("Drape", "Select lines first, then click the terrain to lay them on it.", []);
     case "flipedge":
       return g("Flip Edge", "Click a diagonal between two triangles to swap it.", []);
+    case "insertloop":
+      return g(translate(language, "tool.insertloop").split(/[:：]/)[0], "Click an edge: a loop is cut across the strip of four-sided faces it runs through.", [["Type", "a count (3), then click: that many loops"], ["Type", "0.25, then click: one loop that far along"]]);
   }
   return g(tool, "", []);
 }

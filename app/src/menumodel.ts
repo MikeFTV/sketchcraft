@@ -212,6 +212,7 @@ export const MENUS: Menu[] = [
       tool("wallpull"),
       tool("followme"),
       tool("offset"),
+      tool("insertloop"),
       SEP,
       tool("tape"),
       tool("dimension"),
