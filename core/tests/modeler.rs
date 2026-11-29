@@ -498,3 +498,63 @@ fn merge_points_at_first_last_or_centre() {
     assert_eq!(run(&mut e, json!({"cmd":"merge_vertices","ids":[a],"at":"first"}))["ok"], false);
     assert_eq!(run(&mut e, json!({"cmd":"merge_by_distance","distance":5}))["ok"], false);
 }
+
+// ----- #317 knife ------------------------------------------------------------------------------------------------
+
+#[test]
+fn knife_corner_to_corner_across_a_box_front() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let before = e.model.faces.len();
+    let r = ok(&mut e, json!({"cmd":"knife","points":[[0,0,0],[1,0,1]]}));
+    assert!(!ids(&r["edges"]).is_empty(), "{r}");
+    assert_eq!(e.model.faces.len(), before + 1);
+    let front: Vec<u32> = e.model.faces.keys().copied().filter(|&f| e.model.faces[&f].outer.iter().all(|v| p(&e, *v).y.abs() < 1e-9)).collect();
+    assert_eq!(front.len(), 2);
+    assert!(front.iter().all(|f| e.model.faces[f].outer.len() == 3), "two triangles");
+    assert_eq!(bad_edges(&e), 0);
+}
+
+#[test]
+fn knife_across_the_top_and_down_a_side() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let before = e.model.faces.len();
+    // from the middle of the top's front edge, to the middle of its right edge, down the right side to its bottom edge
+    ok(&mut e, json!({"cmd":"knife","points":[[0.5,0,1],[1,0.5,1],[1,0.5,0]]}));
+    assert_eq!(e.model.faces.len(), before + 2, "the top and the right side are both split");
+    assert_eq!(bad_edges(&e), 0);
+    // across two neighbouring faces in one stroke: from the top's middle to the front's middle, via their edge
+    let mut e = Engine::default();
+    cube(&mut e);
+    let r = run(&mut e, json!({"cmd":"knife","points":[[0.2,0.5,1],[0.8,0,0.5]]}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(bad_edges(&e), 0);
+}
+
+#[test]
+fn a_cut_through_knife_splits_the_front_and_the_back() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let before = e.model.faces.len();
+    ok(&mut e, json!({"cmd":"knife","points":[[0,0,0.5],[1,0,0.5]],"through":true,"direction":[0,1,0]}));
+    assert_eq!(e.model.faces.len(), before + 2, "front and back each in two");
+    let back: Vec<u32> = e.model.faces.keys().copied().filter(|&f| e.model.faces[&f].outer.iter().all(|v| (p(&e, *v).y - 1.0).abs() < 1e-9)).collect();
+    assert_eq!(back.len(), 2);
+    assert_eq!(bad_edges(&e), 0);
+    // without through, only the front
+    let mut e = Engine::default();
+    cube(&mut e);
+    ok(&mut e, json!({"cmd":"knife","points":[[0,0,0.5],[1,0,0.5]]}));
+    assert_eq!(e.model.faces.len(), before + 1);
+}
+
+#[test]
+fn the_knife_refuses_points_off_the_model() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    assert_eq!(run(&mut e, json!({"cmd":"knife","points":[[0,0,0.5],[5,5,5]]}))["ok"], false);
+    assert_eq!(run(&mut e, json!({"cmd":"knife","points":[[0,0,0.5]]}))["ok"], false);
+    // the top and the bottom don't meet
+    assert_eq!(run(&mut e, json!({"cmd":"knife","points":[[0.5,0.5,1],[0.5,0.5,0]]}))["ok"], false);
+}

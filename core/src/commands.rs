@@ -1244,7 +1244,7 @@ impl Engine {
             ) => self.run_draw(c),
             c @ (
                 Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } | Command::ExtrudeFaces { .. } |
-                Command::MergeVertices { .. } | Command::MergeByDistance { .. } | Command::CollapseEdge { .. } | Command::Dissolve { .. } |
+                Command::MergeVertices { .. } | Command::MergeByDistance { .. } | Command::CollapseEdge { .. } | Command::Dissolve { .. } | Command::Knife { .. } |
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } |
                 Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |

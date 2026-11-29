@@ -12,6 +12,10 @@ impl Engine {
             Command::MergeVertices { ids, at } => merged(m.merge_vertices(&ids, at.as_deref().unwrap_or("center"))?),
             Command::MergeByDistance { ids, distance } => merged(m.merge_by_distance(ids.as_deref(), distance.unwrap_or(crate::meshedit::MERGE_DISTANCE))?),
             Command::CollapseEdge { edge } => merged(m.collapse_edge(edge)?),
+            Command::Knife { points, through, direction } => {
+                let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
+                json!({"edges": m.knife(&pts, through, direction.map(v3))?})
+            }
             Command::Dissolve { ids } => {
                 let (dissolved, left) = m.dissolve(&ids)?;
                 json!({"dissolved": dissolved, "left": left})

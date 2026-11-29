@@ -1071,6 +1071,16 @@ pub enum Command {
     CollapseEdge { edge: Id },
     /// Dissolve edges (the flat faces either side become one) and points (between two lines running straight on).
     Dissolve { ids: Vec<Id> },
+    /// Knife: cut faces along a line of points lying on them (straight across a face; through the shared edge between
+    /// neighbouring faces). `through`: also cut every face behind, swept along `direction` (the view; default into
+    /// the first face).
+    Knife {
+        points: Vec<[f64; 3]>,
+        #[serde(default)]
+        through: bool,
+        #[serde(default)]
+        direction: Option<[f64; 3]>,
+    },
     /// The edge ring through an edge: the edges across from each other over a strip of quads. Read-only.
     SelectRing { edge: Id },
     /// Grow (or with `shrink`, shrink) a selection of faces, edges or points by `steps` (default 1): faces by the

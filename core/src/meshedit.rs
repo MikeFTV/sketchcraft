@@ -643,3 +643,165 @@ impl Model {
         })
     }
 }
+
+/// Most points one `knife` cut takes.
+pub const MAX_KNIFE_POINTS: usize = 1000;
+
+impl Model {
+    /// The faces (in the open group) that `p` lies on, edges and corners included.
+    fn faces_at(&self, p: DVec3) -> Vec<Id> {
+        let g = self.active_group;
+        self.faces.iter().filter(|(_, f)| f.group == g && !f.hidden).filter_map(|(&k, f)| {
+            let outer = self.pts(&f.outer);
+            let n = crate::geom::newell(&outer);
+            if n.length_squared() < 0.5 || (p - outer[0]).dot(n).abs() > 1e-6 {
+                return None;
+            }
+            let (u, v) = crate::geom::basis(n);
+            let q = crate::geom::to2d(&[p], u, v)[0];
+            let on = crate::geom::inside_or_on(q, &crate::geom::to2d(&outer, u, v))
+                && !f.holes.iter().any(|h| crate::geom::inside(q, &crate::geom::to2d(&self.pts(h), u, v)));
+            on.then_some(k)
+        }).collect()
+    }
+
+    /// Knife: cut the faces under a line of points. Each point lies on a face; two points on one face cut straight
+    /// across it, two on neighbouring faces cut to the edge between them and on. `through` also cuts every face the
+    /// line sweeps across going along `direction` (the view; default: into the first face), so a cut across a box's
+    /// front splits its back too. Returns the new edges.
+    pub fn knife(&mut self, points: &[DVec3], through: bool, direction: Option<DVec3>) -> Result<Vec<Id>> {
+        if points.len() < 2 {
+            bail!("the knife needs two or more points");
+        }
+        if points.len() > MAX_KNIFE_POINTS {
+            bail!("the knife takes at most {MAX_KNIFE_POINTS} points");
+        }
+        if points.iter().any(|p| !p.is_finite()) {
+            bail!("knife points are numbers");
+        }
+        // each point's faces, worked out before anything is cut
+        let on: Vec<Vec<Id>> = points.iter().map(|&p| self.faces_at(p)).collect();
+        for (i, f) in on.iter().enumerate() {
+            if f.is_empty() {
+                bail!("knife point {} ({:.3}, {:.3}, {:.3}) isn't on a face", i + 1, points[i].x, points[i].y, points[i].z);
+            }
+        }
+        // the path over the surface: straight within a face, through the shared edge between two
+        let mut path: Vec<(DVec3, DVec3)> = vec![];
+        for i in 0..points.len() - 1 {
+            let (p, q) = (points[i], points[i + 1]);
+            if p.distance(q) < 1e-9 {
+                continue;
+            }
+            if on[i].iter().any(|f| on[i + 1].contains(f)) {
+                path.push((p, q));
+                continue;
+            }
+            // neighbouring faces: where the line between them crosses their shared edge
+            let mut via = None;
+            'find: for &a in &on[i] {
+                for &b in &on[i + 1] {
+                    let fa = &self.faces[&a];
+                    for (x, y) in fa.loops().flat_map(|l| crate::model::pairs(l)) {
+                        if self.faces[&b].uses_edge(x, y) {
+                            let (ex, ey) = (self.p(x), self.p(y));
+                            via = Some(closest_on_segment(ex, ey, p, q));
+                            break 'find;
+                        }
+                    }
+                }
+            }
+            let Some(x) = via else { bail!("knife points {} and {} are on faces that don't meet: add a point where the cut crosses between them", i + 1, i + 2) };
+            path.push((p, x));
+            path.push((x, q));
+        }
+        let dir = direction.filter(|d| d.length() > 1e-12).map(|d| d.normalize()).unwrap_or_else(|| -self.normal(on[0][0]));
+        // a through cut: every other face the sweep crosses, edge to edge (planned before cutting)
+        let mut extra: Vec<(DVec3, DVec3)> = vec![];
+        if through {
+            let g = self.active_group;
+            let fids: Vec<Id> = self.faces.iter().filter(|(_, f)| f.group == g && !f.hidden).map(|(&k, _)| k).collect();
+            for &(p, q) in &path {
+                let along = q - p;
+                let n = along.cross(dir);
+                if n.length() < 1e-12 {
+                    continue;
+                }
+                let u = along.normalize();
+                for &f in &fids {
+                    for (s, t) in self.sweep_cut(f, p, n.normalize(), u, along.length()) {
+                        if !path.iter().any(|&(a, b)| (a.distance(s) < 1e-7 && b.distance(t) < 1e-7) || (a.distance(t) < 1e-7 && b.distance(s) < 1e-7)) {
+                            extra.push((s, t));
+                        }
+                    }
+                }
+            }
+        }
+        self.keep_closed(|m| {
+            let mut made = vec![];
+            for &(a, b) in path.iter().chain(extra.iter()) {
+                if a.distance(b) > 1e-9 {
+                    made.extend(m.draw_line(a, b)?.edges);
+                }
+            }
+            Ok(made)
+        })
+    }
+
+    /// Where the plane through `p` with normal `n` cuts face `f` from one side of it to the other, within the band
+    /// `0 < (x - p)·u < len`. Pieces that end inside the face (where the band stops) are left out.
+    fn sweep_cut(&self, f: Id, p: DVec3, n: DVec3, u: DVec3, len: f64) -> Vec<(DVec3, DVec3)> {
+        let face = &self.faces[&f];
+        let fn_ = self.normal(f);
+        let line = fn_.cross(n);
+        if line.length() < 1e-9 {
+            return vec![];
+        }
+        let line = line.normalize();
+        // a point on both planes
+        let o0 = self.p(face.outer[0]);
+        let (d1, d2) = (n.dot(p), fn_.dot(o0));
+        let det = n.cross(fn_);
+        let base = (fn_.cross(det) * d1 + det.cross(n) * d2) / det.length_squared();
+        // where the face's outline crosses the line
+        let mut hits: Vec<f64> = vec![];
+        for l in face.loops() {
+            for (a, b) in crate::model::pairs(l) {
+                let (pa, pb) = (self.p(a), self.p(b));
+                let (sa, sb) = ((pa - p).dot(n), (pb - p).dot(n));
+                if (sa > 1e-9 && sb > 1e-9) || (sa < -1e-9 && sb < -1e-9) || (sa - sb).abs() < 1e-12 {
+                    continue;
+                }
+                let x = pa + (pb - pa) * (sa / (sa - sb));
+                hits.push((x - base).dot(line));
+            }
+        }
+        hits.sort_by(f64::total_cmp);
+        hits.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let mut out = vec![];
+        for w in hits.chunks(2) {
+            if let [s, t] = *w {
+                let (a, b) = (base + line * s, base + line * t);
+                let mid = (a + b) / 2.0;
+                let (ka, kb) = ((a - p).dot(u), (b - p).dot(u));
+                let inside = |k: f64| k > -1e-7 && k < len + 1e-7;
+                // wholly within the band, with some length across it, and really inside the face
+                if inside(ka) && inside(kb) && (a - b).length() > 1e-7 && (ka - kb).abs() > 1e-7 && self.faces_at(mid).contains(&f) {
+                    out.push((a, b));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The point of segment a-b nearest the line through p and q.
+fn closest_on_segment(a: DVec3, b: DVec3, p: DVec3, q: DVec3) -> DVec3 {
+    let (d1, d2, r) = (b - a, q - p, a - p);
+    let (aa, ee, f) = (d1.dot(d1), d2.dot(d2), d2.dot(r));
+    let c = d1.dot(r);
+    let bb = d1.dot(d2);
+    let denom = aa * ee - bb * bb;
+    let s = if denom.abs() < 1e-15 { 0.5 } else { ((bb * f - c * ee) / denom).clamp(0.0, 1.0) };
+    a + d1 * s
+}
