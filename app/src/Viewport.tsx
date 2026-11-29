@@ -3757,7 +3757,7 @@ export default function Viewport(props: Props) {
         }
       } else setHint(null);
       if (["select", "erase", "paint", "push", "offset", "inset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
-        const he = ["select", "erase", "move", "insertloop"].includes(L.tool) ? pickEdge(e) : null;
+        const he = ["select", "erase", "move", "insertloop"].includes(L.tool) || st.current.op?.t === "followme" ? pickEdge(e) : null;
         if (L.tool === "insertloop") hoverLoop(he);
         const h = he == null ? pick(e) : null;
         const id = h ? h.owner : null;
@@ -3997,12 +3997,31 @@ export default function Viewport(props: Props) {
       if (h?.face) st.current.op = { t: "offset", face: h.face, start: h.point.clone(), d: 0 };
       return;
     };
-    const downFollowme = async ({ e, L, sel }: DownArgs) => {
+    const downFollowme = async ({ e, L, sel, op }: DownArgs) => {
+      // profile first (#319): the profile was clicked, now the path: a loose line takes every line joined to it, a
+      // curve on a face just that curve; the profile is moved to the path's start, square to it
+      if (op?.t === "followme") {
+        const he = pickEdge(e);
+        if (he == null) return L.onToast(tl("vp.followPath"), true);
+        const on = await exec({ cmd: "connected", id: he });
+        const loose = on.ok && Array.isArray(on.faces) && on.faces.length === 0;
+        const whole = loose ? await exec({ cmd: "connected", id: he, all: true }) : null;
+        const edges = whole?.ok ? (whole.edges as number[]) : curveOf(he);
+        st.current.op = null;
+        clearPreview();
+        await run({ cmd: "follow_me", face: op.face.id, edges, align: true });
+        L.setSel(EMPTY);
+        return;
+      }
       const h = pick(e);
       if (!h?.face) return;
       if (sel.edges.length) await run({ cmd: "follow_me", face: h.face.id, edges: sel.edges });
       else if (sel.faces.length === 1 && sel.faces[0] !== h.face.id) await run({ cmd: "follow_me", face: h.face.id, around: sel.faces[0] });
-      else return L.onToast(tl("vp.selectPath"), true);
+      else {
+        // nothing picked: this is the profile; the path comes next
+        st.current.op = { t: "followme", face: h.face };
+        return L.onToast(tl("vp.followPath"));
+      }
       L.setSel(EMPTY);
       return;
     };

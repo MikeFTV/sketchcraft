@@ -43,7 +43,7 @@ export const TOOL_INFO: Record<Exclude<Tool, "place" | "plugin">, { name: string
   polygon: { name: "Polygon", key: "N" },
   push: { name: "Push / Pull", key: "P" },
   offset: { name: "Offset", key: "F" },
-  followme: { name: "Follow Me", key: "J" },
+  followme: { name: "Follow Me: sweep (extrude) a profile along a path", key: "J" },
   move: { name: "Move (Option/Ctrl to copy)", key: "M" },
   rotate: { name: "Rotate (Option/Ctrl to copy)", key: "Q" },
   scale: { name: "Scale", key: "S" },

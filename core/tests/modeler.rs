@@ -558,3 +558,24 @@ fn the_knife_refuses_points_off_the_model() {
     // the top and the bottom don't meet
     assert_eq!(run(&mut e, json!({"cmd":"knife","points":[[0.5,0.5,1],[0.5,0.5,0]]}))["ok"], false);
 }
+
+// ----- #319 Follow Me with the profile away from the path -----------------------------------------------------------
+
+#[test]
+fn a_circle_drawn_elsewhere_sweeps_a_closed_pipe_along_a_3d_polyline() {
+    let mut e = Engine::default();
+    ok(&mut e, json!({"cmd":"new"}));
+    // a 3D polyline, not on any face
+    let l = ok(&mut e, json!({"cmd":"line","points":[[0,0,0],[4,0,0],[4,3,0],[4,3,2]]}));
+    let edges = l["edges"].clone();
+    assert_eq!(edges.as_array().unwrap().len(), 3, "{l}");
+    // a circle somewhere else, facing up
+    let c = ok(&mut e, json!({"cmd":"circle","center":[10,10,5],"radius":0.2,"segments":12}))["face"].as_u64().unwrap();
+    let r = ok(&mut e, json!({"cmd":"follow_me","face":c,"edges":edges,"align":true}));
+    assert!(ids(&r["faces"]).len() >= 3 * 12, "{r}");
+    assert_eq!(bad_edges(&e), 0, "a clean closed pipe");
+    // the pipe starts at the polyline's start: a point of it sits 0.2 from (0,0,0) in the plane x = 0
+    assert!(e.model.vertices.values().any(|v| v.p.x.abs() < 1e-9 && (v.p.length() - 0.2).abs() < 1e-9));
+    // and nothing is left near where the circle was drawn
+    assert!(e.model.vertices.values().all(|v| v.p.distance(glam::DVec3::new(10.0, 10.0, 5.0)) > 1.0));
+}

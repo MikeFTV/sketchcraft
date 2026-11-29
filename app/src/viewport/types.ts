@@ -274,6 +274,7 @@ export type Op =
   /** Curve: the points clicked so far (a smooth curve goes through them) and the plane they are on */
   | { t: "spline"; pts: THREE.Vector3[]; n: THREE.Vector3; cur: THREE.Vector3 }
   | { t: "knife"; pts: THREE.Vector3[]; cur: THREE.Vector3 }
+  | { t: "followme"; face: FaceInfo }
   | { t: "stairs"; at: THREE.Vector3; cur: THREE.Vector3 };
 
 export interface LabelSpec {

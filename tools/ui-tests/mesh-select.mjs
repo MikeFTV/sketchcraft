@@ -47,6 +47,9 @@ const reload = async (faces) => {
   await p.waitForSelector('.viewport canvas');
   await p.locator('.views button', { hasText: 'fit' }).first().click();
   await until(async () => (await pageScene(p)).faces.length === faces);
+  await wait(300);
+  // fit again now the model is in (the first fit can come before it)
+  await p.locator('.views button', { hasText: 'fit' }).first().click();
   await wait(400);
   await p.keyboard.press('Space'); // Select
 };
@@ -230,6 +233,29 @@ await reload(6);
   await click([2, 2, 2]);
   await p.keyboard.press('Enter');
   check(await until(async () => (await pageScene(p)).faces.length === 7), `Enter cuts the top corner to corner: 7 faces (${(await pageScene(p)).faces.length})`);
+}
+
+// ---- Follow Me (Sweep) (#319): a 3D polyline, a circle elsewhere, J, click the circle, click the line: a pipe --------
+await X({ cmd: 'new' });
+await X({ cmd: 'line', points: [[0, 0, 0], [4, 0, 0], [4, 3, 0], [4, 3, 2]] });
+await X({ cmd: 'circle', center: [-3, -3, 0], radius: 0.3, segments: 12 });
+// Zoom Extents frames faces only: a small face past the line's far end keeps the line in view
+await X({ cmd: 'rect', from: [6, 5, 0], to: [6.3, 5.3, 0] });
+await reload(2);
+{
+  await p.keyboard.press('Shift+S');
+  await p.locator('.palette input').fill('sweep');
+  check(/Follow Me/.test(await p.locator('.palette li').first().innerText().catch(() => '')), 'searching "sweep" finds Follow Me');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('j');
+  const [cx, cy] = await screen([-3, -3, 0]);
+  await p.mouse.move(cx, cy);
+  await p.mouse.click(cx, cy);
+  await wait(600); // a second click this soon would be a double-click
+  const [lx, ly] = await screen([4, 3, 1]);
+  await p.mouse.move(lx, ly);
+  await p.mouse.click(lx, ly);
+  check(await until(async () => (await pageScene(p)).faces.length >= 3 * 12 + 3), `click the circle, then the line: a pipe along all three pieces (${(await pageScene(p)).faces.length} faces)`);
 }
 
 check(problems.length === 0, `no page errors ${problems.join(' | ')}`);

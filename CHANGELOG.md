@@ -33,6 +33,11 @@ What changed in each SketchCraft release, newest first. The format follows
   A cut runs straight across each face and on over the edge into the next. **Shift+Enter** cuts through, splitting
   every face behind along the view as well. Backspace takes the last point back, Esc cancels. Solids stay closed.
   Agents use `knife`. (#317)
+- **Follow Me is easier to find and use.** It's named **Follow Me: sweep (extrude) a profile along a path**, so
+  searching for "sweep" or "extrude" finds it. With nothing picked, click the profile first and then the path: a line,
+  arc or curve that needn't touch the profile (a loose line takes every line joined to it). The profile moves to the
+  path's start, square to it, so a circle drawn anywhere and a 3D polyline make a clean closed pipe. Selecting the
+  path first still works, as in SketchUp. Agents use `follow_me` with `align: true`. (#319)
 
 ## [0.3.12] - 2026-11-28
 

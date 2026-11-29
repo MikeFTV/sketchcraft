@@ -84,7 +84,9 @@ export function guide(tool: Tool, c: GuideCtx, language: Language = "en"): Guide
     case "offset":
       return busy ? g("Offset", "Move in or out, then click.", [TYPE, ESC]) : g("Offset", "Click a face to draw a copy of its outline inside (or outside) it.", []);
     case "followme":
-      return g("Follow Me", "Select the path first (edges, or a face to go around), then click the profile face to sweep it along.", []);
+      return c.op === "followme"
+        ? g("Follow Me (Sweep)", "Now click the path: a line, an arc or a curve. The profile moves to its start if it isn't there.", [ESC])
+        : g("Follow Me (Sweep)", "Click the profile face, then the path. Or select the path first (edges, or a face to go around), then click the profile.", []);
     case "move":
       if (busy) return g("Move", "Click where it goes.", [["Type", "a distance, then Enter"], ["Option / Ctrl", "leave a copy (then type x5)"], LOCK, ESC]);
       return g("Move", c.selected ? "Click a point on the selection to pick it up there." : "Click something to grab it, or a corner to move just that point; the faces around it follow.", [["Option / Ctrl", "copy instead of move"]]);

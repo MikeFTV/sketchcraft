@@ -34,7 +34,7 @@ DRAW
 - offset {face, distance}: + inward (new face inside), - outward (ring).
 MODIFY
 - pushpull {face, distance}: + out along normal, - in. Faces in a bigger surface carve recesses.
-- follow_me {face, points | edges | around:faceId}: sweep a profile (cornice, trim, eave).
+- follow_me {face, points | edges | around:faceId, align?}: sweep a profile (cornice, trim, eave, pipe); align:true first moves the profile to the path's start, square to it (it needn't touch the path).
 - move {ids, by}; rotate {ids, center, axis?=[0,0,1], angle(deg)}; scale {ids, center, factor: n | [x,y,z]}. Moving an edge/vertex reshapes faces (raise a ridge line for a gable; bent faces auto-fold).
 - duplicate {ids, by}; array {ids, by, count}; copy {group, by}; delete {ids}; reverse {ids}; paint {ids, color:[r,g,b] 0..1}
 ORGANIZE

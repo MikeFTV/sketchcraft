@@ -78,9 +78,12 @@ pub enum Command {
     },
     /// Offset a face's outline: + inward (new face inside), - outward (ring).
     Offset { face: Id, distance: f64 },
-    /// Sweep a profile face along a path: `points`, `edges`, or `around` a face's outline.
+    /// Sweep a profile face along a path: `points`, `edges`, or `around` a face's outline (Follow Me, "sweep").
+    /// `align`: first move the profile to the path's nearer end, square to it (it needn't touch the path).
     FollowMe {
         face: Id,
+        #[serde(default)]
+        align: bool,
         #[serde(default)]
         points: Option<Vec<[f64; 3]>>,
         #[serde(default)]
