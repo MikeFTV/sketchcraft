@@ -1154,6 +1154,7 @@ export default {
   "toolbar.plugin": "{name} (estensione)",
   "toolbar.moreActive": "{name} e altri {n} strumenti",
   "toolbar.more": "Altri {n} strumenti: digita per trovarne uno",
+  "toolbar.rows": "Righe della barra degli strumenti: trascina per aggiungerne o toglierne, doppio clic per tutti gli strumenti",
   "toolbar.moreLabel": "+{n} altri",
   "toolbar.moreDialog": "Altri strumenti",
   "toolbar.typeToFind": "Digita per trovare uno strumento…",

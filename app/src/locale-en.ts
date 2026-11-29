@@ -1153,6 +1153,7 @@ export default {
   "toolbar.plugin": "{name} (plugin)",
   "toolbar.moreActive": "{name}, and {n} more tools",
   "toolbar.more": "{n} more tools: type to find one",
+  "toolbar.rows": "Tool bar rows: drag for more or fewer, double-click for every tool",
   "toolbar.moreLabel": "+{n} more",
   "toolbar.moreDialog": "More tools",
   "toolbar.typeToFind": "Type to find a tool…",

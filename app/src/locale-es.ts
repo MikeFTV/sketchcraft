@@ -1154,6 +1154,7 @@ export default {
   "toolbar.plugin": "{name} (extensión)",
   "toolbar.moreActive": "{name} y {n} herramientas más",
   "toolbar.more": "{n} herramientas más: escribe para encontrar una",
+  "toolbar.rows": "Filas de la barra de herramientas: arrastra para más o menos, doble clic para todas las herramientas",
   "toolbar.moreLabel": "+{n} más",
   "toolbar.moreDialog": "Más herramientas",
   "toolbar.typeToFind": "Escribe para encontrar una herramienta…",

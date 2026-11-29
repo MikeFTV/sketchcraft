@@ -1154,6 +1154,7 @@ export default {
   "toolbar.plugin": "{name} (Plugin)",
   "toolbar.moreActive": "{name} und {n} weitere Werkzeuge",
   "toolbar.more": "{n} weitere Werkzeuge: tippen, um eines zu finden",
+  "toolbar.rows": "Zeilen der Werkzeugleiste: ziehen für mehr oder weniger, Doppelklick für alle Werkzeuge",
   "toolbar.moreLabel": "+{n} weitere",
   "toolbar.moreDialog": "Weitere Werkzeuge",
   "toolbar.typeToFind": "Tippen, um ein Werkzeug zu finden…",

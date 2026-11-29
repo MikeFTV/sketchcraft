@@ -50,3 +50,68 @@
   margin: 4px 4px;
   background: var(--line);
 }
+
+/* the tool bar in more than one row (#338): each row its own strip, the bar as wide as its widest row */
+.toolbar.rows {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.tool-row {
+  display: flex;
+  align-items: center;
+}
+
+/* beside the Paint tool, the color it paints with (#338) */
+.tool-group .chip {
+  align-self: center;
+  justify-self: center;
+  margin: 0 3px;
+}
+
+/* the edge to drag for more or fewer rows; along the top or bottom of the window the bar is in the flow */
+.app .toolbar:has(> .toolbar-grip):not([data-grow="up"]) {
+  position: relative;
+  inset: auto;
+}
+
+.toolbar-grip {
+  position: absolute;
+  left: 50%;
+  width: 56px;
+  height: 7px;
+  margin-left: -28px;
+  border-radius: 4px;
+  cursor: row-resize;
+  touch-action: none;
+  background: transparent;
+
+  &::after {
+    content: "";
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: 2px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+
+  &:hover::after,
+  &:focus-visible::after {
+    background: var(--accent);
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  .toolbar[data-grow="up"] > & {
+    top: -1px;
+  }
+
+  .toolbar[data-grow="down"] > & {
+    bottom: -1px;
+  }
+}

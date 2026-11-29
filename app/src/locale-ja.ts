@@ -1154,6 +1154,7 @@ export default {
   "toolbar.plugin": "{name}（拡張機能）",
   "toolbar.moreActive": "{name}、ほか {n} 個のツール",
   "toolbar.more": "ほか {n} 個のツール：入力して探せます",
+  "toolbar.rows": "ツールバーの行数: ドラッグで増減、ダブルクリックですべてのツール",
   "toolbar.moreLabel": "ほか {n} 個",
   "toolbar.moreDialog": "その他のツール",
   "toolbar.typeToFind": "入力してツールを探す…",

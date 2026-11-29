@@ -49,6 +49,7 @@ const SUITES = [
   ['menu-bar', 'tools/ui-tests/menu-bar.mjs', 420],
   ['mesh-select', 'tools/ui-tests/mesh-select.mjs', 240],
   ['panel-resize', 'tools/ui-tests/panel-resize.mjs', 180],
+  ['toolbar-rows', 'tools/ui-tests/toolbar-rows.mjs', 180],
   ['small-tools', 'tools/ui-tests/small-tools.mjs', 420],
   ['cut-plan', 'tools/ui-tests/cut-plan.mjs', 300],
   ['cnc-joinery', 'tools/ui-tests/cnc-joinery.mjs', 300],

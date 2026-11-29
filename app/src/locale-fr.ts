@@ -1154,6 +1154,7 @@ export default {
   "toolbar.plugin": "{name} (extension)",
   "toolbar.moreActive": "{name}, et {n} autres outils",
   "toolbar.more": "{n} autres outils : tapez pour en trouver un",
+  "toolbar.rows": "Rangées de la barre d’outils : faites glisser pour en ajouter ou en retirer, double-cliquez pour tous les outils",
   "toolbar.moreLabel": "+{n} autres",
   "toolbar.moreDialog": "Autres outils",
   "toolbar.typeToFind": "Tapez pour trouver un outil…",

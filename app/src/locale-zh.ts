@@ -1154,6 +1154,7 @@ export default {
   "toolbar.plugin": "{name}（插件）",
   "toolbar.moreActive": "{name}，以及另外 {n} 个工具",
   "toolbar.more": "另外 {n} 个工具：输入以查找",
+  "toolbar.rows": "工具栏行数：拖动增减，双击显示全部工具",
   "toolbar.moreLabel": "另外 {n} 个",
   "toolbar.moreDialog": "更多工具",
   "toolbar.typeToFind": "输入以查找工具…",
