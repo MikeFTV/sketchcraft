@@ -71,7 +71,7 @@ struct CallMode {
     lost: bool,
     /// somebody else's save is in the file and what the call did since couldn't be set aside, so it is not written (yet)
     held_back: bool,
-    last_flush: std::time::Instant,
+    last_flush: crate::clock::Instant,
     /// exactly what the call last wrote to the file (None: nothing since the model it is measured from)
     written: Option<Vec<u8>>,
     /// what the call changed in the file before somebody else's save was loaded, one entry per such save (oldest first)
@@ -221,7 +221,7 @@ pub fn doc_path(var: Option<std::ffi::OsString>, testing: bool, home: Option<Pat
         return PathBuf::from(p);
     }
     if testing {
-        return std::env::temp_dir().join(format!("sketchcraft-test-{}", std::process::id())).join("live.sketchcraft");
+        return std::env::temp_dir().join(format!("sketchcraft-test-{}", crate::par::process_id())).join("live.sketchcraft");
     }
     home.unwrap_or_else(|| PathBuf::from(".")).join("Documents/SketchCraft/live.sketchcraft")
 }
@@ -410,7 +410,7 @@ impl Live {
 
     fn set_notice(&mut self, text: String) {
         self.notice = Some(text);
-        self.notice_at = Some(SystemTime::now());
+        self.notice_at = Some(crate::clock::system_now());
         self.notice_repair = None;
     }
 
@@ -496,7 +496,7 @@ impl Live {
     /// modes). The name is taken with "create new" (an existing file, or a link, even a dangling one, is never followed or
     /// written over: the next number is tried), and a model name too long to carry the suffix gets a shortened one.
     fn open_side_file(&self, kind: &str, ext: &str) -> Result<(std::fs::File, PathBuf), String> {
-        let t = epoch(SystemTime::now());
+        let t = epoch(crate::clock::system_now());
         let stem = self.doc.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "live".into());
         let dir = self.doc.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let mut last = String::from("no free name");
@@ -861,7 +861,7 @@ impl Live {
             flushed: false,
             lost: false,
             held_back: false,
-            last_flush: std::time::Instant::now(),
+            last_flush: crate::clock::Instant::now(),
             written: None,
             segs: vec![],
             base: None,
@@ -877,7 +877,7 @@ impl Live {
             return;
         }
         let (ran_for, first_write) = (c.last_flush.elapsed(), !c.flushed);
-        c.last_flush = std::time::Instant::now();
+        c.last_flush = crate::clock::Instant::now();
         c.pending = false;
         let (start_weight, destructive) = (c.start_weight, c.destructive);
         if !self.persist || self.engine.read_only.is_some() || self.engine.in_batch() {
@@ -1294,7 +1294,7 @@ impl Live {
         let Some(dir) = self.doc.parent().map(|d| d.join("Backups")) else {
             return;
         };
-        let now = SystemTime::now();
+        let now = crate::clock::system_now();
         let timed_due = self.last_backup.is_none_or(|t| now.duration_since(t).unwrap_or_default() >= BACKUP_EVERY);
         if (force.is_none() && !timed_due) || !self.doc.is_file() {
             return;
@@ -1417,10 +1417,10 @@ impl Live {
             }
         } else if std::fs::File::open(&self.doc).is_ok() {
             // readable now (a file that is only still unreadable costs nothing to look at again): try it, but not more than every few seconds
-            if self.retry_after.is_some_and(|t| SystemTime::now() < t) {
+            if self.retry_after.is_some_and(|t| crate::clock::system_now() < t) {
                 return;
             }
-            self.retry_after = Some(SystemTime::now() + Duration::from_secs(5));
+            self.retry_after = Some(crate::clock::system_now() + Duration::from_secs(5));
             let now = stamp(&self.doc);
             if self.take_theirs(false, "The model file can be read again.", Whose::Person) {
                 self.seen = now;
@@ -1442,7 +1442,7 @@ impl Live {
         }
         let p = self.agent_note_path();
         let old: Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-        let now = epoch(SystemTime::now());
+        let now = epoch(crate::clock::system_now());
         let n = old["saves"].as_u64().unwrap_or(0).saturating_add(1);
         let first = old["first"].as_u64().unwrap_or(now);
         let _ = crate::safety::write_atomic(&p, json!({"saves": n, "first": first, "last": now}).to_string().as_bytes());
@@ -1465,7 +1465,7 @@ impl Live {
         };
         let _ = std::fs::remove_file(&p);
         let (n, last) = (v["saves"].as_u64().unwrap_or(1), v["last"].as_u64().unwrap_or(0));
-        let ago = epoch(SystemTime::now()).saturating_sub(last);
+        let ago = epoch(crate::clock::system_now()).saturating_sub(last);
         let when = if ago < 90 { "just now".to_string() } else if ago < 5400 { format!("{} minutes ago", ago / 60) } else if ago < 172_800 { format!("{} hours ago", ago / 3600) } else { format!("{} days ago", ago / 86_400) };
         self.set_notice(format!(
             "Agent changed this model: {n} save{} by an AI agent, the last {when}. They aren't in your Undo list (an agent's steps belong to its own session); File > Restore from backup... has the version from before.",
@@ -1492,7 +1492,7 @@ impl Live {
             // stays for as long as the model is open this way
             s["notice"] = json!(crate::format::NOTICE);
         } else if let (Some(n), Some(at)) = (&self.notice, self.notice_at) {
-            if SystemTime::now().duration_since(at).unwrap_or_default() < NOTICE_FOR || self.blocked || self.dirty || self.engine.oversize || self.sticky.as_ref().is_some_and(|p| p.exists()) {
+            if crate::clock::system_now().duration_since(at).unwrap_or_default() < NOTICE_FOR || self.blocked || self.dirty || self.engine.oversize || self.sticky.as_ref().is_some_and(|p| p.exists()) {
                 s["notice"] = json!(n);
                 if let Some((r, what)) = &self.notice_repair {
                     r.add_to(&mut s["notice_repair"]);
@@ -1512,7 +1512,7 @@ impl Live {
     /// Everything the person can restore from: backups (newest first), then work set aside and copies of
     /// unreadable files (newest first).
     fn restorable(&self) -> Vec<Value> {
-        let t = epoch(SystemTime::now());
+        let t = epoch(crate::clock::system_now());
         let dir = self.doc.parent().map(|d| d.join("Backups")).unwrap_or_default();
         let mut items: Vec<Value> = vec![];
         let mut all: Vec<Backup> = backups::list(&dir, &self.stem(), t);

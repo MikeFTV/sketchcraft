@@ -14,8 +14,28 @@ const BRIDGE_PORT = Number(env.VITE_BRIDGE_PORT ?? 5175);
 // which only happens in a throwaway tombstone checkout. A normal run never touches that file.
 const tombstones = env.SKETCHCRAFT_TOMB_LOG ? [(await import("../tools/tombstones/vite-plugin.mjs")).default()] : [];
 
+// The /try page's build (tools/web/build.mjs): the engine is WebAssembly in a worker, and the page gets the desktop
+// app's content security policy, plus 'wasm-unsafe-eval' so the engine can start (and framing by the site itself).
+const web = env.VITE_ENGINE === "wasm";
+const webCsp = {
+  name: "sketchcraft-web-csp",
+  apply: "build" as const,
+  transformIndexHtml: () => [
+    {
+      tag: "meta",
+      attrs: {
+        "http-equiv": "Content-Security-Policy",
+        content: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'",
+      },
+      injectTo: "head-prepend" as const,
+    },
+  ],
+};
+
 export default defineConfig({
-  plugins: [react(), bridgeToken(PORT), devCsp(PORT, BRIDGE_PORT), ...tombstones],
+  plugins: [react(), bridgeToken(PORT), devCsp(PORT, BRIDGE_PORT), ...(web ? [webCsp] : []), ...tombstones],
+  // the engine's worker imports modules (wasmengine.ts, wasi.ts)
+  worker: { format: "es" },
   // the app's version, shown in the File menu (kept equal to tauri.conf.json's)
   // and the people thanked in Help > About, read from git history (contributors.mjs; [] without history)
   define: { __APP_VERSION__: JSON.stringify(pkg.version), __CONTRIBUTORS__: JSON.stringify(readContributors()) },

@@ -27,8 +27,8 @@ impl Engine {
                     self.turn_waiting = false;
                 }
                 self.batch_kind = if self.untrusted { BatchKind::Agent } else { BatchKind::Fresh };
-                self.batch_last = Some(std::time::Instant::now());
-                self.batch = Some((self.model.clone(), self.revision, std::time::Instant::now()));
+                self.batch_last = Some(crate::clock::Instant::now());
+                self.batch = Some((self.model.clone(), self.revision, crate::clock::Instant::now()));
                 self.batch_seq += 1;
                 self.batch_used = (0, std::time::Duration::ZERO);
                 self.batch_dead = false;

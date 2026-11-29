@@ -477,7 +477,7 @@ fn overhangs(faces: &[PFace], min_z: f64, angle_deg: f64) -> Overhangs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use crate::clock::Instant;
 
     /// A closed box as six quad faces (two triangles each), `thick` along z.
     fn add_box(faces: &mut Vec<PFace>, x: f64, y: f64, thick: f64) {

@@ -519,7 +519,7 @@ pub struct Model {
     /// A time limit for the work in progress (never saved): set by a command that can be slow on a big model,
     /// checked inside the expensive loops (`over_deadline`), so the limit holds end to end.
     #[serde(skip)]
-    pub deadline: Option<std::time::Instant>,
+    pub deadline: Option<crate::clock::Instant>,
     /// Ids an operation moved or split, for anchors on sheets to follow (never saved; `Engine::exec` settles and clears it)
     #[serde(skip)]
     pub remaps: Vec<crate::anchors::Remap>,
@@ -942,11 +942,11 @@ impl Model {
 
     /// True once the deadline set by the command in progress has passed.
     pub fn over_deadline(&self) -> bool {
-        self.deadline.is_some_and(|d| std::time::Instant::now() >= d) || crate::deadline::over()
+        self.deadline.is_some_and(|d| crate::clock::Instant::now() >= d) || crate::deadline::over()
     }
 
     /// The earliest of the command's own limit and the engine-wide one (see `deadline`), for work that runs on another thread.
-    pub fn effective_deadline(&self) -> Option<std::time::Instant> {
+    pub fn effective_deadline(&self) -> Option<crate::clock::Instant> {
         match (self.deadline, crate::deadline::current()) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -958,7 +958,7 @@ impl Model {
     pub fn with_deadline<T>(&mut self, limit: Option<std::time::Duration>, f: impl FnOnce(&mut Model) -> T) -> T {
         let before = self.deadline;
         if let Some(l) = limit {
-            let d = std::time::Instant::now() + l;
+            let d = crate::clock::Instant::now() + l;
             self.deadline = Some(before.map_or(d, |b| b.min(d)));
         }
         let r = f(self);

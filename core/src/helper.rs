@@ -5,7 +5,8 @@
 use std::io::Read;
 use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// Longest an output stream is kept (the rest is read and dropped, so a chatty helper can't fill memory or block).
 const KEEP: usize = 1 << 20;

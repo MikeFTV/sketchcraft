@@ -746,7 +746,7 @@ fn denoise(color: &[Vec3], albedo: &[Vec3], normal: &[Vec3], w: usize, h: usize)
         let src = &src;
         // rows in parallel: each thread fills its own band of `light`
         let lim = crate::deadline::current();
-        std::thread::scope(|s| {
+        crate::par::scope(|s| {
             for (band, out) in light.chunks_mut(rows_per * w).enumerate() {
                 s.spawn(move || {
                     crate::deadline::adopt(lim);
@@ -884,7 +884,7 @@ fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> (
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
     let rows: Vec<usize> = (0..h).collect();
     let chunk = h.div_ceil(threads * 4);
-    std::thread::scope(|s| {
+    crate::par::scope(|s| {
         let mut parts: Vec<(&mut [Vec3], &mut [Vec3], &mut [Vec3], &mut [f32], &[usize])> = Vec::new();
         let (mut c, mut a, mut n, mut sk, mut rr) = (&mut color[..], &mut albedo[..], &mut normal[..], &mut skyc[..], &rows[..]);
         while !rr.is_empty() {

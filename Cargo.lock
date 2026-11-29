@@ -3775,6 +3775,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sketchcraft-web"
+version = "0.3.12"
+dependencies = [
+ "serde_json",
+ "sketchcraft-core",
+]
+
+[[package]]
 name = "skrifa"
 version = "0.42.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
