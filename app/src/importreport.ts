@@ -56,7 +56,7 @@ export function importedLines(rep: ImportReport, t?: (id: string) => string): { 
   const out: { key: string; text: string }[] = [];
   // `t` (the UI language) is optional: without it the lines are English
   const L = (id: string, en: string, vars: Record<string, string | number>) =>
-    Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, String(v)), t ? t(id) : en);
+    Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, () => String(v)), t ? t(id) : en);
   const cnt = (k: string) => n(k).toLocaleString();
   const labels = () => L(n("labels") === 1 ? "importrep.labelOne" : "importrep.labelMany", plural(n("labels"), "label"), { n: cnt("labels") });
   if (n("faces")) out.push({ key: "faces", text: L(n("faces") === 1 ? "importrep.geometryOne" : "importrep.geometryMany", `Geometry: ${plural(n("faces"), "face")}`, { n: cnt("faces") }) });

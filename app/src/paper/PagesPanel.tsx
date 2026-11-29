@@ -28,7 +28,7 @@ function Thumb({ s }: { s: SheetInfo }) {
 
 export function PagesPanel({ L }: { L: LayoutState }) {
   const { t } = useLocale();
-  const n$ = (id: string, v: Record<string, string | number>) => Object.entries(v).reduce((s, [k, x]) => s.replace(`{${k}}`, String(x)), t(id));
+  const n$ = (id: string, v: Record<string, string | number>) => Object.entries(v).reduce((s, [k, x]) => s.replace(`{${k}}`, () => String(x)), t(id));
   const { sheets, page } = L;
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);

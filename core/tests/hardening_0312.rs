@@ -40,3 +40,26 @@ fn a_turned_array_is_bounded() {
     assert_eq!(r["ok"], false, "{r}");
     assert_eq!(e.model.faces.len(), 1);
 }
+
+/// "Undo, if the model is still at revision N": the app takes back its own last step (to make an array of it) only while
+/// nothing else changed the model since: an agent's or another client's work is never undone in its place.
+#[test]
+fn undo_if_rev_leaves_someone_elses_work_alone() {
+    let dir = std::env::temp_dir().join(format!("sc-ifrev-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut l = sketchcraft::live::Live::open(dir.join("m.sketchcraft"));
+    let mine = l.exec(&json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    let rev = mine["rev"].as_u64().expect("replies carry the model's revision");
+    // someone else (an agent, a plugin, another program) draws next
+    let theirs = l.exec_as(&sketchcraft::policy::Caller::Plugin, &json!({"cmd": "rect", "from": [3, 0, 0], "to": [4, 1, 0]}));
+    assert_eq!(theirs["ok"], true, "{theirs}");
+    let r = l.exec(&json!({"cmd": "undo", "if_rev": rev}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert_eq!(l.engine.model.faces.len(), 2, "their rectangle is still there, and so is mine");
+    // with the revision as it is now, it undoes
+    let now = r["rev"].as_u64().unwrap();
+    let r = l.exec(&json!({"cmd": "undo", "if_rev": now}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(l.engine.model.faces.len(), 1);
+    std::fs::remove_dir_all(&dir).ok();
+}

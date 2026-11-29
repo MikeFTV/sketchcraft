@@ -2336,7 +2336,9 @@ export default function Viewport(props: Props) {
       // a radial array: x5 makes five copies a step apart, /5 fills the angle with five
       const n = multN;
       const step = mult[3] ? last.angle / n : last.angle;
-      await L.run({ cmd: "undo" });
+      // only while the model is still as that step left it (the engine checks: an agent or another program may have
+      // changed it since); refused, nothing is undone and nothing is made
+      if (!(await L.run({ cmd: "undo", if_rev: st.current.lastAt })).ok) return;
       const ids = await rotatedCopies(last.src, last.center, last.n, step, n);
       if (ids) remember({ ...last, ids });
       return;
@@ -2344,7 +2346,9 @@ export default function Viewport(props: Props) {
     if (mult && last?.t === "move" && last.copy) {
       const n = multN;
       const by = mult[3] ? last.by.clone().divideScalar(n) : last.by.clone();
-      await L.run({ cmd: "undo" });
+      // only while the model is still as that step left it (the engine checks: an agent or another program may have
+      // changed it since); refused, nothing is undone and nothing is made
+      if (!(await L.run({ cmd: "undo", if_rev: st.current.lastAt })).ok) return;
       const r = await run({ cmd: "array", ids: copyable(last.ids), by: arr(by), count: n });
       // retyping the count right away ("x3", then "x5") undoes this array and makes the new one
       if (r.ok) remember(last);
@@ -2457,7 +2461,9 @@ export default function Viewport(props: Props) {
     }
     // nothing in progress: retype the last push / move / rotate / scale
     if (!last || (["push", "move"].includes(last.t) && !lens.length)) return;
-    await L.run({ cmd: "undo" });
+    // only while the model is still as that step left it (the engine checks: an agent or another program may have
+      // changed it since); refused, nothing is undone and nothing is made
+      if (!(await L.run({ cmd: "undo", if_rev: st.current.lastAt })).ok) return;
     if (last.t === "push") {
       if (!lens.length) return;
       await run({ cmd: "pushpull", face: last.face, distance: lens[0] });

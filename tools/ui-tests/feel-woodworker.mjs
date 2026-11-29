@@ -141,6 +141,20 @@ await story('spokes: Rotate a copy, then x5', async () => {
   await type('x3');
   s = await scene();
   check(s.faces.length === 13, `"x3" after drawing something else does nothing: the rectangle stays (${s.faces.length} faces)`);
+  // and when someone else (an agent, another window) draws after the copy: "x3" leaves their work alone too
+  await key('q');
+  await p.keyboard.down('Alt');
+  await click([0, 0, 0]);
+  await p.keyboard.up('Alt');
+  await click([2, 0, 0]);
+  await move([1.4, 1.4, 0]);
+  await type('60');
+  s = await until((s) => s.faces.length >= 19);
+  const before = s.faces.length;
+  await X({ cmd: 'rect', from: [-6, -6, 0], to: [-5, -5, 0] }); // straight to the engine, as another client would
+  await type('x3');
+  s = await scene();
+  check(s.faces.length === before + 1, `"x3" after someone else drew: their rectangle stays and no copies are made (${before} -> ${s.faces.length} faces)`);
 });
 
 await story('an edge profile with Follow Me', async () => {

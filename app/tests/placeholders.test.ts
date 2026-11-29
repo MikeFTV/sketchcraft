@@ -17,13 +17,14 @@ describe("filling a sentence's {placeholders}", () => {
     expect(sentence.replace("{tag}", name)).not.toBe(`Select all on tag "Walls$'(END) $&"`);
   });
 
-  it('every .replace("{x}", ...) in the app gives its value as a function', () => {
+  it('every .replace("{x}", ...) and .replace(`{${k}}`, ...) in the app gives its value as a function', () => {
     const bad: string[] = [];
     for (const f of files(SRC)) {
       const text = fs.readFileSync(f, "utf8");
       // the value is a plain expression (not "() =>") right after the placeholder; a few app-made values (its own
       // version number) are allowed by name
-      for (const m of text.matchAll(/\.replace\(\s*["'`]\{\w+\}["'`]\s*,(?!\s*\(\)\s*=>)\s*([^)\n]{0,60})/g)) {
+      // a literal "{x}", or one built from a variable (`{${k}}`); replace or replaceAll
+      for (const m of text.matchAll(/\.replace(?:All)?\(\s*(?:["'`]\{\w+\}["'`]|`\{\$\{\w+\}\}`)\s*,(?!\s*\(\)\s*=>)\s*([^)\n]{0,60})/g)) {
         if (/^String\(await getVersion\(/.test(m[1])) continue;
         bad.push(`${path.relative(SRC, f)}: ${m[0].slice(0, 80)}`);
       }

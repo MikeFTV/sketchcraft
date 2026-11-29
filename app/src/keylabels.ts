@@ -57,7 +57,7 @@ export const REASON_ENGLISH = Object.keys(REASONS);
 
 /** an import's "left out" reason (made in sketchupkeys.ts / keymap.ts), in the language */
 export function whyText(why: string, t: T, defs: CommandDef[] = []): string {
-  const fill = (id: string, vars: Record<string, string>) => Object.entries(vars).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), t(id));
+  const fill = (id: string, vars: Record<string, string>) => Object.entries(vars).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, () => v), t(id));
   let m: RegExpExecArray | null;
   if ((m = /^“(.*)” isn't a key I know$/s.exec(why))) return fill("keys.why.notKeyIKnow", { v: m[1] });
   if ((m = /^“(.*)” isn't a key$/s.exec(why))) return fill("keys.why.notKey", { v: m[1] });
