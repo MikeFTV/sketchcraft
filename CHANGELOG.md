@@ -44,7 +44,6 @@ What changed in each SketchCraft release, newest first. The format follows
   to get it. The script Blender runs, `blender_render.py`, ships with the app and is short and commented. Glass and
   glowing materials now export to .glb as glass and lights, so they read right in Blender and other glTF viewers.
   (#318)
-
 - **File › Render with Blender…** opens the Render window and starts Blender's render of the current view right away
   (the same as its Render with Blender button). (#318)
 - **Side panels can be resized.** Drag a side panel's inner edge (the Outliner, the Entity Info side, the Vertical
@@ -55,7 +54,12 @@ What changed in each SketchCraft release, newest first. The format follows
   back to one row. The rows are kept between sessions. (#338)
 - **The paint color sits beside the Paint Bucket** in the tool bar, in every layout, so the tool and the color it
   paints with are together. (#338)
+
 ### Fixed
+- **Submenus show again in the desktop app.** In 0.3.12 the View menu grew taller than a laptop-height window, so it
+  scrolls, and the Mac app's web view (WebKit, as in Safari) didn't draw a submenu opened from a scrolled menu. Every
+  View submenu stayed invisible, so **View › Language** couldn't be changed, nor Workspaces, Face style, Background,
+  Toolbar layout or Scroll wheel. Submenus are now drawn on their own, outside the menu they open from.
 - **Zoom Extents shows loose lines too.** A line with no face near it (a path for Follow Me, a sketch) could end up
   off-screen after Zoom Extents, which only looked at faces. Lines now count, for the whole model and for a selection.
 
