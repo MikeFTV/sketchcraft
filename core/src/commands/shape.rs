@@ -9,6 +9,14 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Weld { edges } => json!({"curve": m.weld(&edges)?}),
+            Command::ExtrudeFaces { faces, distance, mode } => {
+                let individual = match mode.as_deref() {
+                    None | Some("region") => false,
+                    Some("individual") => true,
+                    Some(o) => bail!("mode is region or individual (got {o:?})"),
+                };
+                json!({"walls": m.extrude_faces(&faces, distance, individual)?, "faces": faces})
+            }
             Command::Inset { faces, distance, depth, individual } => {
                 let (faces, border) = m.inset(&faces, distance, depth, individual)?;
                 json!({"faces": faces, "border": border})

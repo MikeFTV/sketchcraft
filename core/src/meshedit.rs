@@ -156,12 +156,18 @@ impl Model {
 
     /// Inset one region of faces lying in one plane (see `inset`). Returns the border faces.
     fn inset_region(&mut self, region: &[Id], d: f64, depth: f64) -> Result<Vec<Id>> {
-        let n = self.normal(region[0]);
+        self.lift_region(region, d, depth, None)
+    }
+
+    /// Move a region of faces by `depth` (inset first by `d` in their plane, when `along` is None; else straight along
+    /// `along` with no inset, for extruding), with a wall of new faces on each edge of its outline. Returns the walls.
+    fn lift_region(&mut self, region: &[Id], d: f64, depth: f64, along: Option<DVec3>) -> Result<Vec<Id>> {
+        let n = along.unwrap_or_else(|| self.normal(region[0]));
         if n.length_squared() < 0.5 {
             bail!("face {} has no area to inset", region[0]);
         }
         let plane = self.p(self.faces[&region[0]].outer[0]).dot(n);
-        for &f in region {
+        for &f in region.iter().filter(|_| along.is_none()) {
             let ok = self.normal(f).dot(n) > 1.0 - 1e-6 && self.faces[&f].loops().flatten().all(|&v| (self.p(v).dot(n) - plane).abs() < 1e-6);
             if !ok {
                 bail!("inset a region of faces lying flat in one plane (face {f} isn't in the plane of face {}); turn on individual to inset each face on its own", region[0]);
@@ -209,8 +215,12 @@ impl Model {
             let k = lp.len();
             for i in 0..k {
                 let (a, b, c) = (self.p(lp[(i + k - 1) % k]), self.p(lp[i]), self.p(lp[(i + 1) % k]));
-                let (l1, l2) = (n.cross(b - a).normalize(), n.cross(c - b).normalize());
-                let m = (l1 + l2) * (d / (1.0 + l1.dot(l2)).max(0.2));
+                let m = if d == 0.0 {
+                    DVec3::ZERO
+                } else {
+                    let (l1, l2) = (n.cross(b - a).normalize(), n.cross(c - b).normalize());
+                    (l1 + l2) * (d / (1.0 + l1.dot(l2)).max(0.2))
+                };
                 moved.insert(lp[i], b + m + n * depth);
             }
             // too far: an inner side turns round or vanishes
@@ -287,5 +297,84 @@ impl Model {
             }
         }
         Ok(made)
+    }
+}
+
+/// Most faces one `extrude_faces` takes.
+pub const MAX_EXTRUDE_FACES: usize = 10_000;
+
+impl Model {
+    /// Push/Pull several faces at once by `distance` (+ out, - in). Region: faces that share edges move together as one
+    /// block along their average normal, with walls only round the block's outline. Individual: each face along its
+    /// own normal, with its own walls. Returns the walls made.
+    pub fn extrude_faces(&mut self, faces: &[Id], distance: f64, individual: bool) -> Result<Vec<Id>> {
+        if faces.is_empty() {
+            bail!("pick the faces to push or pull");
+        }
+        if faces.len() > MAX_EXTRUDE_FACES {
+            bail!("push or pull at most {MAX_EXTRUDE_FACES} faces at once");
+        }
+        if !distance.is_finite() || distance == 0.0 {
+            bail!("push or pull by a distance other than 0 (got {distance})");
+        }
+        let mut uniq: Vec<Id> = faces.to_vec();
+        uniq.sort_unstable();
+        uniq.dedup();
+        for f in &uniq {
+            if !self.faces.contains_key(f) {
+                bail!("{f} isn't a face: pick faces to push or pull");
+            }
+        }
+        self.check_unlocked(&uniq)?;
+        let group = self.faces[&uniq[0]].group;
+        if uniq.iter().any(|f| self.faces[f].group != group) {
+            bail!("the faces are in different groups: push or pull them one group at a time");
+        }
+        // regions: faces joined along edges (each face alone when individual)
+        let regions: Vec<Vec<Id>> = if individual {
+            uniq.iter().map(|&f| vec![f]).collect()
+        } else {
+            let mut by_edge: HashMap<(Id, Id), Vec<usize>> = HashMap::new();
+            for (i, f) in uniq.iter().enumerate() {
+                for l in self.faces[f].loops() {
+                    for (a, b) in crate::model::pairs(l) {
+                        by_edge.entry(key(a, b)).or_default().push(i);
+                    }
+                }
+            }
+            let mut root: Vec<usize> = (0..uniq.len()).collect();
+            fn find(r: &mut [usize], mut i: usize) -> usize {
+                while r[i] != i {
+                    r[i] = r[r[i]];
+                    i = r[i];
+                }
+                i
+            }
+            for v in by_edge.values() {
+                for w in v.windows(2) {
+                    let (x, y) = (find(&mut root, w[0]), find(&mut root, w[1]));
+                    root[x] = y;
+                }
+            }
+            let mut groups: std::collections::BTreeMap<usize, Vec<Id>> = Default::default();
+            for i in 0..uniq.len() {
+                let r = find(&mut root, i);
+                groups.entry(r).or_default().push(uniq[i]);
+            }
+            groups.into_values().collect()
+        };
+        let dirs: Vec<DVec3> = regions.iter().map(|r| r.iter().map(|&f| self.normal(f) * self.face_area(f)).sum::<DVec3>()).collect();
+        for (r, d) in regions.iter().zip(&dirs) {
+            if d.length() < 1e-12 {
+                bail!("the faces around face {} face every way at once, so they have no direction to move in: push or pull them individually", r[0]);
+            }
+        }
+        self.keep_closed(|m| {
+            let mut walls = vec![];
+            for (r, d) in regions.iter().zip(&dirs) {
+                walls.extend(m.lift_region(r, 0.0, distance, Some(d.normalize()))?);
+            }
+            Ok(walls)
+        })
     }
 }

@@ -1043,6 +1043,15 @@ pub enum Command {
         #[serde(default)]
         individual: bool,
     },
+    /// Push/Pull several faces at once by `distance` (+ out, - in). `mode` "region" (default): faces sharing edges move
+    /// as one block along their average normal, walls only round its outline; "individual": each face along its own
+    /// normal with its own walls.
+    ExtrudeFaces {
+        faces: Vec<Id>,
+        distance: f64,
+        #[serde(default)]
+        mode: Option<String>,
+    },
     /// The edge ring through an edge: the edges across from each other over a strip of quads. Read-only.
     SelectRing { edge: Id },
     /// Grow (or with `shrink`, shrink) a selection of faces, edges or points by `steps` (default 1): faces by the

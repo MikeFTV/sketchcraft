@@ -1243,7 +1243,7 @@ impl Engine {
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }
             ) => self.run_draw(c),
             c @ (
-                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } |
+                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } | Command::ExtrudeFaces { .. } |
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } |
                 Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |

@@ -346,3 +346,75 @@ fn inset_a_cylinder_cap() {
     assert_eq!(ids(&r["border"]).len(), 16);
     assert_eq!(bad_edges(&e), 0);
 }
+
+// ----- #315 extrude several faces ---------------------------------------------------------------------------------
+
+#[test]
+fn every_other_side_of_a_cylinder_individually_gives_six_bumps() {
+    let mut e = Engine::default();
+    cylinder(&mut e, 12);
+    // the 12 side faces, in order round the axis
+    let mut sides: Vec<u32> = e.model.faces.keys().copied().filter(|&f| e.model.normal(f).z.abs() < 1e-6).collect();
+    sides.sort_by(|&a, &b| {
+        let (ca, cb) = (e.model.center(a), e.model.center(b));
+        ca.y.atan2(ca.x).total_cmp(&cb.y.atan2(cb.x))
+    });
+    assert_eq!(sides.len(), 12);
+    let picked: Vec<u32> = sides.iter().step_by(2).copied().collect();
+    let before = e.model.faces.len();
+    let r = ok(&mut e, json!({"cmd":"extrude_faces","faces":picked,"distance":0.2,"mode":"individual"}));
+    assert_eq!(ids(&r["walls"]).len(), 6 * 4, "{r}");
+    assert_eq!(e.model.faces.len(), before + 24);
+    assert_eq!(bad_edges(&e), 0);
+    // each picked face moved 0.2 out along its own normal
+    for &f in &picked {
+        let c = e.model.center(f);
+        assert!(((c.x * c.x + c.y * c.y).sqrt() - (1.0 * (std::f64::consts::PI / 12.0).cos() + 0.2)).abs() < 1e-6);
+    }
+    ok(&mut e, json!({"cmd":"undo"}));
+    assert_eq!(e.model.faces.len(), before);
+}
+
+#[test]
+fn three_neighbouring_top_faces_as_a_region_make_one_block() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    // split the top into 4 strips with loops across it
+    let top_edge = edge_near(&e, [0.5, 0.0, 1.0]);
+    ok(&mut e, json!({"cmd":"insert_loop","edge":top_edge,"count":3}));
+    let tops: Vec<u32> = {
+        let mut t: Vec<u32> = e.model.faces.keys().copied().filter(|&f| e.model.normal(f).z > 0.999 && (e.model.center(f).z - 1.0).abs() < 1e-9).collect();
+        t.sort_by(|&a, &b| e.model.center(a).x.total_cmp(&e.model.center(b).x).then(e.model.center(a).y.total_cmp(&e.model.center(b).y)));
+        t
+    };
+    assert_eq!(tops.len(), 4, "the top is in 4 strips");
+    let picked = &tops[..3];
+    let before = e.model.faces.len();
+    let r = ok(&mut e, json!({"cmd":"extrude_faces","faces":picked,"distance":0.5}));
+    // one block: walls only round the outline of the 3 strips (8 outline edges: 3 + 1 + 3 + 1)
+    assert_eq!(ids(&r["walls"]).len(), 8, "{r}");
+    assert_eq!(e.model.faces.len(), before + 8);
+    assert_eq!(bad_edges(&e), 0);
+    for &f in picked {
+        assert!((e.model.center(f).z - 1.5).abs() < 1e-9);
+    }
+    // no wall stands between the strips: no new face is upright inside the block
+    let inner_walls = ids(&r["walls"]).iter().filter(|&&w| {
+        let c = e.model.center(w);
+        c.x > 1e-6 && c.x < 0.75 - 1e-6 && c.y > 1e-6 && c.y < 1.0 - 1e-6
+    }).count();
+    assert_eq!(inner_walls, 0);
+}
+
+#[test]
+fn extrude_faces_pushes_in_and_refuses_nonsense() {
+    let mut e = Engine::default();
+    let top = cube(&mut e);
+    ok(&mut e, json!({"cmd":"inset","faces":[top],"distance":0.2}));
+    ok(&mut e, json!({"cmd":"extrude_faces","faces":[top],"distance":-0.3}));
+    assert_eq!(bad_edges(&e), 0);
+    assert!((e.model.center(top).z - 0.7).abs() < 1e-9);
+    assert_eq!(run(&mut e, json!({"cmd":"extrude_faces","faces":[top],"distance":0}))["ok"], false);
+    assert_eq!(run(&mut e, json!({"cmd":"extrude_faces","faces":[top],"distance":1,"mode":"sideways"}))["ok"], false);
+    assert_eq!(run(&mut e, json!({"cmd":"extrude_faces","faces":[],"distance":1}))["ok"], false);
+}
