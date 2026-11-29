@@ -132,6 +132,9 @@ impl Command {
                 | Command::Options { .. }
                 | Command::CloudData { .. }
                 | Command::Connected { .. }
+                | Command::SelectLoop { .. }
+                | Command::SelectRing { .. }
+                | Command::SelectGrow { .. }
                 | Command::SameAs { .. }
                 | Command::Section { .. }
                 | Command::Info
@@ -1261,6 +1264,7 @@ impl Engine {
                 Command::Place { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
                 Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
+                Command::SelectLoop { .. } | Command::SelectRing { .. } | Command::SelectGrow { .. } |
                 Command::SameAs { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),
             c @ (

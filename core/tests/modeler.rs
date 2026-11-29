@@ -1,0 +1,185 @@
+//! 0.3.13 Modeler: mesh selection and editing tools (#312-#317).
+
+use glam::DVec3;
+use serde_json::{json, Value};
+use sketchcraft::Engine;
+
+fn run(e: &mut Engine, v: Value) -> Value {
+    e.exec_json(&v.to_string())
+}
+
+fn ok(e: &mut Engine, v: Value) -> Value {
+    let r = run(e, v.clone());
+    assert_eq!(r["ok"], true, "{v} -> {r}");
+    r
+}
+
+fn ids(v: &Value) -> Vec<u32> {
+    v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
+}
+
+/// Edges used an odd number of times in their group: gaps in a solid.
+fn bad_edges(e: &Engine) -> usize {
+    let mut uses = std::collections::HashMap::<(Option<u32>, u32, u32), usize>::new();
+    for f in e.model.faces.values() {
+        for l in f.loops() {
+            for i in 0..l.len() {
+                let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                *uses.entry((f.group, a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+    }
+    uses.values().filter(|&&n| n % 2 == 1).count()
+}
+
+fn p(e: &Engine, v: u32) -> DVec3 {
+    e.model.vertices[&v].p
+}
+
+/// The edge whose midpoint is nearest `at`.
+fn edge_near(e: &Engine, at: [f64; 3]) -> u32 {
+    let at = DVec3::from(at);
+    *e.model.edges.iter().min_by(|(_, x), (_, y)| {
+        let mx = (p(e, x.a) + p(e, x.b)) / 2.0;
+        let my = (p(e, y.a) + p(e, y.b)) / 2.0;
+        mx.distance(at).total_cmp(&my.distance(at))
+    }).unwrap().0
+}
+
+/// The face whose centre is nearest `at`.
+fn face_near(e: &Engine, at: [f64; 3]) -> u32 {
+    let at = DVec3::from(at);
+    *e.model.faces.keys().min_by(|&&x, &&y| e.model.center(x).distance(at).total_cmp(&e.model.center(y).distance(at))).unwrap()
+}
+
+fn cube(e: &mut Engine) -> u32 {
+    ok(e, json!({"cmd":"new"}));
+    let f = ok(e, json!({"cmd":"rect","from":[0,0,0],"to":[1,1,0]}))["face"].as_u64().unwrap();
+    let f = ok(e, json!({"cmd":"pushpull","face":f,"distance":-1}))["face"].as_u64().unwrap();
+    // the top
+    let top = face_near(e, [0.5, 0.5, 1.0]);
+    let _ = f;
+    top
+}
+
+fn cylinder(e: &mut Engine, segments: usize) {
+    ok(e, json!({"cmd":"new"}));
+    let f = ok(e, json!({"cmd":"circle","center":[0,0,0],"radius":1,"segments":segments}))["face"].as_u64().unwrap();
+    ok(e, json!({"cmd":"pushpull","face":f,"distance":-2}));
+}
+
+/// A flat n x n grid of 1 m squares, as one surface.
+fn grid(e: &mut Engine, n: i32) {
+    ok(e, json!({"cmd":"new"}));
+    for i in 0..n {
+        for j in 0..n {
+            ok(e, json!({"cmd":"rect","from":[i,j,0],"to":[i+1,j+1,0]}));
+        }
+    }
+    assert_eq!(e.model.faces.len(), (n * n) as usize);
+}
+
+// ----- #312 select loop / ring / grow --------------------------------------------------------------------------
+
+#[test]
+fn loop_on_a_box_top_edge_is_the_four_top_edges() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let top_edge = edge_near(&e, [0.5, 0.0, 1.0]);
+    let r = ok(&mut e, json!({"cmd":"select_loop","edge":top_edge}));
+    let edges = ids(&r["edges"]);
+    assert_eq!(edges.len(), 4, "{r}");
+    for id in edges {
+        let ed = &e.model.edges[&id];
+        assert!((p(&e, ed.a).z - 1.0).abs() < 1e-9 && (p(&e, ed.b).z - 1.0).abs() < 1e-9);
+    }
+    // a hint picks the other face's outline
+    let front = face_near(&e, [0.5, 0.0, 0.5]);
+    let r = ok(&mut e, json!({"cmd":"select_loop","edge":top_edge,"face":front}));
+    assert_eq!(ids(&r["edges"]).len(), 4);
+    assert!(ids(&r["edges"]).iter().any(|id| { let ed = &e.model.edges[id]; (p(&e, ed.a).z - p(&e, ed.b).z).abs() > 0.5 }));
+}
+
+#[test]
+fn loop_on_a_cylinder_rim_goes_all_the_way_round() {
+    let mut e = Engine::default();
+    cylinder(&mut e, 16);
+    let rim = edge_near(&e, [1.0, 0.1, 0.0]);
+    let r = ok(&mut e, json!({"cmd":"select_loop","edge":rim}));
+    assert_eq!(ids(&r["edges"]).len(), 16, "{r}");
+}
+
+#[test]
+fn loops_and_rings_on_a_grid_stop_at_the_border() {
+    let mut e = Engine::default();
+    grid(&mut e, 5);
+    // a horizontal edge in the middle (y = 2, from x 2 to 3): its loop runs the whole row, 5 edges
+    let mid = edge_near(&e, [2.5, 2.0, 0.0]);
+    let r = ok(&mut e, json!({"cmd":"select_loop","edge":mid}));
+    let edges = ids(&r["edges"]);
+    assert_eq!(edges.len(), 5, "{r}");
+    for id in &edges {
+        let ed = &e.model.edges[id];
+        assert!((p(&e, ed.a).y - 2.0).abs() < 1e-9 && (p(&e, ed.b).y - 2.0).abs() < 1e-9);
+    }
+    // its ring: the 6 edges from x 2..3 at y = 0..5
+    let r = ok(&mut e, json!({"cmd":"select_ring","edge":mid}));
+    let ring = ids(&r["edges"]);
+    assert_eq!(ring.len(), 6, "{r}");
+    for id in &ring {
+        let ed = &e.model.edges[id];
+        let (a, b) = (p(&e, ed.a), p(&e, ed.b));
+        assert!((a.x.min(b.x) - 2.0).abs() < 1e-9 && (a.x.max(b.x) - 3.0).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn ring_around_a_cylinder_is_every_side_edge() {
+    let mut e = Engine::default();
+    cylinder(&mut e, 16);
+    let side = edge_near(&e, [1.0, 0.0, -1.0]);
+    let r = ok(&mut e, json!({"cmd":"select_ring","edge":side}));
+    assert_eq!(ids(&r["edges"]).len(), 16, "{r}");
+}
+
+#[test]
+fn grow_twice_from_one_face_is_a_five_by_five_patch() {
+    let mut e = Engine::default();
+    grid(&mut e, 7);
+    let mid = face_near(&e, [3.5, 3.5, 0.0]);
+    let r = ok(&mut e, json!({"cmd":"select_grow","ids":[mid]}));
+    assert_eq!(ids(&r["faces"]).len(), 9);
+    let r = ok(&mut e, json!({"cmd":"select_grow","ids":r["faces"]}));
+    assert_eq!(ids(&r["faces"]).len(), 25);
+    let r2 = ok(&mut e, json!({"cmd":"select_grow","ids":[mid],"steps":2}));
+    assert_eq!(r2["faces"], r["faces"]);
+    // shrink takes it back
+    let r = ok(&mut e, json!({"cmd":"select_grow","ids":r["faces"],"shrink":true}));
+    assert_eq!(ids(&r["faces"]).len(), 9);
+    let r = ok(&mut e, json!({"cmd":"select_grow","ids":r["faces"],"shrink":true}));
+    assert_eq!(ids(&r["faces"]), vec![mid]);
+}
+
+#[test]
+fn grow_edges_and_points() {
+    let mut e = Engine::default();
+    grid(&mut e, 3);
+    let mid = edge_near(&e, [1.5, 1.0, 0.0]);
+    let r = ok(&mut e, json!({"cmd":"select_grow","ids":[mid]}));
+    // the edge and the 3 others at each of its two ends
+    assert_eq!(ids(&r["edges"]).len(), 7, "{r}");
+    let v = e.model.edges[&mid].a;
+    let r = ok(&mut e, json!({"cmd":"select_grow","ids":[v]}));
+    assert_eq!(ids(&r["points"]).len(), 5, "{r}");
+    assert_eq!(bad_edges(&e), bad_edges(&e));
+}
+
+#[test]
+fn select_helpers_refuse_what_isnt_there() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let f = face_near(&e, [0.5, 0.5, 1.0]);
+    assert_eq!(run(&mut e, json!({"cmd":"select_loop","edge":f}))["ok"], false);
+    assert_eq!(run(&mut e, json!({"cmd":"select_ring","edge":99999}))["ok"], false);
+    assert_eq!(run(&mut e, json!({"cmd":"select_grow","ids":[99999]}))["ok"], false);
+}

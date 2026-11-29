@@ -1013,6 +1013,27 @@ pub enum Command {
         #[serde(default)]
         all: bool,
     },
+    /// The edge loop through an edge: on through each point where four quads meet, stopping where the quads stop.
+    /// An edge with no loop (a box's top edge, a cylinder's rim) gives the outline of the face beside it: the
+    /// n-gon if one side is, else `face` if given, else the one facing `toward` (default up). Read-only.
+    SelectLoop {
+        edge: Id,
+        #[serde(default)]
+        face: Option<Id>,
+        #[serde(default)]
+        toward: Option<[f64; 3]>,
+    },
+    /// The edge ring through an edge: the edges across from each other over a strip of quads. Read-only.
+    SelectRing { edge: Id },
+    /// Grow (or with `shrink`, shrink) a selection of faces, edges or points by `steps` (default 1): faces by the
+    /// faces sharing a point, edges by the edges sharing a point, points by the points one edge away. Read-only.
+    SelectGrow {
+        ids: Vec<Id>,
+        #[serde(default)]
+        shrink: bool,
+        #[serde(default = "one_step")]
+        steps: usize,
+    },
     /// Every face with this material (null: unpainted) / every group and
     /// placement with this tag, in the open context. Read-only.
     SameAs {
@@ -2214,5 +2235,9 @@ pub struct SpanArg {
 }
 
 fn one_usize() -> usize {
+    1
+}
+
+fn one_step() -> usize {
     1
 }
