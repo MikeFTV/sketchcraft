@@ -64,6 +64,29 @@ What changed in each SketchCraft release, newest first. The format follows
   any open face anywhere else in the loose geometry (a stray rectangle, an imported plan). Each connected solid is now
   checked by itself, so that cut is refused and the model is put back.
 
+### Security
+- **Hardening for 0.3.12.**
+  - A SketchUp import unfolds at most 20,000 groups and makes at most 200,000 groups and placements; the rest is left
+    out and the import report says how many. A file whose components contain themselves is refused, and an import
+    keeps to its time limit throughout.
+  - An import makes at most 300,000 faces in groups and painted copies of components; past that, groups come across
+    as components and a component keeps one copy whatever it is painted.
+  - Importing big SketchUp models no longer slows down as they grow: 20,000 faces take well under a second.
+  - Explaining why a model is too big to open no longer takes minutes on a model with many placements.
+  - A turned array (`x5` after a turned copy) is one step in the engine and one undo step, at most 360 copies, held
+    to the same size limits as a straight array.
+  - Repeating or retyping your last step (`x5`, a typed length) undoes only that step: the engine checks the model
+    hasn't changed since (`undo` takes `if_rev`), so an agent's, a plugin's or another program's work is never undone
+    in its place.
+  - Names and words from files, plugins or people are put into translated sentences exactly as they are; `$&` and
+    the like in a name no longer change the sentence around it.
+  - Text labels from a file are cleaned of control, direction and format characters and kept to a readable width,
+    with the whole text in their tip.
+  - A command made of several steps always closes its undo step, even when one of the steps fails, so Undo and saving
+    can't be left off.
+  - Erasing by dragging does the same work per edge however many edges it has already marked.
+  - The closed-solid check on push/pull and cuts keeps to the command's time limit.
+
 ## [0.3.11] - 2026-11-26
 
 ### Added
