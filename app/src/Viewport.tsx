@@ -1991,6 +1991,14 @@ export default function Viewport(props: Props) {
     const b = new THREE.Box3();
     const pos = owners ? trianglesOf(owners) : s?.positions ?? [];
     for (let i = 0; i < pos.length; i += 3) b.expandByPoint(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]));
+    // lines count too: a loose line (a Follow Me path, a sketch) with no face near it stayed off-screen
+    const ed = s?.edges ?? [];
+    const ids = s?.edgeIds ?? [];
+    for (let k = 0; k * 6 < ed.length; k++) {
+      if (owners && !owners.has(ids[k])) continue;
+      b.expandByPoint(new THREE.Vector3(ed[k * 6], ed[k * 6 + 1], ed[k * 6 + 2]));
+      b.expandByPoint(new THREE.Vector3(ed[k * 6 + 3], ed[k * 6 + 4], ed[k * 6 + 5]));
+    }
     // scans count too (when not fitting a selection)
     if (!owners) for (const c of s?.clouds ?? []) if (!c.hidden) b.expandByPoint(V(c.lo)).expandByPoint(V(c.hi));
     if (b.isEmpty()) b.set(new THREE.Vector3(-5, -5, 0), new THREE.Vector3(5, 5, 3));
