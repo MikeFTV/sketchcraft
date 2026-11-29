@@ -55,17 +55,15 @@ fn face_near(e: &Engine, at: [f64; 3]) -> u32 {
 fn cube(e: &mut Engine) -> u32 {
     ok(e, json!({"cmd":"new"}));
     let f = ok(e, json!({"cmd":"rect","from":[0,0,0],"to":[1,1,0]}))["face"].as_u64().unwrap();
-    let f = ok(e, json!({"cmd":"pushpull","face":f,"distance":-1}))["face"].as_u64().unwrap();
-    // the top
-    let top = face_near(e, [0.5, 0.5, 1.0]);
-    let _ = f;
-    top
+    ok(e, json!({"cmd":"pushpull","face":f,"distance":1,"toward":[0,0,1]}));
+    assert!(e.model.vertices.values().all(|v| v.p.z > -1e-9), "the cube stands on the ground");
+    face_near(e, [0.5, 0.5, 1.0])
 }
 
 fn cylinder(e: &mut Engine, segments: usize) {
     ok(e, json!({"cmd":"new"}));
     let f = ok(e, json!({"cmd":"circle","center":[0,0,0],"radius":1,"segments":segments}))["face"].as_u64().unwrap();
-    ok(e, json!({"cmd":"pushpull","face":f,"distance":-2}));
+    ok(e, json!({"cmd":"pushpull","face":f,"distance":2,"toward":[0,0,1]}));
 }
 
 /// A flat n x n grid of 1 m squares, as one surface.
@@ -137,7 +135,7 @@ fn loops_and_rings_on_a_grid_stop_at_the_border() {
 fn ring_around_a_cylinder_is_every_side_edge() {
     let mut e = Engine::default();
     cylinder(&mut e, 16);
-    let side = edge_near(&e, [1.0, 0.0, -1.0]);
+    let side = edge_near(&e, [1.0, 0.0, 1.0]);
     let r = ok(&mut e, json!({"cmd":"select_ring","edge":side}));
     assert_eq!(ids(&r["edges"]).len(), 16, "{r}");
 }
