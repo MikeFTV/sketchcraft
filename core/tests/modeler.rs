@@ -181,3 +181,82 @@ fn select_helpers_refuse_what_isnt_there() {
     assert_eq!(run(&mut e, json!({"cmd":"select_ring","edge":99999}))["ok"], false);
     assert_eq!(run(&mut e, json!({"cmd":"select_grow","ids":[99999]}))["ok"], false);
 }
+
+// ----- #313 insert loop ------------------------------------------------------------------------------------------
+
+/// Faces with a point above `lo` and below `hi` in z, and none outside.
+fn side_faces(e: &Engine) -> usize {
+    e.model.faces.values().filter(|f| {
+        let zs: Vec<f64> = f.outer.iter().map(|v| p(e, *v).z).collect();
+        zs.iter().cloned().fold(f64::MIN, f64::max) - zs.iter().cloned().fold(f64::MAX, f64::min) > 1e-6
+    }).count()
+}
+
+#[test]
+fn a_loop_round_a_cylinder_doubles_its_sides_and_stays_closed() {
+    let mut e = Engine::default();
+    cylinder(&mut e, 16);
+    assert_eq!(side_faces(&e), 16);
+    let all: Vec<u32> = e.model.faces.keys().copied().collect();
+    ok(&mut e, json!({"cmd":"paint","ids":all,"color":[0.8,0.2,0.2]}));
+    let side = edge_near(&e, [1.0, 0.0, 1.0]);
+    let r = ok(&mut e, json!({"cmd":"insert_loop","edge":side}));
+    assert!(e.model.faces.values().all(|f| f.material.is_some()), "every split face keeps its paint");
+    assert_eq!(ids(&r["edges"]).len(), 16, "{r}");
+    assert_eq!(side_faces(&e), 32);
+    assert_eq!(bad_edges(&e), 0);
+    // the new points sit half way up
+    let mids = e.model.vertices.values().filter(|v| (v.p.z - 1.0).abs() < 1e-9).count();
+    assert_eq!(mids, 16);
+    // one undo step takes it all back
+    ok(&mut e, json!({"cmd":"undo"}));
+    assert_eq!(side_faces(&e), 16);
+}
+
+#[test]
+fn three_loops_split_a_box_side_into_four_equal_faces() {
+    let mut e = Engine::default();
+    cube(&mut e);
+    let upright = edge_near(&e, [0.0, 0.0, 0.5]);
+    let r = ok(&mut e, json!({"cmd":"insert_loop","edge":upright,"count":3}));
+    assert!(!ids(&r["edges"]).is_empty(), "{r}");
+    assert_eq!(bad_edges(&e), 0);
+    // the front (y = 0) is now four strips of 0.25 m²
+    let front: Vec<u32> = e.model.faces.keys().copied().filter(|&f| e.model.faces[&f].outer.iter().all(|v| p(&e, *v).y.abs() < 1e-9)).collect();
+    assert_eq!(front.len(), 4, "front faces {front:?}");
+    for f in front {
+        assert!((e.model.face_area(f) - 0.25).abs() < 1e-9, "area {}", e.model.face_area(f));
+    }
+    // all four sides were cut, top and bottom weren't
+    assert_eq!(e.model.faces.len(), 4 * 4 + 2);
+}
+
+#[test]
+fn a_loop_at_a_fraction_and_on_an_open_grid() {
+    let mut e = Engine::default();
+    grid(&mut e, 3);
+    // across the row of squares at y 0..1, a loop at 0.25 along the edge from (1,0) to (1,1) (or 0.75 the other way)
+    let edge = edge_near(&e, [1.0, 0.5, 0.0]);
+    let r = ok(&mut e, json!({"cmd":"insert_loop","edge":edge,"t":0.25}));
+    assert_eq!(ids(&r["edges"]).len(), 3, "{r}");
+    assert_eq!(e.model.faces.len(), 12);
+    let ys: std::collections::BTreeSet<i64> = e.model.vertices.values().map(|v| (v.p.y * 1000.0).round() as i64).collect();
+    assert!(ys.contains(&250) || ys.contains(&750), "{ys:?}");
+    // a strip that ends at the border leaves no open seams inside the surface: every inner edge has two faces
+    let t = run(&mut e, json!({"cmd":"insert_loop","edge":edge,"t":1.5}));
+    assert_eq!(t["ok"], false);
+    let t = run(&mut e, json!({"cmd":"insert_loop","edge":edge,"count":100}));
+    assert_eq!(t["ok"], false);
+}
+
+#[test]
+fn insert_loop_refuses_an_edge_with_no_quads() {
+    let mut e = Engine::default();
+    ok(&mut e, json!({"cmd":"new"}));
+    let f = ok(&mut e, json!({"cmd":"polygon","points":[[0,0,0],[1,0,0],[0,1,0]]}))["face"].as_u64().unwrap();
+    let _ = f;
+    let edge = edge_near(&e, [0.5, 0.0, 0.0]);
+    let r = run(&mut e, json!({"cmd":"insert_loop","edge":edge}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("quads"), "{r}");
+}

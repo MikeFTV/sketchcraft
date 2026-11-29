@@ -9,6 +9,10 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Weld { edges } => json!({"curve": m.weld(&edges)?}),
+            Command::InsertLoop { edge, t, count } => {
+                m.check_unlocked(&[edge])?;
+                json!({"edges": m.insert_loop(edge, t, count)?})
+            }
             Command::ExplodeCurve { edges } => json!({"edges": m.explode_curve(&edges)}),
             Command::OrientFaces { face } => json!({"flipped": m.orient_faces(face)?}),
             Command::Text3d { rings, at, right, up, depth, name } => {

@@ -46,6 +46,7 @@ pub mod live;
 pub mod mcp;
 pub mod mesh;
 pub mod meshsel;
+pub mod meshedit;
 pub mod matchphoto;
 pub mod model;
 pub mod nesting;

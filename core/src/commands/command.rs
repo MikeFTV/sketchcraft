@@ -1023,6 +1023,15 @@ pub enum Command {
         #[serde(default)]
         toward: Option<[f64; 3]>,
     },
+    /// Insert edge loops across the strip of quads through `edge` (its ring): `count` evenly spaced loops (default 1,
+    /// at most 64), or one loop at fraction `t` (0..1) along the edge. Faces stay flat and closed solids stay closed.
+    InsertLoop {
+        edge: Id,
+        #[serde(default)]
+        t: Option<f64>,
+        #[serde(default = "one_step")]
+        count: usize,
+    },
     /// The edge ring through an edge: the edges across from each other over a strip of quads. Read-only.
     SelectRing { edge: Id },
     /// Grow (or with `shrink`, shrink) a selection of faces, edges or points by `steps` (default 1): faces by the
