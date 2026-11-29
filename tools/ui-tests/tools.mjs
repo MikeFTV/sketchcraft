@@ -566,6 +566,41 @@ await scenario('offset', ['offset'], async () => {
   check(s.faces.length === 2 && (near(areas[0], 36, 0.5) || near(areas[0], 36, 0.5)) , `Offset 1 m makes an inner face of 6 by 6 inside the 8 by 8 (areas ${areas.map((x) => x.toFixed(1))})`);
 });
 
+await scenario('inset', ['inset'], async () => {
+  await fresh((X) => X(RECT(0, 0, 8, 8)));
+  await tool('inset');
+  await click([4, 7.5, 0]);
+  await move([4, 5, 0]);
+  await typed('1');
+  const s = await until((s) => s.faces.length === 5);
+  const areas = s.faces.map(area).sort((a, c) => a - c);
+  check(s.faces.length === 5 && near(areas[4], 36, 0.5), `Inset 1 m: a 6 by 6 face inside a border of 4 (areas ${areas.map((x) => x.toFixed(1))})`);
+});
+
+await scenario('insertloop', ['insertloop'], async () => {
+  // a strip of three squares: a click on an edge across it cuts a loop along all three
+  await fresh(async (X) => {
+    await X(RECT(0, 0, 2, 2));
+    await X(RECT(2, 0, 4, 2));
+    await X(RECT(4, 0, 6, 2));
+  });
+  await tool('insertloop');
+  await move([2, 1, 0]);
+  await click([2, 1, 0]);
+  const s = await until((s) => s.faces.length === 6);
+  check(s.faces.length === 6, `Insert Loop: a click on an edge across a strip of 3 squares cuts each in two (${s.faces.length} faces)`);
+});
+
+await scenario('knife', ['knife'], async () => {
+  await fresh((X) => X(RECT(0, 0, 8, 8)));
+  await tool('knife');
+  await click([0, 0, 0]);
+  await click([8, 8, 0]);
+  await key('Enter');
+  const s = await until((s) => s.faces.length === 2);
+  check(s.faces.length === 2, `Knife: corner to corner, Enter: two triangles (${s.faces.length} faces)`);
+});
+
 await scenario('followme', ['followme'], async () => {
   // a 1 m square profile lying at the foot of a 5 m vertical path
   await fresh(async (X) => {

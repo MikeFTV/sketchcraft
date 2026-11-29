@@ -119,6 +119,10 @@ impl Command {
                 | Command::CheckSolid { .. }
                 | Command::PrintCheck { .. }
                 | Command::Photoreal { .. }
+                | Command::BlenderInfo { .. }
+                | Command::RenderBlender { .. }
+                | Command::BlenderStatus
+                | Command::BlenderStop
                 | Command::SaveImage { .. }
                 | Command::Sun { .. }
                 | Command::Library { .. }
@@ -132,6 +136,9 @@ impl Command {
                 | Command::Options { .. }
                 | Command::CloudData { .. }
                 | Command::Connected { .. }
+                | Command::SelectLoop { .. }
+                | Command::SelectRing { .. }
+                | Command::SelectGrow { .. }
                 | Command::SameAs { .. }
                 | Command::Section { .. }
                 | Command::Info
@@ -226,6 +233,8 @@ pub struct Engine {
     revision: u64,
     /// a photoreal render in progress
     pt: Option<crate::pt::Progress>,
+    /// a Blender render in progress or just finished (`render_blender`)
+    blender_job: Option<crate::blender::Job>,
     /// memory undo history may use (estimated bytes); 0: the default
     pub undo_budget: usize,
     /// what each copy of the model in the undo and redo lists measured, so a step is measured once, not on every command
@@ -1240,7 +1249,8 @@ impl Engine {
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }
             ) => self.run_draw(c),
             c @ (
-                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } |
+                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } | Command::ExtrudeFaces { .. } |
+                Command::MergeVertices { .. } | Command::MergeByDistance { .. } | Command::CollapseEdge { .. } | Command::Dissolve { .. } | Command::Knife { .. } |
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } |
                 Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
@@ -1261,6 +1271,7 @@ impl Engine {
                 Command::Place { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
                 Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
+                Command::SelectLoop { .. } | Command::SelectRing { .. } | Command::SelectGrow { .. } |
                 Command::SameAs { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),
             c @ (
@@ -1281,6 +1292,7 @@ impl Engine {
             c @ (Command::VertexPaint { .. } | Command::VertexPaintClear { .. } | Command::VertexColors { .. }) => self.run_vertex_paint(c),
             c @ (
                 Command::Photoreal { .. } | Command::Render { .. } | Command::Environment { .. } |
+                Command::BlenderInfo { .. } | Command::RenderBlender { .. } | Command::BlenderStatus | Command::BlenderStop |
                 Command::Sun { .. } | Command::AddLocation { .. } | Command::Thumbnail { .. } |
                 Command::SaveImage { .. }
             ) => self.run_rendering(c),

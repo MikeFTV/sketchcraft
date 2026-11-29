@@ -20,7 +20,7 @@ export interface MenuAction {
 /** everything the menus read from the app, and every handler they call */
 export interface MenuCtx {
   // the state the menus look at
-  selection: { total: number; faces: number; groups: number; instances: number };
+  selection: { total: number; faces: number; edges: number; groups: number; instances: number };
   canPaste: boolean;
   /** inside a group or component that is open for editing */
   editing: boolean;
@@ -61,6 +61,8 @@ export interface MenuCtx {
     delete: () => void;
     selectAll: () => void;
     selectNone: () => void;
+    /** one step of neighbours more (or fewer) for the selected faces and edges */
+    grow: (shrink: boolean) => void;
     group: () => void;
     component: () => void;
     explode: () => void;
@@ -94,11 +96,13 @@ export interface MenuCtx {
   /** View › Scroll wheel */
   wheelMode: WheelMode;
   setWheelMode: (m: WheelMode) => void;
+  /** Tools › Mesh (#316): merge, merge by distance, collapse, dissolve on what is picked */
+  mesh: (op: "merge" | "mergeDistance" | "collapse" | "dissolve") => void;
   /** Tools › Solid Tools: run `op` on the two solids picked, or start picking them */
   solid: (op: string) => void;
   setLanguage: (l: string) => void;
   // dialogs and links
-  open: Record<"restore" | "render" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "fixModel" | "checkModel" | "printCheck" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "fixModel" | "checkModel" | "printCheck" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -129,6 +133,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("file.export.section.svg", () => c.file.section("svg"), c.section);
   add("file.export.section.dxf", () => c.file.section("dxf"), c.section);
   add("file.render", c.open.render);
+  add("file.renderblender", c.open.renderBlender);
   add("file.blueprint", c.file.blueprint);
   add("file.layout", c.open.layout);
   add("file.sheets", c.open.sheets);
@@ -148,6 +153,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("edit.delete", c.edit.delete, model && has);
   add("edit.selectall", c.edit.selectAll, model);
   add("edit.selectnone", c.edit.selectNone, model && has);
+  add("edit.growsel", () => c.edit.grow(false), model && (sel.faces > 0 || sel.edges > 0));
+  add("edit.shrinksel", () => c.edit.grow(true), model && (sel.faces > 0 || sel.edges > 0));
   add("edit.group", c.edit.group, model && (sel.faces > 0 || sel.groups + sel.instances > 1));
   add("edit.makecomponent", c.edit.component, model && (sel.faces > 0 || sel.groups > 0));
   add("edit.explode", c.edit.explode, model && sel.instances > 0);
@@ -194,7 +201,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("view.glide", c.toggleGlide, true, c.glide);
 
   // every tool a menu offers (Draw, Tools, Camera)
-  for (const id of ["orbit", "pan", "zoom", "zoomwindow", "position", "lookaround", "walk", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "wall", "room", "select", "move", "rotate", "scale", "push", "wallpull", "followme", "offset", "tape", "dimension", "text", "paint", "vpaint", "tpaint", "erase", "section"] as const) {
+  for (const id of ["orbit", "pan", "zoom", "zoomwindow", "position", "lookaround", "walk", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "wall", "room", "select", "move", "rotate", "scale", "push", "wallpull", "followme", "offset", "inset", "insertloop", "knife", "tape", "dimension", "text", "paint", "vpaint", "tpaint", "erase", "section"] as const) {
     add(`tool:${id}`, () => c.tool(id), model);
   }
 
@@ -219,6 +226,10 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("tools.dado", c.open.dado, model);
   add("tools.rabbet", c.open.rabbet, model);
   add("tools.tenon", c.open.tenon, model);
+  add("mesh.merge", () => c.mesh("merge"), model && sel.faces + sel.edges > 0);
+  add("mesh.mergeDistance", () => c.mesh("mergeDistance"), model);
+  add("mesh.collapse", () => c.mesh("collapse"), model && sel.edges === 1 && sel.faces === 0);
+  add("mesh.dissolve", () => c.mesh("dissolve"), model && sel.edges > 0);
   for (const op of ["outer_shell", "union", "intersect", "subtract", "trim", "split"]) add(`tools.solid.${op}`, () => c.solid(op), model);
   // Make faces and Flatten to height: the engine closes loops of loose lines / moves the picked points to one height
   add("tools.makefaces", c.open.makeFaces, model);

@@ -91,5 +91,6 @@
 /* the measurement box sits above the toolbar's row so they never collide */
 
 .measure {
-  bottom: 74px;
+  /* the bar is 52px tall in one row; in more (#338, along the bottom) it says how tall it is */
+  bottom: calc(22px + var(--toolbar-h, 52px));
 }

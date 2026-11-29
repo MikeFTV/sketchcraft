@@ -54,6 +54,21 @@ fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
+/// How a material reads in a render: (clear glass, glow strength 0 = none). Asked for on the material, else guessed
+/// from its name, as the path tracer does. Exports use it to say so (glTF transmission and emission).
+pub(crate) fn looks(m: &crate::model::Model, name: &str) -> (bool, f32) {
+    match m.find_material(name) {
+        Some(x) if x.glass == Some(true) => (true, 0.0),
+        Some(x) if x.emission.is_some_and(|e| e > 0.0) => (false, x.emission.unwrap_or(0.0)),
+        Some(x) if x.metalness.is_some() || x.glass == Some(false) => (false, 0.0),
+        _ => match kind_of(name) {
+            Kind::Glass => (true, 0.0),
+            Kind::Light => (false, 5.0),
+            _ => (false, 0.0),
+        },
+    }
+}
+
 fn kind_of(name: &str) -> Kind {
     let n = name.to_ascii_lowercase();
     let has = |w: &[&str]| w.iter().any(|x| n.contains(x));

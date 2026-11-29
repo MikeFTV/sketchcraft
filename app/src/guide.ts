@@ -84,7 +84,9 @@ export function guide(tool: Tool, c: GuideCtx, language: Language = "en"): Guide
     case "offset":
       return busy ? g("Offset", "Move in or out, then click.", [TYPE, ESC]) : g("Offset", "Click a face to draw a copy of its outline inside (or outside) it.", []);
     case "followme":
-      return g("Follow Me", "Select the path first (edges, or a face to go around), then click the profile face to sweep it along.", []);
+      return c.op === "followme"
+        ? g("Follow Me (Sweep)", "Now click the path: a line, an arc or a curve. The profile moves to its start if it isn't there.", [ESC])
+        : g("Follow Me (Sweep)", "Click the profile face, then the path. Or select the path first (edges, or a face to go around), then click the profile.", []);
     case "move":
       if (busy) return g("Move", "Click where it goes.", [["Type", "a distance, then Enter"], ["Option / Ctrl", "leave a copy (then type x5)"], LOCK, ESC]);
       return g("Move", c.selected ? "Click a point on the selection to pick it up there." : "Click something to grab it, or a corner to move just that point; the faces around it follow.", [["Option / Ctrl", "copy instead of move"]]);
@@ -162,6 +164,18 @@ export function guide(tool: Tool, c: GuideCtx, language: Language = "en"): Guide
       return g("Drape", "Select lines first, then click the terrain to lay them on it.", []);
     case "flipedge":
       return g("Flip Edge", "Click a diagonal between two triangles to swap it.", []);
+    case "inset":
+      return c.op === "inset"
+        ? g(translate(language, "tool.inset").split(/[:：]/)[0], "Move toward the middle of the face, then click.", [["Type", "a distance (0.1), or distance, depth (0.1, -0.05)"], ESC])
+        : g(translate(language, "tool.inset").split(/[:：]/)[0], "Click a face, or one of the faces you picked.", [["⌥ click", "each picked face on its own"]]);
+    case "knife": {
+      const title = translate(language, "tool.knife").split(/[:：]/)[0];
+      return busy
+        ? g(title, "Click the next point across the faces; Enter cuts.", [["Enter", "cut"], ["⇧ Enter", "cut through to the back"], ["⌫", "take the last point back"], ESC])
+        : g(title, "Click where the cut starts, on a face or its edge.", []);
+    }
+    case "insertloop":
+      return g(translate(language, "tool.insertloop").split(/[:：]/)[0], "Click an edge: a loop is cut across the strip of four-sided faces it runs through.", [["Type", "a count (3), then click: that many loops"], ["Type", "0.25, then click: one loop that far along"]]);
   }
   return g(tool, "", []);
 }

@@ -262,6 +262,25 @@ export const Icons = {
       <path d="M8 6v6m8-6v5" />
     </Svg>
   ),
+  knife: () => (
+    <Svg>
+      <path d="M4 20 15 9l3 3L7 20z" />
+      <path d="M15 9l3-5 2 2-2 6" />
+    </Svg>
+  ),
+  inset: () => (
+    <Svg>
+      <path d="M3 5h18v14H3z" />
+      <path d="M7 9h10v6H7z" />
+      <path d="M3 5l4 4M21 5l-4 4M3 19l4-4M21 19l-4-4" />
+    </Svg>
+  ),
+  insertloop: () => (
+    <Svg>
+      <path d="M3 6h18v12H3z" />
+      <path d="M12 6v12" strokeDasharray="2 2" />
+    </Svg>
+  ),
   flipedge: () => (
     <Svg>
       <path d="M4 18 12 5l8 13z" />

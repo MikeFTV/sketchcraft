@@ -76,6 +76,9 @@ const ART: Record<string, string> = {
   smoove: `<path d="M1.5 19 C5 19 7 7 12 7 S19 19 22.5 19 Z" ${o(LEAF)}/><path d="M12 6 V1.2" ${line(RED, 2)}/>${arrowHead("8.8,3 12,0 15.2,3", RED)}<path d="M8 15 C9 13 10.5 12 12 12" ${line(GREEN, 1.3)}/>`,
   stamp: `<circle cx="12" cy="4.6" r="2.6" ${o(RED)}/><rect x="10" y="6.8" width="4" height="6" ${o("#c63d34", 1.1)}/><rect x="4.5" y="12.8" width="15" height="4" rx="1.4" ${o(RED)}/><path d="M1.5 20.5 C5 17.5 8 21 12 20 S19 18.5 22.5 20.5" ${line(GREEN, 2.4)}/>`,
   drape: `<path d="M1.5 21 V18 C5 18 7 11 11 11 S17 18 22.5 17 V21 Z" ${o(LEAF)}/><path d="M2 5 H22" ${line(RED, 1.8)}/><path d="M6 6.5 V9.5 M12 6.5 V9 M18 6.5 V12" ${line(BLUE, 1.3)} stroke-dasharray="1.6 1.4"/><path d="M2 5 C6 5 7 12.4 11 11.8 S17 16.5 22 15.8" ${line(RED, 2.2)}/>`,
+  knife: `<path d="M3 21 L14.5 9.5 L18 13 L7 21 Z" ${o("#d9dde6")}/><path d="M14.5 9.5 L18.5 4 L20.5 6 L18 13" ${o("#8a5a2b")}/><path d="M2 14 H11" ${line(RED, 1.6)} stroke-dasharray="2 1.6"/>`,
+  inset: `<rect x="3" y="5" width="18" height="14" ${o("#d5ecfb")}/><rect x="7.5" y="9" width="9" height="6" ${o("#fff", 1.6)}/><path d="M3 5 L7.5 9 M21 5 L16.5 9 M3 19 L7.5 15 M21 19 L16.5 15" ${line(ORANGE, 1.4)}/>`,
+  insertloop: `<rect x="3" y="5" width="18" height="14" ${o("#d5ecfb")}/><path d="M12 5 V19" ${line(ORANGE, 2.2)}/><path d="M8 5 V19 M16 5 V19" ${line(BLUE, 1.1)} stroke-dasharray="1.6 1.4"/>`,
   flipedge: `<polygon points="3.5,5 20,3.5 21,19 4.5,20.5" ${o("#d5ecfb")}/><path d="M3.5 5 L21 19" ${line(RED, 2)}/><path d="M8 12.5 A4.5 4.5 0 0 1 13 7" ${line(ORANGE, 1.8)}/>${arrowHead("12,4 16,7.4 11,9.6", ORANGE)}`,
 };
 

@@ -95,7 +95,7 @@ impl Engine {
             }
             // not under the net: an outward offset on a solid makes a ledge around the face, open at its rim by design
             Command::Offset { face, distance } => json!({"face": m.offset(face, distance)?}),
-            Command::FollowMe { face, points, edges, around } => {
+            Command::FollowMe { face, align, points, edges, around } => {
                 let (path, closed) = if let Some(p) = points {
                     let pts: Vec<DVec3> = p.into_iter().map(v3).collect();
                     let closed = pts.len() > 2 && pts[0].distance(*pts.last().unwrap()) < 1e-9;
@@ -107,7 +107,12 @@ impl Engine {
                 } else {
                     bail!("follow_me needs points, edges or around");
                 };
-                let faces = m.keep_sound(true, |m| m.follow_me(face, &path, closed))?;
+                let faces = m.keep_sound(true, |m| {
+                    if align {
+                        m.align_profile(face, &path, closed)?;
+                    }
+                    m.follow_me(face, &path, closed)
+                })?;
                 json!({"faces": faces})
             }
             Command::Pushpull { face, distance, toward } => {

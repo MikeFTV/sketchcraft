@@ -12,6 +12,7 @@ import { exec, execPlugin, inTauri, loadScene, sync, type Reply, type Scene, typ
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
+import { PanelSplitter, usePanelWidths } from "./panelsize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
 import { EntityInfo } from "./entityinfo";
 import { Environments, Examples, Templates } from "./environments";
@@ -289,7 +290,7 @@ function ModelingApp() {
   const [showPalette, setShowPalette] = useState(false);
   const [showSheets, setShowSheets] = useState(false);
   const [showLocation, setShowLocation] = useState(false);
-  const [showRender, setShowRender] = useState(false);
+  const [showRender, setShowRender] = useState<false | "photo" | "blender">(false);
   /** Camera > Smooth Camera (#251): kept by glide.ts, mirrored here so the menu shows its check */
   const [glide, setGlideState] = useState(glideOn);
   const setGlide = (on: boolean) => {
@@ -626,6 +627,26 @@ function ModelingApp() {
       instances: inGroup == null && scene.editing == null ? scene.instances.map((i) => i.id) : [],
     });
   };
+  /** Edit › Grow / Shrink selection: the selected faces and edges, one step of neighbours more (or fewer) */
+  const growSelection = async (shrink: boolean) => {
+    if (!sel.faces.length && !sel.edges.length) return;
+    const r = await exec({ cmd: "select_grow", ids: [...sel.faces, ...sel.edges], shrink });
+    if (r.ok) setSel({ ...sel, faces: (r.faces as number[]) ?? [], edges: (r.edges as number[]) ?? [] });
+  };
+  /** Tools › Mesh: tidy the picked geometry (merge points, merge near ones, collapse an edge, dissolve edges) */
+  const meshOp = async (op: "merge" | "mergeDistance" | "collapse" | "dissolve") => {
+    const ids = [...sel.faces, ...sel.edges];
+    const cmd =
+      op === "merge" ? { cmd: "merge_vertices", ids, at: "center" }
+      : op === "mergeDistance" ? { cmd: "merge_by_distance", ...(ids.length ? { ids } : {}) }
+      : op === "collapse" ? { cmd: "collapse_edge", edge: sel.edges[0] }
+      : { cmd: "dissolve", ids: sel.edges };
+    const r = await run(cmd);
+    if (!r.ok) return;
+    setSel(EMPTY);
+    if (op === "dissolve") say(tr("mesh.dissolved").replace("{n}", () => String(r.dissolved ?? 0)).replace("{left}", () => String(r.left ?? 0)));
+    else say(tr("mesh.merged").replace("{n}", () => String(r.merged ?? 0)));
+  };
   /** Make Component (SketchUp's G) from the selected faces and groups */
   const makeComponent = async () => {
     const ids = [...sel.faces, ...sel.groups];
@@ -711,7 +732,7 @@ function ModelingApp() {
       { label: tr("menu.restore"), hint: hn("menu.file", "palette.d.backup"), run: () => setShowRestore(true) },
       { id: "file.import", label: tr("palette.import"), hint: hn("menu.file", "palette.d.import"), run: file.import },
       ...(["glb", "fbx", "obj", "stl", "3mf", "dae", "dxf", "dwg", "pdf", "ifc"] as const).map((k) => ({ label: tr("palette.exportFmt").replace("{fmt}", () => String(k.toUpperCase())), hint: tr("menu.file"), run: () => file.export(k) })),
-      { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => setShowRender(true) },
+      { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => setShowRender("photo") },
       { id: "file.timeline", label: tr("menu.timeline"), hint: tr("palette.d.timeline"), run: () => setShowTimeline(true) },
       { label: tr("menu.sheets"), hint: tr("menu.file"), run: () => setShowSheets(true) },
       { label: tr("menu.layout"), hint: tr("palette.d.layout"), run: openLayout },
@@ -745,6 +766,8 @@ function ModelingApp() {
       { id: "edit.pasteinplace", label: tr("menu.pasteInPlace"), hint: hn("menu.edit", "palette.d.pasteInPlace"), run: () => void paste(true) },
       { id: "edit.selectall", label: tr("palette.selectAll"), hint: tr("menu.edit"), run: selectAll },
       { id: "edit.selectnone", label: tr("palette.selectNone"), hint: tr("menu.edit"), run: () => setSel(EMPTY) },
+      { id: "edit.growsel", label: tr("menu.growSel"), hint: tr("menu.edit"), run: () => void growSelection(false) },
+      { id: "edit.shrinksel", label: tr("menu.shrinkSel"), hint: tr("menu.edit"), run: () => void growSelection(true) },
       { id: "edit.delete", label: tr("menu.delete"), hint: hn("menu.edit", "palette.d.selection"), run: () => void deleteSelection() },
       { id: "edit.makecomponent", label: tr("palette.makeComponent"), hint: hn("menu.edit", "palette.d.selFacesGroups"), run: () => void makeComponent() },
       { id: "edit.unhide", label: tr("menu.unhide"), hint: tr("menu.edit"), run: () => void run({ cmd: "unhide" }) },
@@ -807,7 +830,7 @@ function ModelingApp() {
 
   /** the menu bar: the same handlers the keys, the command search and the buttons use */
   const menuCtx: MenuCtx = {
-    selection: { total: selIds(sel).length, faces: sel.faces.length, groups: sel.groups.length, instances: sel.instances.length },
+    selection: { total: selIds(sel).length, faces: sel.faces.length, edges: sel.edges.length, groups: sel.groups.length, instances: sel.instances.length },
     canPaste: clip.current != null,
     editing: scene?.activeGroup != null || scene?.editing != null,
     section,
@@ -843,6 +866,7 @@ function ModelingApp() {
       delete: () => void deleteSelection(),
       selectAll: selectAll,
       selectNone: () => setSel(EMPTY),
+      grow: (shrink) => void growSelection(shrink),
       group: () => void groupSelection(),
       component: () => void makeComponent(),
       explode: () => void explodeSelection(),
@@ -903,10 +927,12 @@ function ModelingApp() {
       setSel(EMPTY);
       api.current?.pickSolids(op, label);
     },
+    mesh: (op) => void meshOp(op),
     setLanguage: setPreference,
     open: {
       restore: () => setShowRestore(true),
-      render: () => setShowRender(true),
+      render: () => setShowRender("photo"),
+      renderBlender: () => setShowRender("blender"),
       sheets: () => setShowSheets(true),
       layout: openLayout,
       timeline: () => setShowTimeline(true),
@@ -955,6 +981,7 @@ function ModelingApp() {
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSidebar(layout);
+  const panelW = usePanelWidths();
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // SketchCraft AI is in labs (labs.ts): hidden unless switched on
   const aiOn = labsAi();
@@ -1267,7 +1294,7 @@ function ModelingApp() {
   );
 
   return (
-    <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`}>
+    <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={panelW.style}>
       {layout === "desktop" ? (
         <header className={`su-top${nativeMenus ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
@@ -1328,7 +1355,7 @@ function ModelingApp() {
               <Icons.redo />
             </button>
             <input ref={fileRef} type="file" accept=".obj,.skp,.fbx,.dxf" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
-            <button className="btn primary" onClick={() => setShowRender(true)} title={tr("app.renderTip")}>
+            <button className="btn primary" onClick={() => setShowRender("photo")} title={tr("app.renderTip")}>
               <Icons.camera /> <span className="btn-label">{tr("app.render")}</span>
             </button>
           </div>
@@ -1434,7 +1461,7 @@ function ModelingApp() {
               <button className="su-icon" onClick={() => setShowSkins(true)} title={tr("app.themesTip")} aria-label={tr("app.themes")}>
                 <Icons.theme />
               </button>
-              <button className="su-icon" onClick={() => setShowRender(true)} title={tr("app.renderTip2")} aria-label={tr("app.render")}>
+              <button className="su-icon" onClick={() => setShowRender("photo")} title={tr("app.renderTip2")} aria-label={tr("app.render")}>
                 <Icons.camera />
               </button>
             </div>
@@ -1461,7 +1488,7 @@ function ModelingApp() {
 
         {!inLayout && (
         <>
-        <Toolbar groups={ws.tools} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} onCustomize={() => setShowWs(true)} extra={pluginButtons}>
+        <Toolbar groups={ws.tools} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={pluginButtons}>
           <label className="chip" style={{ background: hex(color) }} title={tr("app.paintColor")}>
             <input type="color" value={hex(color)} onChange={(e) => (setColor(unhex(e.target.value)), chooseTool("paint"))} />
           </label>
@@ -1591,7 +1618,7 @@ function ModelingApp() {
               setSection(on);
               setSectionTick((t) => t + 1);
             }}
-            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender(true), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
+            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
           />
         )}
         <UpdateCard />
@@ -1692,6 +1719,7 @@ function ModelingApp() {
             name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
             onClose={() => setShowRender(false)}
             onToast={say}
+            startBlender={showRender === "blender"}
           />
         )}
         {subdividing && (
@@ -1763,6 +1791,17 @@ function ModelingApp() {
       </main>
 
       {!merged && <aside className="panel right">{trayOn && !inLayout ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
+      {layout !== "web" && (
+        <>
+          {/* the panels' inner edges: drag to make them wider or narrower (#338) */}
+          {showSide && !merged && !trayLeft && <PanelSplitter key="l" panel=".app > .panel.left" edge="right" side="left" set={panelW.set} label={tr("panel.resize")} />}
+          {merged ? (
+            showSide && <PanelSplitter key="m" panel=".app > .panel.left" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+          ) : (
+            (ws.showRight || trayLeft) && <PanelSplitter key="r" panel=".app > .panel.right" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+          )}
+        </>
+      )}
     </div>
   );
 }

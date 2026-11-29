@@ -12,6 +12,7 @@ export type Tool =
   | "position" | "lookaround" | "walk" | "zoomwindow" | "protractor"
   | "wall" | "wallpull" | "room" | "stairs" | "roof" | "column" | "door" | "window"
   | "smoove" | "stamp" | "drape" | "flipedge"
+  | "insertloop" | "inset" | "knife"
   | "plugin";
 
 /** Settings for the building-block tools (lengths in meters). */
@@ -249,8 +250,9 @@ export type Op =
   | { t: "free"; pts: THREE.Vector3[]; n: THREE.Vector3; o: THREE.Vector3 }
   /** Axes: the new origin, then the red direction, then green */
   | { t: "axes"; o: THREE.Vector3; x: THREE.Vector3 | null; cur: THREE.Vector3 }
-  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean }
+  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean; /** several picked faces pushed together (#315), and whether each goes its own way */ faces?: number[]; individual?: boolean }
   | { t: "offset"; face: FaceInfo; start: THREE.Vector3; d: number }
+  | { t: "inset"; face: FaceInfo; faces: number[]; start: THREE.Vector3; d: number; individual: boolean }
   /** Wall pull: the wall the picked face belongs to, and what the engine says moves with it */
   /** Room mode: dragging a room out between two ground corners (a, b); what the engine says about it (null: not asked yet) */
   | { t: "room"; a: THREE.Vector3; b: THREE.Vector3; preview: RoomPreview | null; asked: string; pending: boolean; alt: boolean }
@@ -271,6 +273,8 @@ export type Op =
   | { t: "wall"; pts: THREE.Vector3[]; cur: THREE.Vector3 }
   /** Curve: the points clicked so far (a smooth curve goes through them) and the plane they are on */
   | { t: "spline"; pts: THREE.Vector3[]; n: THREE.Vector3; cur: THREE.Vector3 }
+  | { t: "knife"; pts: THREE.Vector3[]; cur: THREE.Vector3 }
+  | { t: "followme"; face: FaceInfo }
   | { t: "stairs"; at: THREE.Vector3; cur: THREE.Vector3 };
 
 export interface LabelSpec {
