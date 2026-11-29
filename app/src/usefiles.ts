@@ -30,8 +30,12 @@ function figureToday(choice: FigureChoice): FigureChoice {
 }
 
 /** Pictures the engine left out of a render, an import or a projection (too big, unreadable), said plainly. */
-export function skippedText(list: string[]): string {
+export function skippedText(list: string[], t?: (id: string) => string): string {
   const shown = list.slice(0, 3).join("; ");
+  if (t) {
+    const more = list.length > 3 ? t("usefiles.skippedMore").replace("{n}", String(list.length - 3)) : "";
+    return t(list.length === 1 ? "usefiles.skippedOne" : "usefiles.skippedMany").replace("{n}", String(list.length)).replace("{list}", shown).replace("{more}", more);
+  }
   return `${list.length} picture${list.length === 1 ? " was" : "s were"} left out: ${shown}${list.length > 3 ? `; and ${list.length - 3} more` : ""}.`;
 }
 

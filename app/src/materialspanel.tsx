@@ -7,6 +7,7 @@ import { prepareImage } from "./textures";
 import { useRef } from "react";
 import type { Cam } from "./Viewport";
 import { LengthInput, type Run } from "./panelkit";
+import { useLocale } from "./locale";
 
 /** Image materials: add one from a photo, paint with it, size it, project it. */
 /** How a surface reflects: SketchUp-style presets over physically based values. */
@@ -43,6 +44,7 @@ export function Textures({
   sel: Sel;
   onToast: (t: string, bad?: boolean) => void;
 }) {
+  const { t } = useLocale();
   const input = useRef<HTMLInputElement>(null);
   const textures = scene.materials.filter((m) => m.texture);
   const active = textures.find((m) => m.name === paintMaterial);
@@ -55,7 +57,7 @@ export function Textures({
       const r = await run({ cmd: "texture", name, data: img.data, width, height: width * img.aspect, color: img.color });
       if (r.ok) {
         choose(name);
-        onToast(`Added ${name}. Click faces with Paint, or set its size below.`);
+        onToast(t("materials.added").replace("{name}", name));
       }
     } catch (e) {
       onToast(String(e), true);
@@ -68,7 +70,7 @@ export function Textures({
     try {
       const img = await prepareImage(file);
       const r = await run({ cmd: "texture", name: active.name, data: img.data, color: img.color, width: active.texture!.width, height: active.texture!.width * img.aspect });
-      if (r.ok) onToast(`${active.name} now shows ${file.name}. Undo brings the old picture back.`);
+      if (r.ok) onToast(t("materials.replaced").replace("{name}", active.name).replace("{file}", file.name));
     } catch (e) {
       onToast(String(e), true);
     }
@@ -77,37 +79,37 @@ export function Textures({
   const remove = async (replaceWith?: string) => {
     if (!active) return;
     const uses = scene.faces.filter((f) => f.material === active.name).length;
-    const where = replaceWith ? `They'll use ${replaceWith.replace(/^[a-z]+:/, "")}.` : "They go back to the plain look.";
-    if (!(await confirm(`Delete ${active.name}?`, `${uses} face${uses === 1 ? " uses" : "s use"} it. ${where} Its picture (${pictureSize(active.texture!.data)}) is removed from the model. Undo brings it back.`, "Delete"))) return;
+    const where = replaceWith ? t("materials.willUse").replace("{name}", replaceWith.replace(/^[a-z]+:/, "")) : t("materials.plainLook");
+    if (!(await confirm(t("materials.deleteQ").replace("{name}", active.name), t(uses === 1 ? "materials.deleteBodyOne" : "materials.deleteBodyMany").replace("{n}", String(uses)).replace("{where}", where).replace("{size}", pictureSize(active.texture!.data)), t("menu.delete")))) return;
     const r = await run(replaceWith ? { cmd: "delete_material", name: active.name, replace_with: replaceWith } : { cmd: "delete_material", name: active.name });
     if (r.ok) {
       choose(null);
-      onToast(`Deleted ${active.name}.`);
+      onToast(t("materials.deleted").replace("{name}", active.name));
     }
   };
   const purgeUnused = async () => {
     const r = await run({ cmd: "purge_materials" });
-    if (r.ok) onToast(Number(r.removed) ? `Removed ${r.removed} unused material${r.removed === 1 ? "" : "s"}${Number(r.freed_mb) ? ` (${r.freed_mb} MB of pictures)` : ""}. Undo brings them back.` : "Every material is in use.");
+    if (r.ok) onToast(Number(r.removed) ? `${t(r.removed === 1 ? "materials.purgedOne" : "materials.purgedMany").replace("{n}", String(r.removed))}${Number(r.freed_mb) ? ` (${t("materials.freedMb").replace("{mb}", String(r.freed_mb))})` : ""}${t("materials.undoBack")}` : t("materials.allInUse"));
   };
   const project = async () => {
     if (!active) return;
     const c = camera();
     const dir = [c.target[0] - c.eye[0], c.target[1] - c.eye[1], c.target[2] - c.eye[2]];
     await run({ cmd: "texture", name: active.name, project: dir, origin: c.target });
-    onToast("Projected from this view: paint a whole group and the image runs across it.");
+    onToast(t("materials.projected"));
   };
   const ids = [...sel.faces, ...sel.groups];
   return (
     <div className="section">
-      <div className="section-title">Finish</div>
-      <div className="finishes" title={ids.length ? "Applies to the selection, keeping each face's color or image" : "Select faces or groups first"}>
+      <div className="section-title">{t("materials.finish")}</div>
+      <div className="finishes" title={ids.length ? t("materials.finishTip") : t("materials.selectFirst")}>
         {FINISHES.map((f) => (
-          <button key={f.label} className="btn small ghost" disabled={!ids.length} onClick={() => run({ cmd: "finish", ids, ...f }).then((r) => r.ok && onToast(`${f.label}: renders, and Faces › Physically based, show it`))}>
-            {f.label}
+          <button key={f.label} className="btn small ghost" disabled={!ids.length} onClick={() => run({ cmd: "finish", ids, ...f }).then((r) => r.ok && onToast(t("materials.finishToast").replace("{finish}", t(`materials.finish.${f.label.toLowerCase().replace(/ /g, "")}`))))}>
+            {t(`materials.finish.${f.label.toLowerCase().replace(/ /g, "")}`)}
           </button>
         ))}
       </div>
-      <div className="section-title">Textures</div>
+      <div className="section-title">{t("materials.textures")}</div>
       <div className="swatches">
         {textures.map((m) => (
           <button
@@ -121,62 +123,62 @@ export function Textures({
             }}
           />
         ))}
-        <button className="swatch add" title="Add an image (photo of brick, wood, a facade...)" onClick={() => input.current?.click()}>
+        <button className="swatch add" title={t("materials.addImage")} onClick={() => input.current?.click()}>
           <Icons.plus />
         </button>
         <input ref={input} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && add(e.target.files[0])} />
       </div>
       {textures.length > 0 && (
         <p className="muted small">
-          {textures.length} picture{textures.length === 1 ? "" : "s"}, {pictureSize(textures.map((m) => m.texture!.data).join(""))} in all.{" "}
+          {t(textures.length === 1 ? "materials.picturesOne" : "materials.picturesMany").replace("{n}", String(textures.length)).replace("{size}", pictureSize(textures.map((m) => m.texture!.data).join("")))}{" "}
           {[...textures].sort((a, b) => b.texture!.data.length - a.texture!.data.length).slice(0, 3).map((m) => `${m.name} ${pictureSize(m.texture!.data)}`).join(", ")}
           {textures.length > 3 ? "…" : ""}
         </p>
       )}
       <div className="row gap">
-        <button className="btn small ghost" title="Remove every material that no face uses (and its picture)" onClick={purgeUnused}>
-          Remove unused materials
+        <button className="btn small ghost" title={t("materials.purgeTip")} onClick={purgeUnused}>
+          {t("materials.purge")}
         </button>
       </div>
       {active?.texture && (
         <div className="build-options">
           <p>
-            <b>{active.name}</b>: Paint (B) clicks apply it. {active.texture.project ? "Projected: it runs straight across every face it's painted on." : "Laid along each face it's painted on."}
+            <b>{active.name}</b>{t("materials.paintApplies")} {active.texture.project ? t("materials.isProjected") : t("materials.isLaid")}
           </p>
           <LengthInput
-            label="Tile width"
+            label={t("materials.tileWidth")}
             value={active.texture.width}
             units={scene.units || "m"}
             onChange={(w) => run({ cmd: "texture", name: active.name, width: w })}
           />
-          <label className="field" title="For reference images: see your model (or a SubD cage) through the picture">
-            <span>See-through {Math.round((1 - (active.opacity ?? 1)) * 100)}%</span>
+          <label className="field" title={t("materials.seeThroughTip")}>
+            <span>{t("materials.seeThrough").replace("{pct}", String(Math.round((1 - (active.opacity ?? 1)) * 100)))}</span>
             <input type="range" min={0} max={0.9} step={0.05} value={1 - (active.opacity ?? 1)} onChange={(e) => run({ cmd: "opacity", material: active.name, value: 1 - Number(e.target.value) })} />
           </label>
           <div className="row gap">
             <button className="btn small" onClick={project}>
-              Project from this view
+              {t("materials.projectView")}
             </button>
             {active.texture.project && (
               <button className="btn small ghost" onClick={() => run({ cmd: "texture", name: active.name, project: null })}>
-                Lay on faces
+                {t("materials.layOnFaces")}
               </button>
             )}
           </div>
           <div className="row gap">
-            <button className="btn small ghost" title="Show another picture on every face that uses this material" onClick={() => replacer.current?.click()}>
-              Replace picture…
+            <button className="btn small ghost" title={t("materials.replaceTip")} onClick={() => replacer.current?.click()}>
+              {t("materials.replacePicture")}
             </button>
-            <button className="btn small ghost" title="Take this material and its picture out of the model" onClick={() => remove()}>
-              Delete
+            <button className="btn small ghost" title={t("materials.deleteTip")} onClick={() => remove()}>
+              {t("menu.delete")}
             </button>
             <input ref={replacer} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && replace(e.target.files[0])} />
           </div>
           {scene.materials.some((m) => m.name !== active.name) && (
-            <label className="field" title="Delete this material and put another one on the faces that use it">
-              <span>Delete, and use instead</span>
+            <label className="field" title={t("materials.deleteUseTip")}>
+              <span>{t("materials.deleteUse")}</span>
               <select value="" onChange={(e) => e.target.value && remove(e.target.value)}>
-                <option value="">Choose a material…</option>
+                <option value="">{t("materials.choose")}</option>
                 {scene.materials.filter((m) => m.name !== active.name).map((m) => (
                   <option key={m.name} value={m.name}>
                     {m.name.replace(/^[a-z]+:/, "")}

@@ -119,7 +119,7 @@ export const MENUS: Menu[] = [
     id: "view",
     label: "menu.view",
     items: [
-      { label: "menu.workspaces", items: [...WORKSPACES.map((w): MenuItem => ({ id: `ws.${w.id}`, text: w.name, kind: "radio" }))] },
+      { label: "menu.workspaces", items: [...WORKSPACES.map((w): MenuItem => ({ id: `ws.${w.id}`, label: `app.ws.${w.id}.name`, kind: "radio" }))] },
       { label: "menu.faceStyle", items: FACE_STYLES.map((f) => act(`view.face.${f}`, `menu.face.${f}`, "radio")) },
       { label: "menu.background", items: BACKGROUNDS.map((b) => act(`view.bg.${b}`, `menu.bg.${b}`, "radio")) },
       SEP,

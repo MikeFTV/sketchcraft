@@ -5,31 +5,33 @@ import { type Scene } from "./engine";
 import { Icons } from "./icons";
 import type { Cam } from "./Viewport";
 import { type Run } from "./panelkit";
+import { useLocale } from "./locale";
 
 /** Section planes: click one to cut with it (again to stop), double-click to rename. */
 function SectionList({ scene, run }: { scene: Scene; run: Run }) {
+  const { t } = useLocale();
   const list = scene.sections ?? [];
   if (!list.length) return null;
   const rename = async (id: number, name: string) => {
-    const n = await ask("Rename the section plane", name);
+    const n = await ask(t("views.renameSection"), name);
     if (n?.trim()) await run({ cmd: "section_edit", id, name: n.trim() });
   };
   return (
     <>
       <div className="section-title sub" style={{ marginTop: 12 }}>
-        Section planes
+        {t("views.sections")}
       </div>
       <ul className="layers views-list">
         {list.map((p) => {
           const on = scene.activeSection === p.id;
           return (
-            <li key={p.id} className={on ? "on" : ""} onClick={() => run(on ? { cmd: "section_off" } : { cmd: "section_edit", id: p.id, active: true })} onDoubleClick={() => rename(p.id, p.name)} title={on ? "Cutting now: click to stop" : "Click to cut with this plane; double-click to rename"}>
+            <li key={p.id} className={on ? "on" : ""} onClick={() => run(on ? { cmd: "section_off" } : { cmd: "section_edit", id: p.id, active: true })} onDoubleClick={() => rename(p.id, p.name)} title={on ? t("views.cuttingTip") : t("views.cutTip")}>
               <Icons.section />
               <span className="name">{p.name}</span>
-              {on && <span className="muted small">cutting</span>}
+              {on && <span className="muted small">{t("views.cutting")}</span>}
               <button
                 className="eye"
-                title="Delete section plane"
+                title={t("views.deleteSection")}
                 onClick={(e) => {
                   e.stopPropagation();
                   run({ cmd: "section_edit", id: p.id, delete: true });
@@ -46,44 +48,45 @@ function SectionList({ scene, run }: { scene: Scene; run: Run }) {
 }
 
 export function Views({ scene, run, camera, goTo, onMatchPhoto, onPhotoModel, onRefImage, selected = [] }: { scene: Scene; run: Run; camera: () => Cam; goTo: (c: Cam & { photo?: string }) => void; onMatchPhoto: (f: File) => void; onPhotoModel: () => void; onRefImage: () => void; selected?: number[] }) {
+  const { t } = useLocale();
   const [name, setName] = useState("");
   const photoInput = useRef<HTMLInputElement>(null);
   /** `only`: a scene that shows just the selection, and hides what is drawn later (#229) */
   const save = async (only?: number[]) => {
-    const n = name.trim() || `View ${scene.views.length + 1}`;
+    const n = name.trim() || t("views.viewDefault").replace("{n}", String(scene.views.length + 1));
     await run({ cmd: "save_view", name: n, ...camera(), ...(only ? { only } : {}) });
     setName("");
   };
   return (
     <>
       <div className="row">
-        <input className="num wide-input" placeholder="Name this view" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
+        <input className="num wide-input" placeholder={t("views.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
         <button className="btn small" onClick={() => save()}>
-          <Icons.plus /> Save
+          <Icons.plus /> {t("menu.save")}
         </button>
       </div>
       <button
         className="btn small ghost only-save"
         disabled={!selected.length}
         onClick={() => save(selected)}
-        title={selected.length ? "This scene shows only what's selected now. Everything else is hidden in it, even things you draw later." : "Select the groups or objects this scene should show, then save it here"}
+        title={selected.length ? t("views.saveOnlyTipOn") : t("views.saveOnlyTipOff")}
       >
-        Save showing only the selection{selected.length ? ` (${selected.length})` : ""}
+        {t("views.saveOnly")}{selected.length ? ` (${selected.length})` : ""}
       </button>
-      <div className="photo-actions" role="group" aria-label="From photos">
-        <span className="section-label">From photos</span>
+      <div className="photo-actions" role="group" aria-label={t("views.fromPhotos")}>
+        <span className="section-label">{t("views.fromPhotos")}</span>
         <button onClick={() => photoInput.current?.click()}>
-          <b>Match photo…</b>
-          <span>Line a photo up with the axes, then model over it</span>
+          <b>{t("views.matchPhoto")}</b>
+          <span>{t("views.matchPhotoHint")}</span>
         </button>
         <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && (onMatchPhoto(e.target.files[0]), (e.target.value = ""))} />
         <button onClick={onPhotoModel}>
-          <b>Model from photos…</b>
-          <span>{scene.views.filter((v) => v.photo).length >= 2 ? "Mark the same corners in your matched photos, get 3D" : "Needs two or more matched photos of one building"}</span>
+          <b>{t("views.photoModel")}</b>
+          <span>{scene.views.filter((v) => v.photo).length >= 2 ? t("views.photoModelReady") : t("views.photoModelNeeds")}</span>
         </button>
         <button onClick={onRefImage}>
-          <b>Reference image…</b>
-          <span>A see-through front, side or top board to trace</span>
+          <b>{t("views.refImage")}</b>
+          <span>{t("views.refImageHint")}</span>
         </button>
       </div>
       <ul className="layers views-list">
@@ -92,13 +95,13 @@ export function Views({ scene, run, camera, goTo, onMatchPhoto, onPhotoModel, on
             {v.photo ? <img className="view-thumb" src={v.photo} alt="" /> : <Icons.camera />}
             <span className="name">{v.name}</span>
             {v.only && (
-              <span className="muted small" title="Shows only what it was saved with; everything else stays hidden here, even things drawn later">
-                only {v.only.length}
+              <span className="muted small" title={t("views.onlyTip")}>
+                {t("views.onlyN").replace("{n}", String(v.only.length))}
               </span>
             )}
             <button
               className="eye"
-              title="Delete view"
+              title={t("views.deleteView")}
               onClick={(e) => {
                 e.stopPropagation();
                 run({ cmd: "delete_view", name: v.name });
@@ -108,7 +111,7 @@ export function Views({ scene, run, camera, goTo, onMatchPhoto, onPhotoModel, on
             </button>
           </li>
         ))}
-        {!scene.views.length && <li className="empty">Save camera angles here and click to fly back. Renders can use them by name.</li>}
+        {!scene.views.length && <li className="empty">{t("views.empty")}</li>}
       </ul>
       <SectionList scene={scene} run={run} />
     </>

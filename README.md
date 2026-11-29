@@ -71,7 +71,7 @@ edit it in layers, and export to Unity, Unreal and Blender (FBX, glTF).
 
 **Make it yours.** A SketchUp-like Classic look by default, or SketchCraft's own
 themes, docked or floating tool bars, and your own shortcuts. In English,
-Italiano, Français, Español, Deutsch, Português and 简体中文.
+Italiano, Français, Español, Deutsch, Português, 简体中文 and 日本語.
 
 <p align="center"><img src="docs/demos/themes-layouts.gif" alt="Switching themes and layouts" width="860"></p>
 

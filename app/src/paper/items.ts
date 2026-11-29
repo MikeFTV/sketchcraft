@@ -387,7 +387,8 @@ export function titleBlock(w: number, h: number): { rect: Rect; project: Rect; t
 }
 
 /** A shape's kind and size in words, for screen readers. */
-export function describe(i: PaperItem): string {
+export function describe(i: PaperItem, tr?: (id: string) => string): string {
+  const T = (id: string, en: string) => (tr ? tr(`paper.d.${id}`) : en);
   const mm = (v: number) => `${Math.round(v)} mm`;
   if (isShape(i)) {
     const line = polylineOf(i.kind, i.pts_mm);
@@ -395,19 +396,19 @@ export function describe(i: PaperItem): string {
     for (let k = 0; k + 1 < line.length; k++) len += dist(line[k], line[k + 1]);
     if (i.kind === "rect") {
       const [a, b] = i.pts_mm;
-      return `Rectangle, ${mm(Math.abs(b[0] - a[0]))} by ${mm(Math.abs(b[1] - a[1]))}`;
+      return T("rect", "Rectangle, {w} by {h}").replace("{w}", mm(Math.abs(b[0] - a[0]))).replace("{h}", mm(Math.abs(b[1] - a[1])));
     }
-    return `${i.kind === "line" ? "Line" : i.kind === "arc" ? "Arc" : `Polyline of ${i.pts_mm.length} points`}, ${mm(len)} long`;
+    return T("long", "{what}, {len} long").replace("{what}", i.kind === "line" ? T("line", "Line") : i.kind === "arc" ? T("arc", "Arc") : T("poly", "Polyline of {n} points").replace("{n}", String(i.pts_mm.length))).replace("{len}", mm(len));
   }
-  if (isText(i)) return `${i.box_mm ? "Text block" : "Text"}: ${i.paragraphs.join(" / ").slice(0, 80)}`;
+  if (isText(i)) return `${i.box_mm ? T("textBlock", "Text block") : T("text", "Text")}: ${i.paragraphs.join(" / ").slice(0, 80)}`;
   if (isTable(i)) {
     const rows = i.layout?.rows ?? i.rows;
     const cols = Math.max(0, ...rows.map((r) => r.length));
-    return `${i.source === "sheets" ? "Drawing index" : "Table"}${i.title ? ` "${i.title}"` : ""}, ${rows.length} rows by ${cols} columns`;
+    return `${i.source === "sheets" ? T("index", "Drawing index") : T("table", "Table")}${i.title ? ` "${i.title}"` : ""}, ${T("rowsCols", "{r} rows by {c} columns").replace("{r}", String(rows.length)).replace("{c}", String(cols))}`;
   }
   if (isDim(i)) {
     const spans = i.measured?.spans ?? [];
-    return `${spans.length > 1 ? `Chain dimension of ${spans.length}` : "Dimension"}: ${spans.map((s) => s.text).join(", ")}${i.measured?.attached === false ? " (broken: its geometry is gone)" : ""}`;
+    return `${spans.length > 1 ? T("chain", "Chain dimension of {n}").replace("{n}", String(spans.length)) : T("dim", "Dimension")}: ${spans.map((s) => s.text).join(", ")}${i.measured?.attached === false ? T("broken", " (broken: its geometry is gone)") : ""}`;
   }
-  return "Item";
+  return T("item", "Item");
 }

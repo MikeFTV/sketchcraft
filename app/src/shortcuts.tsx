@@ -1,62 +1,42 @@
 // The keyboard shortcuts sheet (?): your own keys, laid out by kind, and a way into the editor.
 import { Sheet } from "./sheet";
 import { COMMANDS, PRESETS, formatCombo, type CommandDef, type CommandGroup } from "./keymap";
+import { commandLabel } from "./keylabels";
 import { keymap, useKeymap } from "./keymapstore";
+import { useLocale } from "./locale";
 
-/** the sheet's sections, each made of command groups */
+/** the sheet's sections, each made of command groups (the title is a message id) */
 const SECTIONS: [string, CommandGroup[]][] = [
-  ["Tools", ["Tools"]],
-  ["Camera", ["Camera"]],
-  ["Edit and file", ["Edit", "File"]],
-  ["View and windows", ["View", "Window", "Plugins"]],
+  ["keys.group.Tools", ["Tools"]],
+  ["keys.group.Camera", ["Camera"]],
+  ["keys.sec.editfile", ["Edit", "File"]],
+  ["keys.sec.viewwin", ["View", "Window", "Plugins"]],
 ];
 
-/** What you do while using a tool: these are fixed, not shortcuts you can change. */
+/** What you do while using a tool: these are fixed, not shortcuts you can change. Message ids: a title, then the rows (key, what it does). */
 const WHILE_USING: [string, [string, string][]][] = [
-  [
-    "While using a tool",
-    [
-      ["Type + Enter", "Exact length, size, angle, or 24s for sides"],
-      ["→  ←  ↑", "Lock to the red, green, blue axis"],
-      ["Hold ⇧", "Lock the direction you're inferring"],
-      ["Esc", "Cancel, or close the group you're in"],
-      ["Option / Ctrl", "Move and Rotate: copy"],
-      ["x5 after a copy", "Make 5 copies in a row"],
-      ["Double-click", "Push/Pull: repeat the last distance; Select: open a group"],
-      ["Hold Space", "Orbit while it's down; tap it to Select"],
-    ],
-  ],
-  [
-    "Selecting",
-    [
-      ["⇧ click", "Add or remove"],
-      ["Option / Ctrl click", "Add"],
-      ["⇧ Option click", "Remove"],
-      ["⌘ / Option click", "Paint Bucket: sample a material"],
-      ["⇧ click", "Paint Bucket: paint every matching face"],
-      ["Option / Ctrl click", "Eraser: soften (⇧ too: unsoften)"],
-      ["⇧ click", "Eraser: hide"],
-    ],
-  ],
+  ["keys.sec.using", [0, 1, 2, 3, 4, 5, 6, 7].map((i): [string, string] => [`keys.u.${i}.k`, `keys.u.${i}.d`])],
+  ["keys.sec.selecting", [0, 1, 2, 3, 4, 5, 6].map((i): [string, string] => [`keys.s.${i}.k`, `keys.s.${i}.d`])],
 ];
 
 export function ShortcutSheet({ onClose, onCustomize }: { onClose: () => void; onCustomize: () => void }) {
+  const { t } = useLocale();
   const res = useKeymap();
   const all: CommandDef[] = [...COMMANDS, ...keymap.extra()];
   const preset = PRESETS.find((p) => p.id === keymap.state().preset)!;
   const changed = Object.keys(keymap.state().overrides).length;
   return (
-    <Sheet onClose={onClose} label="Keyboard shortcuts">
+    <Sheet onClose={onClose} label={t("menu.shortcuts")}>
       <div className="sheet-head">
-        <b>Keyboard shortcuts</b>
+        <b>{t("menu.shortcuts")}</b>
         <span className="muted">
-          {preset.name} keys{changed ? `, ${changed} changed by you` : ""}.
+          {t("keys.presetKeys").replace("{name}", preset.name)}{changed ? t("keys.changedBy").replace("{n}", String(changed)) : ""}.
         </span>
         <button className="btn small primary" onClick={onCustomize}>
-          Customize…
+          {t("keys.customize")}
         </button>
         <button className="btn small ghost" onClick={onClose}>
-          Close
+          {t("cut.close")}
         </button>
       </div>
       <div className="sheet-cols">
@@ -65,11 +45,11 @@ export function ShortcutSheet({ onClose, onCustomize }: { onClose: () => void; o
           if (!rows.length) return null;
           return (
             <div key={title} className="sheet-sec">
-              <div className="section-title">{title}</div>
+              <div className="section-title">{t(title)}</div>
               {rows.map((d) => (
                 <div key={d.id} className="sheet-row">
                   <kbd>{formatCombo(res.bindings[d.id])}</kbd>
-                  <span>{d.label}</span>
+                  <span>{commandLabel(d, t)}</span>
                 </div>
               ))}
             </div>
@@ -77,11 +57,11 @@ export function ShortcutSheet({ onClose, onCustomize }: { onClose: () => void; o
         })}
         {WHILE_USING.map(([title, rows]) => (
           <div key={title} className="sheet-sec">
-            <div className="section-title">{title}</div>
+            <div className="section-title">{t(title)}</div>
             {rows.map(([k, what]) => (
               <div key={k + what} className="sheet-row">
-                <kbd>{k}</kbd>
-                <span>{what}</span>
+                <kbd>{t(k)}</kbd>
+                <span>{t(what)}</span>
               </div>
             ))}
           </div>

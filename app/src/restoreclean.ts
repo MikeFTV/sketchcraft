@@ -9,13 +9,14 @@ export interface Item {
 }
 
 /** "3 min ago", "2 h ago", "yesterday"… for a time in seconds since 1970. */
-export function ago(secs: number, now = Date.now() / 1000): string {
+export function ago(secs: number, now = Date.now() / 1000, t?: (id: string) => string): string {
+  const x = (id: string, en: string, n?: number) => (t ? t(id).replace("{n}", String(n)) : en);
   const d = Math.max(0, now - secs);
-  if (d < 90) return "just now";
-  if (d < 3600) return `${Math.round(d / 60)} min ago`;
-  if (d < 86400) return `${Math.round(d / 3600)} h ago`;
-  if (d < 172800) return "yesterday";
-  return `${Math.round(d / 86400)} days ago`;
+  if (d < 90) return x("welcome.agoNow", "just now");
+  if (d < 3600) return x("welcome.agoMin", `${Math.round(d / 60)} min ago`, Math.round(d / 60));
+  if (d < 86400) return x("welcome.agoHour", `${Math.round(d / 3600)} h ago`, Math.round(d / 3600));
+  if (d < 172800) return x("restore.agoYesterday", "yesterday");
+  return x("welcome.agoDay.many", `${Math.round(d / 86400)} days ago`, Math.round(d / 86400));
 }
 
 export function bytes(n: number): string {

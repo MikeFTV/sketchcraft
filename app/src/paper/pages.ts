@@ -132,15 +132,17 @@ export function viewArgs(name: string): Record<string, unknown> {
 }
 
 /** What a viewport shows, in words ("Plan", "Front elevation", "3D view"...). */
-export function viewName(v: ViewportItem): string {
+export function viewName(v: ViewportItem, tr?: (id: string) => string): string {
+  const T = (id: string, en: string) => (tr ? tr(`paper.vn.${id}`) : en);
   const t = v.view?.type;
-  if (t === "plan") return "Plan";
-  if (t === "section") return "Section";
+  if (t === "plan") return T("plan", "Plan");
+  if (t === "section") return T("section", "Section");
   if (t === "elevation") {
     const d = v.view?.dir as number[] | undefined;
-    const name = d ? (d[1] < -0.5 ? "Front" : d[1] > 0.5 ? "Back" : d[0] > 0.5 ? "Right" : d[0] < -0.5 ? "Left" : "") : "";
-    return `${name} elevation`.trim();
+    const name = d ? (d[1] < -0.5 ? "front" : d[1] > 0.5 ? "back" : d[0] > 0.5 ? "right" : d[0] < -0.5 ? "left" : "") : "";
+    const en = name ? `${name[0].toUpperCase()}${name.slice(1)} elevation` : "elevation";
+    return name ? T(name, en) : T("elevation", en);
   }
-  if (t === "view3d") return v.scene ? `3D view (${v.scene})` : "3D view";
-  return "View";
+  if (t === "view3d") return v.scene ? T("view3dScene", `3D view (${v.scene})`).replace("{scene}", v.scene) : T("view3d", "3D view");
+  return T("view", "View");
 }

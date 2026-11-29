@@ -1,3 +1,4 @@
+import { useLocale } from "./locale";
 // Line weight and line style pickers, for a tag (Outliner > Tags) and for selected edges (Entity Info).
 // Weights are pen widths in paper millimetres: they print at that width on a sheet at any scale.
 
@@ -24,17 +25,18 @@ export const penLabel = (w: number) => `${w} mm`;
  * `{ weight_mm: 0 }` and `{ line: "" }` mean "back to the default".
  */
 export function LineStyleControls({ value, mixed, label, none, onChange }: { value: LineStyleValue; mixed?: boolean; label: string; none: string; onChange: (c: { weight_mm?: number; line?: string }) => void }) {
+  const { t } = useLocale();
   const w = value.weight_mm || undefined;
   return (
     <span className="linestyle">
       <select
         className="units-select"
-        aria-label={`Line weight of ${label}`}
-        title="Line weight: the pen width on paper, the same at any scale"
+        aria-label={t("linestyle.weight.aria").replace("{label}", label)}
+        title={t("linestyle.weight.tip")}
         value={mixed ? "mixed" : String(w ?? "")}
         onChange={(e) => e.target.value !== "mixed" && onChange({ weight_mm: e.target.value === "" ? 0 : Number(e.target.value) })}
       >
-        {mixed && <option value="mixed">Mixed</option>}
+        {mixed && <option value="mixed">{t("linestyle.mixed")}</option>}
         <option value="">{none}</option>
         {w != null && !PEN_WEIGHTS.includes(w) && <option value={String(w)}>{penLabel(w)}</option>}
         {PEN_WEIGHTS.map((p) => (
@@ -45,16 +47,16 @@ export function LineStyleControls({ value, mixed, label, none, onChange }: { val
       </select>
       <select
         className="units-select"
-        aria-label={`Line style of ${label}`}
-        title="Line style: solid, dashed, hidden or center"
+        aria-label={t("linestyle.style.aria").replace("{label}", label)}
+        title={t("linestyle.style.tip")}
         value={mixed ? "mixed" : value.line ?? ""}
         onChange={(e) => e.target.value !== "mixed" && onChange({ line: e.target.value })}
       >
-        {mixed && <option value="mixed">Mixed</option>}
+        {mixed && <option value="mixed">{t("linestyle.mixed")}</option>}
         <option value="">{none}</option>
-        {LINE_STYLES.map(([k, name]) => (
+        {LINE_STYLES.map(([k]) => (
           <option key={k} value={k}>
-            {name}
+            {t(`linestyle.${k}`)}
           </option>
         ))}
       </select>

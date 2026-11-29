@@ -32,6 +32,9 @@ export const TEMPLATES = [
 
 /** Finished models to open and explore (they replace the model you have open; it's kept in Backups). Each is a saved
  *  .sketchcraft file in examples/, bundled into the app and opened with `open {data}`, checked like any file. */
+/** message ids for each starter/example by its English name (the names stay English: some are written into the model) */
+export const STARTER_KEYS: Record<string, string> = { Box: "tpl.box", "Row house": "tpl.rowHouse", "Sunset block": "tpl.sunsetBlock", Townhouse: "tpl.townhouse" };
+
 export const EXAMPLES = [
   { name: "Townhouse", about: "A two-storey townhouse with its fixtures: open it, walk through, take it apart", thumb: townhouseThumb, data: townhouse },
 ];

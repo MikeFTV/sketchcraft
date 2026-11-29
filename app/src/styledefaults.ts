@@ -22,6 +22,9 @@ export const STYLE_PRESETS: StylePreset[] = [
   { name: "Night", styles: { face: "shaded", background: "night", profiles: true, sketchy: false, extensions: false, ao: false, edges: true, lineWeights: true } },
 ];
 
+/** the message id for each preset's name (the names themselves stay English; they are what the code finds a preset by) */
+export const PRESET_NAME_KEY: Record<string, string> = { Classic: "style.preset.classic", Default: "style.preset.default", Architectural: "welcome.architectural", "Sketchy on paper": "style.preset.sketchy", "Hidden line": "menu.face.hiddenline", Blueprint: "menu.bg.blueprint", Clay: "style.preset.clay", Night: "menu.bg.night" };
+
 export const STYLE_KEY = "sketchcraft.style";
 
 const FACES = ["textured", "shaded", "monochrome", "hiddenline", "wireframe", "physical"];

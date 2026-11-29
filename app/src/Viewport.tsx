@@ -33,6 +33,7 @@ import { CageEditor, type CageData, type CageUi } from "./cage";
 import { CageBar } from "./cagebar";
 import { guide, type Guide } from "./guide";
 import { Icons } from "./icons";
+import { snapLabel } from "./snaplabel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
@@ -95,6 +96,8 @@ export default function Viewport(props: Props) {
   const { language } = useLocale();
   const localeRef = useRef(language);
   localeRef.current = language;
+  /** words for the current language, readable from the pointer handlers */
+  const tl = (id: string) => translate(localeRef.current, id);
   const { scene, tool, styles, placeAsset } = props;
   const host = useRef<HTMLDivElement>(null);
   const labelLayer = useRef<HTMLDivElement>(null);
@@ -464,7 +467,7 @@ export default function Viewport(props: Props) {
           const plan = sc?.sections?.find((x) => x.id === sc.activeSection && x.name === "Floor plan");
           if (plan) {
             void live.current.run({ cmd: "section_off" });
-            live.current.onToast("Floor plan cut removed: you orbited out of the plan view. Plan brings it back.");
+            live.current.onToast(tl("vp.planRemoved"));
           }
         }
       }
@@ -1674,7 +1677,7 @@ export default function Viewport(props: Props) {
     const stage = op?.t === "axes" ? (op.x ? 2 : 1) : op?.t === "arc" ? (op.b ? 2 : 1) : op?.t === "carc" ? (op.a ? 2 : 1) : op?.t === "arc3" ? (op.m ? 2 : 1) : op?.t === "rrect" ? (op.b ? 2 : 1) : op?.t === "rotate" ? (op.ref ? 2 : 1) : op?.t === "dim" ? (op.b ? 2 : 1) : op?.t === "spline" ? op.pts.length : undefined;
     const g =
       L.tool === "plugin" && L.pluginTool
-        ? { title: L.pluginTool.name, step: L.pluginTool.hint || "Click in the model.", keys: [["Esc", "leave the tool"]] as [string, string][] }
+        ? { title: L.pluginTool.name, step: L.pluginTool.hint || tl("vp.pluginClick"), keys: [["Esc", tl("vp.pluginLeave")]] as [string, string][] }
         : guide(L.tool, { op: op?.t ?? null, stage, selected: selIds(selNow()).length, placing: L.placeAsset }, localeRef.current);
     const key = `${g.title}|${g.step}|${g.keys.length}`;
     if (key !== coachKey.current) {
@@ -1774,9 +1777,12 @@ export default function Viewport(props: Props) {
     if (!T || !h?.face) return live.current.onMeasure("", "");
     const z = openingSize(kind);
     const spot = openingSpot(kind, h.face.outer, h.face.normal, arr(h.point), z.w, z.h, z.sill);
-    if (!spot.ok) return live.current.onMeasure(spot.why, "");
+    if (!spot.ok) {
+      const wide = /^Wider than this wall \(([\d.]+) m\)$/.exec(spot.why);
+      return live.current.onMeasure(wide ? tl("opening.wider").replace("{len}", wide[1]) : spot.why === "Hover the side of a wall" ? tl("opening.hover") : spot.why === "Doesn't fit under the top of the wall" ? tl("opening.tooHigh") : spot.why, "");
+    }
     T.preview.add(polyline(spot.corners.map((c) => V(c)), ACCENT, true));
-    live.current.onMeasure(kind === "door" ? "Door" : "Window", `${formatLength(z.w, units)} × ${formatLength(z.h, units)}`);
+    live.current.onMeasure(tl(kind === "door" ? "room.opening.door" : "menu.window"), `${formatLength(z.w, units)} × ${formatLength(z.h, units)}`);
   }
 
   function clearPreview() {
@@ -1814,7 +1820,7 @@ export default function Viewport(props: Props) {
     if (box.isEmpty()) return;
     st.current.selOverride = sel;
     st.current.op = { t: "move", base: box.min.clone(), ids, delta: new THREE.Vector3(), copy: true };
-    live.current.onMeasure("Copy", fmt(0));
+    live.current.onMeasure(tl("menu.copy"), fmt(0));
   }
 
   function cancel() {
@@ -2174,7 +2180,7 @@ export default function Viewport(props: Props) {
     const c = camTool.current;
     rememberView();
     const i = c.at + by;
-    if (i < 0 || i >= c.history.length) return live.current.onToast(by < 0 ? "No earlier view" : "No later view");
+    if (i < 0 || i >= c.history.length) return live.current.onToast(tl(by < 0 ? "vp.noEarlier" : "vp.noLater"));
     c.at = i;
     goTo(c.history[i]);
   }
@@ -2301,7 +2307,7 @@ export default function Viewport(props: Props) {
       if (L.tool === "polygon") st.current.segs.polygon = k;
       else st.current.segs.circle = k;
       if (op?.t === "circle") op.seg = k;
-      L.onToast(`${k} sides`);
+      L.onToast(tl("vp.sides").replace("{n}", String(k)));
       return;
     }
     // "x5" / "5x" / "/5" right after a copy: an array
@@ -2332,7 +2338,7 @@ export default function Viewport(props: Props) {
         camTool.current.eyeH = h;
         T.camera.position.z += d;
         T.controls.target.z += d;
-        L.onToast(`Eye height ${formatLength(h, units)}`);
+        L.onToast(tl("vp.eyeHeight").replace("{h}", formatLength(h, units)));
       }
       return;
     }
@@ -2341,7 +2347,7 @@ export default function Viewport(props: Props) {
       const deg = mm ? (2 * Math.atan(12 / Number(mm[1])) * 180) / Math.PI : nums[0];
       if (deg > 1 && deg < 170) {
         setFov(deg);
-        L.onToast(mm ? `${mm[1]} mm lens (${deg.toFixed(0)}° field of view)` : `Field of view ${deg.toFixed(0)}°`);
+        L.onToast(mm ? tl("vp.lens").replace("{mm}", mm[1]).replace("{deg}", deg.toFixed(0)) : tl("vp.fov").replace("{deg}", deg.toFixed(0)));
       }
       return;
     }
@@ -2349,11 +2355,11 @@ export default function Viewport(props: Props) {
     if (!op && L.tool === "tape" && last?.t === "tape" && lens.length && lens[0] > 0) {
       const k = lens[0] / last.d;
       const scene = sceneNow();
-      const what = scene.editing != null ? "this component" : scene.activeGroup != null ? "this group" : "the model";
-      if (!(await confirm(`Resize ${what}?`, `It measured ${fmt(last.d)}; making that ${fmt(lens[0])} scales ${what} ×${k.toFixed(4)}.`, "Resize"))) return;
+      const what = tl(scene.editing != null ? "vp.what.component" : scene.activeGroup != null ? "vp.what.group" : "vp.what.model");
+      if (!(await confirm(tl("vp.resizeQ").replace("{what}", what), tl("vp.resizeBody").replace("{from}", fmt(last.d)).replace("{to}", fmt(lens[0])).replace("{what}", what).replace("{k}", k.toFixed(4)), tl("vp.resize")))) return;
       await run({ cmd: "resize", factor: k });
       st.current.last = { t: "tape", d: lens[0] };
-      L.onToast(`Resized ${what} ×${k.toFixed(4)}`);
+      L.onToast(tl("vp.resized").replace("{what}", what).replace("{k}", k.toFixed(4)));
       return;
     }
     // plain numbers (angles, factors) or lengths with units (12', 8'6", 250cm)
@@ -2372,7 +2378,7 @@ export default function Viewport(props: Props) {
         return;
       }
       case "rect":
-        if (lens.length < 2) return L.onToast("Type width, height (e.g. 12',16' or 4,6)", true);
+        if (lens.length < 2) return L.onToast(tl("vp.typeWH"), true);
         op.a = Math.sign(op.a || 1) * Math.abs(lens[0]);
         op.b = Math.sign(op.b || 1) * Math.abs(lens[1]);
         return void (await commitRect());
@@ -2796,13 +2802,13 @@ export default function Viewport(props: Props) {
     if (result && p?.target) {
       const text = `${modeLabel(p.mode as RoomMode, p.target.name, translate(loc, roomModeKey(p.mode as RoomMode)))} · ${areaText(p.area ?? 0, units)}`;
       setLive([{ p: mid, text }]);
-      live.current.onMeasure("Room", `${text}. ${translate(loc, p.mode === "subtract" ? "room.hint.subtract" : "room.hint.combine")}`);
+      live.current.onMeasure(tl("build.room"), `${text}. ${translate(loc, p.mode === "subtract" ? "room.hint.subtract" : "room.hint.combine")}`);
       return;
     }
     setLive([{ p: mid, text: dragLabel(w, d, units) }]);
-    if (bad) live.current.onMeasure("Can't draw a room here", p?.error ?? "");
-    else if (p?.shared?.length) live.current.onMeasure("Room", `${dragLabel(w, d, units)}, shares a wall with ${p.shared.map((s) => s.name ?? "a room").filter((x, i, a) => a.indexOf(x) === i).join(", ")}`);
-    else live.current.onMeasure("Room", `${dragLabel(w, d, units)}. ${translate(loc, "room.hint.over")}`);
+    if (bad) live.current.onMeasure(tl("vp.m.cantRoom"), p?.error ?? "");
+    else if (p?.shared?.length) live.current.onMeasure(tl("build.room"), `${dragLabel(w, d, units)}, ${tl("vp.m.sharesWall").replace("{names}", p.shared.map((s) => s.name ?? tl("vp.m.aRoom")).filter((x, i, a) => a.indexOf(x) === i).join(", "))}`);
+    else live.current.onMeasure(tl("build.room"), `${dragLabel(w, d, units)}. ${translate(loc, "room.hint.over")}`);
   }
 
   /** The ground point under the mouse, snapped to the room grid (0.1 m, or 6 in). */
@@ -2854,7 +2860,7 @@ export default function Viewport(props: Props) {
     const rot = THREE.MathUtils.radToDeg(Math.atan2(n.y, n.x)) + 90;
     const r = await run({ cmd: "insert", asset: kind, at: arr(at), rotate: r4(rot), host: plan.face });
     const op = r.ok ? (r.opening as { error?: string } | null | undefined) : null;
-    if (op?.error) live.current.onToast(`Placed, but no opening: ${op.error}`, true);
+    if (op?.error) live.current.onToast(tl("vp.placedNoOpening").replace("{error}", op.error), true);
   }
 
   async function commitOffset() {
@@ -2874,7 +2880,7 @@ export default function Viewport(props: Props) {
     const r = await run({ cmd: op.copy ? "duplicate" : "move", ids: op.copy ? copyable(op.ids) : op.ids, by: arr(op.delta) });
     if (r.ok) {
       st.current.last = { t: "move", ids: op.ids, by: op.delta.clone(), copy: op.copy };
-      if (op.copy) live.current.onToast("Copied. Type x5 for five copies, or /5 to fill the gap with five.");
+      if (op.copy) live.current.onToast(tl("vp.copiedHint"));
     }
   }
 
@@ -2978,7 +2984,7 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (op.along) await run({ cmd: "guide", point: arr(p), direction: arr(op.along) });
     else if (p.distanceTo(op.p0) > 1e-4) await run({ cmd: "guide", point: arr(p) });
-    live.current.onMeasure("Length", fmt(p.distanceTo(op.p0)));
+    live.current.onMeasure(tl("vp.m.length"), fmt(p.distanceTo(op.p0)));
     if (p.distanceTo(op.p0) > 1e-4) st.current.last = { t: "tape", d: p.distanceTo(op.p0) };
   }
 
@@ -3020,7 +3026,7 @@ export default function Viewport(props: Props) {
       T.preview.add(polyline([op.p0, sn.p], axisColor(sn), false, op.t === "tape"));
       showSnap(sn);
       setLive([{ p: op.p0.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(op.p0)) }]);
-      L.onMeasure("Length", fmt(sn.p.distanceTo(op.p0)));
+      L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.p0)));
       return;
     };
     const moveDim = ({ e, L, E, op, lock }: MoveArgs<"dim">) => {
@@ -3044,7 +3050,7 @@ export default function Viewport(props: Props) {
       const segs = dimSegments(op.a, op.b, op.off);
       for (let i = 0; i < segs.length; i += 6) T.preview.add(polyline([V(segs.slice(i, i + 3)), V(segs.slice(i + 3, i + 6))], 0x33384d));
       setLive([{ p: op.a.clone().add(op.b).multiplyScalar(0.5).add(op.off), text: fmt(op.a.distanceTo(op.b)) }]);
-      L.onMeasure("Dimension", fmt(op.a.distanceTo(op.b)));
+      L.onMeasure(tl("vp.m.dimension"), fmt(op.a.distanceTo(op.b)));
       return;
     };
     const moveWall = ({ e, L, E, op, lock }: MoveArgs<"wall">) => {
@@ -3052,10 +3058,10 @@ export default function Viewport(props: Props) {
       const sn = infer(E, e, { anchor: last, lock, plane: { origin: op.pts[0], normal: UP } });
       op.cur = sn.p;
       T.preview.add(polyline([...op.pts, sn.p], ACCENT));
-      if (op.pts.length > 2 && sn.p.distanceTo(op.pts[0]) < 1e-6) setHint({ ...toScreen2(sn.p), label: "Close room", kind: "endpoint" });
+      if (op.pts.length > 2 && sn.p.distanceTo(op.pts[0]) < 1e-6) setHint({ ...toScreen2(sn.p), label: tl("vp.hint.closeRoom"), kind: "endpoint" });
       else showSnap(sn);
       setLive([{ p: last.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(last)) }]);
-      L.onMeasure("Length", fmt(sn.p.distanceTo(last)));
+      L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(last)));
       return;
     };
     const moveSpline = ({ e, L, E, op, lock }: MoveArgs<"spline">) => {
@@ -3079,7 +3085,7 @@ export default function Viewport(props: Props) {
       op.cur = sn.p;
       T.preview.add(polyline([op.at, sn.p], ACCENT));
       showSnap(sn);
-      L.onMeasure("Direction", "click which way it climbs");
+      L.onMeasure(tl("vp.m.direction"), tl("vp.m.clickClimb"));
       return;
     };
     const moveText = ({ e, E, op }: MoveArgs<"text">) => {
@@ -3097,7 +3103,7 @@ export default function Viewport(props: Props) {
         T.preview.add(polyline(Array.from({ length: 48 }, (_, i) => op.c.clone().addScaledVector(u, Math.cos((i / 48) * Math.PI * 2) * r).addScaledVector(v, Math.sin((i / 48) * Math.PI * 2) * r)), 0x8a8ea0, true));
         T.preview.add(polyline([op.c, sn.p], axisColor(sn)));
         showSnap(sn);
-        L.onMeasure("Radius", fmt(r));
+        L.onMeasure(tl("vp.m.radius"), fmt(r));
         return;
       }
       const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(op.n, op.c), new THREE.Vector3());
@@ -3117,7 +3123,7 @@ export default function Viewport(props: Props) {
       const pts = Array.from({ length: k + 1 }, (_, i) => op.c.clone().addScaledVector(u, Math.cos((op.ang * i) / k) * r).addScaledVector(v, Math.sin((op.ang * i) / k) * r));
       T.preview.add(polyline(op.pie ? [op.c, ...pts, op.c] : pts, ACCENT));
       if (!op.pie) T.preview.add(polyline([op.c, op.a], 0x8a8ea0));
-      L.onMeasure("Angle", `${Math.abs(THREE.MathUtils.radToDeg(op.ang)).toFixed(1)}°`);
+      L.onMeasure(tl("uv.angle"), `${Math.abs(THREE.MathUtils.radToDeg(op.ang)).toFixed(1)}°`);
       return;
     };
     const moveArc3 = ({ e, L, E, op, lock }: MoveArgs<"arc3">) => {
@@ -3126,7 +3132,7 @@ export default function Viewport(props: Props) {
       showSnap(sn);
       if (!op.m) {
         T.preview.add(polyline([op.a, sn.p], axisColor(sn)));
-        L.onMeasure("Length", fmt(sn.p.distanceTo(op.a)));
+        L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.a)));
         return;
       }
       const k = circleThrough(op.a, op.m, sn.p);
@@ -3137,7 +3143,7 @@ export default function Viewport(props: Props) {
       const n = k.n.dot(op.n) < 0 ? k.n.clone().negate() : k.n;
       const b = bulgeThrough(op.a, op.m, sn.p, n) ?? 0;
       T.preview.add(polyline(arcPoints(op.a, sn.p, b, n, 32), ACCENT));
-      L.onMeasure("Radius", fmt(k.r));
+      L.onMeasure(tl("vp.m.radius"), fmt(k.r));
       return;
     };
     const moveRrect = ({ e, L, E, op, lock }: MoveArgs<"rrect">) => {
@@ -3146,7 +3152,7 @@ export default function Viewport(props: Props) {
         op.cur = sn.p;
         T.preview.add(polyline([op.a, sn.p], axisColor(sn)));
         showSnap(sn);
-        L.onMeasure("Length", fmt(sn.p.distanceTo(op.a)));
+        L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.a)));
         return;
       }
       const sn = infer(E, e, { anchor: op.b, lock });
@@ -3160,7 +3166,7 @@ export default function Viewport(props: Props) {
         { p: op.a.clone().add(op.b).multiplyScalar(0.5), text: fmt(op.a.distanceTo(op.b)) },
         { p: op.b.clone().add(pts[2]).multiplyScalar(0.5), text: fmt(op.h.length()) },
       ]);
-      L.onMeasure("Height", fmt(op.h.length()));
+      L.onMeasure(tl("vp.m.height"), fmt(op.h.length()));
       return;
     };
     const moveAxes = ({ e, L, E, op, lock }: MoveArgs<"axes">) => {
@@ -3169,7 +3175,7 @@ export default function Viewport(props: Props) {
       showSnap(sn);
       if (!op.x) {
         T.preview.add(polyline([op.o, sn.p], AXIS_COLORS[0]));
-        L.onMeasure("Red axis", "click its direction");
+        L.onMeasure(tl("vp.m.redAxis"), tl("vp.m.clickDirection"));
         return;
       }
       const x = op.x.clone().sub(op.o).normalize();
@@ -3253,7 +3259,7 @@ export default function Viewport(props: Props) {
         { p: pts[0].clone().add(pts[1]).multiplyScalar(0.5), text: fmt(Math.abs(op.a)) },
         { p: pts[1].clone().add(pts[2]).multiplyScalar(0.5), text: fmt(Math.abs(op.b)) },
       ]);
-      L.onMeasure("Dimensions", `${Math.abs(op.a).toFixed(2)}, ${Math.abs(op.b).toFixed(2)}`);
+      L.onMeasure(tl("vp.m.dimensions"), `${Math.abs(op.a).toFixed(2)}, ${Math.abs(op.b).toFixed(2)}`);
       return;
     };
     const moveCircle = ({ e, L, E, op }: MoveArgs<"circle">) => {
@@ -3268,7 +3274,7 @@ export default function Viewport(props: Props) {
       T.preview.add(polyline([op.c, sn.p], 0x8a8ea0));
       showSnap(sn);
       setLive([{ p: op.c.clone().add(sn.p).multiplyScalar(0.5), text: `r ${fmt(op.r)}` }]);
-      L.onMeasure("Radius", fmt(op.r));
+      L.onMeasure(tl("vp.m.radius"), fmt(op.r));
       return;
     };
     const moveArc = ({ e, L, E, op, lock }: MoveArgs<"arc">) => {
@@ -3277,7 +3283,7 @@ export default function Viewport(props: Props) {
         op.cur = sn.p;
         T.preview.add(polyline([op.a, sn.p], axisColor(sn)));
         showSnap(sn);
-        L.onMeasure("Length", fmt(sn.p.distanceTo(op.a)));
+        L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(op.a)));
         return;
       }
       const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(op.n, op.a), new THREE.Vector3());
@@ -3285,7 +3291,7 @@ export default function Viewport(props: Props) {
       const side = op.n.clone().cross(op.b.clone().sub(op.a).normalize()).normalize();
       op.bulge = q.clone().sub(op.a.clone().add(op.b).multiplyScalar(0.5)).dot(side);
       T.preview.add(polyline(arcPoints(op.a, op.b, op.bulge, op.n)));
-      L.onMeasure("Bulge", fmt(op.bulge));
+      L.onMeasure(tl("vp.m.bulge"), fmt(op.bulge));
       return;
     };
     const movePush = ({ e, L, E, op }: MoveArgs<"push">) => {
@@ -3309,7 +3315,7 @@ export default function Viewport(props: Props) {
       T.preview.add(cap);
       const mid = top.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(top.length);
       setLive([{ p: mid, text: fmt(op.d) }]);
-      L.onMeasure("Distance", fmt(op.d));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
     const moveWallPull = ({ e, L, op }: MoveArgs<"wallpull">) => {
@@ -3329,7 +3335,7 @@ export default function Viewport(props: Props) {
       const first = op.plan.strips[0];
       const mid = first ? first.map(V).reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(first.length).add(off) : op.origin.clone().add(off);
       setLive([{ p: mid, text: fmt(op.d) }]);
-      L.onMeasure("Distance", fmt(op.d));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
     const moveRoom = ({ e, L, op }: MoveArgs<"room">) => {
@@ -3339,7 +3345,7 @@ export default function Viewport(props: Props) {
       op.b = c;
       // the far corner says what it snapped to, as the first one did
       if (p.kind === "grid") setHint(null);
-      else setHint({ ...toScreen2(c), label: p.kind === "corner" ? "Corner" : "In line", kind: p.kind === "corner" ? "endpoint" : "axis" });
+      else setHint({ ...toScreen2(c), label: tl(p.kind === "corner" ? "vp.hint.corner" : "vp.hint.inline"), kind: p.kind === "corner" ? "endpoint" : "axis" });
       op.alt = e.altKey;
       const mode = roomMode(op.alt);
       const key = `${op.a.x},${op.a.y},${c.x},${c.y},${mode}`;
@@ -3365,7 +3371,7 @@ export default function Viewport(props: Props) {
       const c = outer.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(outer.length);
       op.d = q.clone().sub(op.start).dot(c.clone().sub(op.start).normalize());
       T.preview.add(polyline(offsetOutline(outer, n, op.d), ACCENT, true));
-      L.onMeasure("Distance", fmt(op.d));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
     const moveMove = ({ e, L, E, op, lock }: MoveArgs<"move">) => {
@@ -3378,7 +3384,7 @@ export default function Viewport(props: Props) {
       } else ghost(new THREE.Matrix4().makeTranslation(op.delta.x, op.delta.y, op.delta.z));
       showSnap(sn);
       setLive([{ p: op.base.clone().add(sn.p).multiplyScalar(0.5), text: fmt(op.delta.length()) }]);
-      L.onMeasure(op.copy ? "Copy" : "Distance", fmt(op.delta.length()));
+      L.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
       return;
     };
     const moveRotate = ({ e, L, op }: MoveArgs<"rotate">) => {
@@ -3390,7 +3396,7 @@ export default function Viewport(props: Props) {
       T.preview.add(polyline(ring, 0x3e63dd, true));
       if (!op.ref) {
         T.preview.add(polyline([op.center, q], 0x8a8ea0));
-        L.onMeasure("Angle", "click a start direction");
+        L.onMeasure(tl("uv.angle"), tl("vp.m.clickStart"));
         return;
       }
       const a0 = op.ref.clone().sub(op.center);
@@ -3408,7 +3414,7 @@ export default function Viewport(props: Props) {
         const d = q.clone().sub(c).normalize().multiplyScalar(200);
         T.preview.add(polyline([c.clone().sub(d), c.clone().add(d)], 0x8a8ea0));
       }
-      L.onMeasure("Angle", `${ang.toFixed(1)}°`);
+      L.onMeasure(tl("uv.angle"), `${ang.toFixed(1)}°`);
       return;
     };
     const moveScale = ({ e, L, op }: MoveArgs<"scale">) => {
@@ -3418,7 +3424,7 @@ export default function Viewport(props: Props) {
       const c = op.center;
       const f = op.factor;
       ghost(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeScale(f, f, f)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)));
-      L.onMeasure("Scale", `${f.toFixed(2)}×`);
+      L.onMeasure(tl("tool.scale"), `${f.toFixed(2)}×`);
       return;
     };
 
@@ -3521,7 +3527,7 @@ export default function Viewport(props: Props) {
         drawPluginPreview(P.preview);
         if (P.anchor) T0().preview.add(polyline([V(P.anchor), sn.p], axisColor(sn)));
         showSnap(sn);
-        if (P.anchor) L.onMeasure("Length", fmt(sn.p.distanceTo(V(P.anchor))));
+        if (P.anchor) L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(V(P.anchor))));
         P.move(pluginPoint(sn, e));
         return;
       }
@@ -3604,7 +3610,7 @@ export default function Viewport(props: Props) {
         if (L.tool === "wallpull" || L.tool === "room") lookAtWall(h?.face ? h.owner : null, h?.point);
         if (L.tool === "room") {
           const p = roomPoint(e);
-          if (p && !h?.face) setHint({ ...toScreen2(new THREE.Vector3(p.x, p.y, 0)), label: p.kind === "corner" ? "Corner" : p.kind === "inline" ? "In line" : "Grid", kind: p.kind === "corner" ? "endpoint" : "axis" });
+          if (p && !h?.face) setHint({ ...toScreen2(new THREE.Vector3(p.x, p.y, 0)), label: tl(p.kind === "corner" ? "vp.hint.corner" : p.kind === "inline" ? "vp.hint.inline" : "vp.hint.grid"), kind: p.kind === "corner" ? "endpoint" : "axis" });
           else setHint(null);
         }
         if (id !== st.current.hover || he !== st.current.hoverEdge) {
@@ -3624,13 +3630,13 @@ export default function Viewport(props: Props) {
           const ent = entityOf(h);
           if (ent.kind === "groups" && L.scene.cages?.[String(ent.id)]) {
             enterCage(ent.id);
-            L.onToast("SubD mode: 1 points, 2 edges, 3 faces; drag to shape. Enter when done.");
+            L.onToast(tl("vp.subdMode"));
             return;
           }
           if (ent.kind === "groups" || ent.kind === "instances") {
             await run({ cmd: "edit", id: ent.id });
             L.setSel(EMPTY);
-            L.onToast(`Editing ${ent.kind === "groups" ? "group" : "component"}. Esc or double-click outside to close.`);
+            L.onToast(tl(ent.kind === "groups" ? "vp.editingGroup" : "vp.editingComponent"));
             return;
           }
           // loose geometry: double-click takes the face and its edges,
@@ -3733,7 +3739,7 @@ export default function Viewport(props: Props) {
       st.current.op = null;
       clearPreview();
       await run({ cmd: "set_axes", origin: arr(op.o), x: arr(x), y: arr(y) });
-      L.onToast("Axes moved: drawing lines up with them now. Shift+S › Reset axes puts them back.");
+      L.onToast(tl("vp.axesMoved"));
       L.setTool("select");
       return;
     };
@@ -3786,7 +3792,7 @@ export default function Viewport(props: Props) {
       const h = pick(e);
       if (!h?.face) return;
       const r = await exec({ cmd: "wall_info", face: h.face.id, at: arr(h.point) });
-      if (!r.ok) return L.onToast(r.error ?? "That isn't a wall that can be pulled.", true);
+      if (!r.ok) return L.onToast(r.error ?? tl("vp.cantPullWall"), true);
       const plan = r as unknown as WallPlan;
       st.current.op = { t: "wallpull", face: plan.face, plan, origin: h.point.clone(), n: V(plan.normal), d: 0, dragged: false };
       el.setPointerCapture(e.pointerId);
@@ -3811,7 +3817,7 @@ export default function Viewport(props: Props) {
       const c = groundCorner(e);
       if (!c) return;
       st.current.op = { t: "room", a: c, b: c.clone(), preview: null, asked: "", pending: false, alt: e.altKey };
-      L.onMeasure("Room", "drag to size it");
+      L.onMeasure(tl("build.room"), tl("vp.m.dragSize"));
       return;
     };
     const downOffset = async ({ e, op }: DownArgs) => {
@@ -3825,7 +3831,7 @@ export default function Viewport(props: Props) {
       if (!h?.face) return;
       if (sel.edges.length) await run({ cmd: "follow_me", face: h.face.id, edges: sel.edges });
       else if (sel.faces.length === 1 && sel.faces[0] !== h.face.id) await run({ cmd: "follow_me", face: h.face.id, around: sel.faces[0] });
-      else return L.onToast("Select the path first (edges, or a face to go around), then click the profile.", true);
+      else return L.onToast(tl("vp.selectPath"), true);
       L.setSel(EMPTY);
       return;
     };
@@ -3917,7 +3923,7 @@ export default function Viewport(props: Props) {
       if (op?.t === "text") {
         st.current.op = null;
         clearPreview();
-        const text = await ask("Label text", "");
+        const text = await ask(tl("vp.ask.label"), "");
         if (text?.trim()) await run({ cmd: "text", at: arr(op.cur), text: text.trim(), leader: arr(op.leader) });
         return;
       }
@@ -3962,7 +3968,7 @@ export default function Viewport(props: Props) {
         clearPreview();
         const b = L.build;
         const r = await run({ cmd: "stairs", at: arr(op.at), rise: b.stairRise, width: b.stairWidth, direction: r4(THREE.MathUtils.radToDeg(Math.atan2(d.y, d.x))) });
-        if (r.ok) L.onToast(`${r.risers} risers of ${fmt(r.riser_height as number)}`);
+        if (r.ok) L.onToast(tl("vp.risers").replace("{n}", String(r.risers)).replace("{h}", fmt(r.riser_height as number)));
         return;
       }
       const sn = infer(E, e, {});
@@ -3971,7 +3977,7 @@ export default function Viewport(props: Props) {
     };
     const downRoof = async ({ e, L }: DownArgs) => {
       const h = pick(e);
-      if (!h?.face) return L.onToast("Click a flat top face (a ceiling or the top of walls).", true);
+      if (!h?.face) return L.onToast(tl("vp.clickFlatTop"), true);
       const b = L.build;
       await run({ cmd: "roof", face: h.face.id, kind: b.roofKind, pitch: b.roofPitch, overhang: b.roofOverhang });
       return;
@@ -3979,31 +3985,31 @@ export default function Viewport(props: Props) {
     const downSmoove = async ({ e, L, sel }: DownArgs) => {
       const h = pick(e);
       const group = h?.face?.group;
-      if (group == null) return L.onToast("Click on a terrain (a group of triangles).", true);
+      if (group == null) return L.onToast(tl("vp.clickTerrain"), true);
       const b = L.build;
       if (L.tool === "smoove") {
         // Shift digs instead of raising
         await run({ cmd: "smoove", group, at: arr(h!.point), radius: b.smooveRadius, height: e.shiftKey ? -b.smooveHeight : b.smooveHeight });
       } else if (L.tool === "stamp") {
         const fp = sel.faces.find((f) => faceById(f)?.group !== group);
-        if (fp == null) return L.onToast("Select the footprint face first (a rectangle above the terrain), then click the terrain.", true);
+        if (fp == null) return L.onToast(tl("vp.selectFootprint"), true);
         await run({ cmd: "stamp", group, face: fp, offset: b.stampOffset });
       } else {
-        if (!sel.edges.length) return L.onToast("Select the lines to drape first, then click the terrain.", true);
+        if (!sel.edges.length) return L.onToast(tl("vp.selectDrape"), true);
         await run({ cmd: "drape", group, ids: sel.edges });
       }
       return;
     };
     const downFlipedge = async ({ e, L }: DownArgs) => {
       const he = pickEdge(e);
-      if (he == null) return L.onToast("Click an edge between two triangles.", true);
+      if (he == null) return L.onToast(tl("vp.clickTriEdge"), true);
       await run({ cmd: "flip_edge", edge: he });
       return;
     };
     const downOpening = async ({ e, L }: DownArgs) => {
       const kind = L.tool === "door" ? "door" : "window";
       const h = pick(e);
-      if (!h?.face) return L.onToast(`Click the side of a wall to put a ${kind} there.`, true);
+      if (!h?.face) return L.onToast(tl(`vp.clickWall.${kind}`), true);
       const z = openingSize(kind);
       await run({ cmd: "opening", kind, host: h.face.id, at: arr(h.point), width: z.w, height: z.h, sill: z.sill });
       clearPreview();
@@ -4091,7 +4097,7 @@ export default function Viewport(props: Props) {
         return;
       }
       const ent = entityOf(h);
-      if (ent.kind === "instances") return L.onToast("Double-click a component with Select to open it, then paint inside.", true);
+      if (ent.kind === "instances") return L.onToast(tl("vp.paintInside"), true);
       // Ctrl/Option: connected faces, the picture running on across edges; Shift: every matching face; Ctrl+Shift: the whole object
       // (the engine works out the reach; it only applies to faces, a group is painted whole as before)
       await run(paintCommand(ent.kind === "faces" ? reach : "face", ent.id, { material: L.paintMaterial, color: L.color }));
@@ -4155,7 +4161,7 @@ export default function Viewport(props: Props) {
         return;
       }
       const op = r.opening as { error?: string } | null | undefined;
-      if (op?.error) L.onToast(`Placed, but no opening: ${op.error}`, true);
+      if (op?.error) L.onToast(tl("vp.placedNoOpening").replace("{error}", op.error), true);
       return;
     };
 
@@ -4205,7 +4211,7 @@ export default function Viewport(props: Props) {
           const eye = p.clone().add(new THREE.Vector3(0, 0, c.eyeH));
           goTo({ eye: arr(eye), target: arr(eye.clone().addScaledVector(dir, 2)), fov: T.persp.fov });
           L.setTool("lookaround");
-          L.onToast(`Standing at ${formatLength(c.eyeH, units)} eye height: drag to look around, or pick Walk`);
+          L.onToast(tl("vp.standing").replace("{h}", formatLength(c.eyeH, units)));
           return;
         }
         c.drag = { x: e.clientX, y: e.clientY, at: performance.now() };
@@ -4555,8 +4561,8 @@ export default function Viewport(props: Props) {
         } else if ((op?.t === "move" && !op.vertex) || op?.t === "rotate") {
           e.preventDefault();
           op.copy = !op.copy;
-          live.current.onToast(op.copy ? "Copy: the original stays put" : "Move: no copy");
-          if (op.t === "move") live.current.onMeasure(op.copy ? "Copy" : "Distance", fmt(op.delta.length()));
+          live.current.onToast(tl(op.copy ? "vp.copyKeep" : "vp.moveNoCopy"));
+          if (op.t === "move") live.current.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
         }
         return;
       }
@@ -4580,7 +4586,7 @@ export default function Viewport(props: Props) {
         e.preventDefault();
         const want = lockKey[e.key];
         st.current.lock = st.current.lock === want ? null : want;
-        live.current.onToast(st.current.lock == null ? "Axis lock off" : `Locked to the ${["red", "green", "blue"][st.current.lock]} axis`);
+        live.current.onToast(st.current.lock == null ? tl("vp.lockOff") : tl("vp.lockedTo").replace("{axis}", tl(`vp.axis.${["red", "green", "blue"][st.current.lock]}`)));
       }
     };
 
@@ -4653,7 +4659,7 @@ export default function Viewport(props: Props) {
             <span className="coach-icon">{(Icons as unknown as Record<string, () => React.ReactNode>)[tool]?.()}</span>
             <b>{coach.title}</b>
             {props.onHideHelp && (
-              <button className="coach-hide" onClick={props.onHideHelp} aria-label="Hide help" title="Hide help (turn it back on with Help in the view bar)">
+              <button className="coach-hide" onClick={props.onHideHelp} aria-label={tl("vp.hideHelp")} title={tl("vp.hideHelpTip")}>
                 ×
               </button>
             )}
@@ -4680,7 +4686,7 @@ export default function Viewport(props: Props) {
       {hint && (
         <div className="snap" style={{ left: hint.x, top: hint.y }}>
           <span className={`snap-dot ${hint.kind}`} />
-          {hint.label && <span className="snap-label">{hint.label}</span>}
+          {hint.label && <span className="snap-label">{snapLabel(hint.label, tl)}</span>}
         </div>
       )}
       {box && (
@@ -4689,7 +4695,7 @@ export default function Viewport(props: Props) {
           style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
-      {placeAsset && tool === "place" && <div className="mode-pill">Placing {fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " ")}. Click to drop, Esc when done.</div>}
+      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " "))}</div>}
     </div>
   );
 }
