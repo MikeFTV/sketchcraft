@@ -457,6 +457,10 @@ const isMac = process.platform === 'darwin';
   await openMenu(p, 'View');
   await p.getByRole('menuitem', { name: 'Language' }).click();
   check((await item(p, 'lang.system').getAttribute('aria-checked')) === 'true', 'the language radio starts on System language');
+  // WebKit (the desktop app, Safari) doesn't paint a fixed box inside a scrolled one: a submenu inside View, which scrolls
+  // in a laptop-height window, was invisible in 0.3.12. Submenus live outside the menu they open from.
+  check(await menu(p, 'Language').evaluate((m) => !m.closest('.menubar-menu.top') && m.parentElement === document.body), 'a submenu is not drawn inside the (scrolling) menu it opens from');
+  check(await p.getByRole('menuitem', { name: 'Language' }).evaluate((b) => document.getElementById(b.getAttribute('aria-controls'))?.getAttribute('aria-label') === 'Language'), 'the Language item points at its submenu (aria-controls)');
   await item(p, 'lang.it').click();
   await p.waitForSelector('html[lang="it"]');
   const names = await p.locator('[role=menubar] > .menubar-item > button').allInnerTexts();
