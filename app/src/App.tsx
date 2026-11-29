@@ -289,7 +289,7 @@ function ModelingApp() {
   const [showPalette, setShowPalette] = useState(false);
   const [showSheets, setShowSheets] = useState(false);
   const [showLocation, setShowLocation] = useState(false);
-  const [showRender, setShowRender] = useState(false);
+  const [showRender, setShowRender] = useState<false | "photo" | "blender">(false);
   /** Camera > Smooth Camera (#251): kept by glide.ts, mirrored here so the menu shows its check */
   const [glide, setGlideState] = useState(glideOn);
   const setGlide = (on: boolean) => {
@@ -731,7 +731,7 @@ function ModelingApp() {
       { label: tr("menu.restore"), hint: hn("menu.file", "palette.d.backup"), run: () => setShowRestore(true) },
       { id: "file.import", label: tr("palette.import"), hint: hn("menu.file", "palette.d.import"), run: file.import },
       ...(["glb", "fbx", "obj", "stl", "3mf", "dae", "dxf", "dwg", "pdf", "ifc"] as const).map((k) => ({ label: tr("palette.exportFmt").replace("{fmt}", () => String(k.toUpperCase())), hint: tr("menu.file"), run: () => file.export(k) })),
-      { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => setShowRender(true) },
+      { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => setShowRender("photo") },
       { id: "file.timeline", label: tr("menu.timeline"), hint: tr("palette.d.timeline"), run: () => setShowTimeline(true) },
       { label: tr("menu.sheets"), hint: tr("menu.file"), run: () => setShowSheets(true) },
       { label: tr("menu.layout"), hint: tr("palette.d.layout"), run: openLayout },
@@ -930,7 +930,8 @@ function ModelingApp() {
     setLanguage: setPreference,
     open: {
       restore: () => setShowRestore(true),
-      render: () => setShowRender(true),
+      render: () => setShowRender("photo"),
+      renderBlender: () => setShowRender("blender"),
       sheets: () => setShowSheets(true),
       layout: openLayout,
       timeline: () => setShowTimeline(true),
@@ -1352,7 +1353,7 @@ function ModelingApp() {
               <Icons.redo />
             </button>
             <input ref={fileRef} type="file" accept=".obj,.skp,.fbx,.dxf" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
-            <button className="btn primary" onClick={() => setShowRender(true)} title={tr("app.renderTip")}>
+            <button className="btn primary" onClick={() => setShowRender("photo")} title={tr("app.renderTip")}>
               <Icons.camera /> <span className="btn-label">{tr("app.render")}</span>
             </button>
           </div>
@@ -1458,7 +1459,7 @@ function ModelingApp() {
               <button className="su-icon" onClick={() => setShowSkins(true)} title={tr("app.themesTip")} aria-label={tr("app.themes")}>
                 <Icons.theme />
               </button>
-              <button className="su-icon" onClick={() => setShowRender(true)} title={tr("app.renderTip2")} aria-label={tr("app.render")}>
+              <button className="su-icon" onClick={() => setShowRender("photo")} title={tr("app.renderTip2")} aria-label={tr("app.render")}>
                 <Icons.camera />
               </button>
             </div>
@@ -1615,7 +1616,7 @@ function ModelingApp() {
               setSection(on);
               setSectionTick((t) => t + 1);
             }}
-            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender(true), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
+            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
           />
         )}
         <UpdateCard />
@@ -1716,6 +1717,7 @@ function ModelingApp() {
             name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
             onClose={() => setShowRender(false)}
             onToast={say}
+            startBlender={showRender === "blender"}
           />
         )}
         {subdividing && (

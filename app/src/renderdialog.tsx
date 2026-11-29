@@ -215,7 +215,7 @@ function MoreSettings({ adv, setAdv, busy }: { adv: RenderSettings; setAdv: (pat
   );
 }
 
-export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camera: () => Cam; aspect: number; name: string; onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
+export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlender }: { camera: () => Cam; aspect: number; name: string; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean }) {
   const { t } = useLocale();
   const QUALITY = [
     { id: "preview", label: t("render.q.preview"), samples: 16, long: 960, about: t("render.q.preview.about") },
@@ -289,6 +289,14 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camer
   useEffect(() => {
     void exec({ cmd: "blender_info" }).then((r) => setBlender(r.ok ? { found: !!r.found, version: r.version as string | undefined } : { found: false }));
   }, []);
+  // File › Render with Blender…: once we know whether Blender is there, start it (or say it's missing)
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!startBlender || blender == null || autoStarted.current) return;
+    autoStarted.current = true;
+    void goBlender();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startBlender, blender]);
   const [viaBlender, setViaBlender] = useState(false);
   const goBlender = async () => {
     if (!blender?.found) return onToast(t("render.blender.missing"), true);

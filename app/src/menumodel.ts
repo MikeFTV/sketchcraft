@@ -75,6 +75,7 @@ export const MENUS: Menu[] = [
         ],
       },
       act("file.render", "menu.render"),
+      act("file.renderblender", "menu.renderBlender"),
       SEP,
       act("file.blueprint", "menu.blueprint"),
       act("file.layout", "menu.layout"),

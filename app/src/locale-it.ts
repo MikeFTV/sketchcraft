@@ -38,6 +38,7 @@ export default {
   "menu.help": "Aiuto",
   "menu.all": "Menu",
   "menu.render": "Render…",
+  "menu.renderBlender": "Render con Blender…",
   "menu.undo": "Annulla",
   "menu.redo": "Ripeti",
   "menu.cut": "Taglia",

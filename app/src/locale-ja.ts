@@ -38,6 +38,7 @@ export default {
   "menu.help": "ヘルプ",
   "menu.all": "メニュー",
   "menu.render": "レンダリング…",
+  "menu.renderBlender": "Blenderでレンダリング…",
   "menu.undo": "元に戻す",
   "menu.redo": "やり直し",
   "menu.cut": "切り取り",

@@ -38,6 +38,7 @@ export default {
   "menu.help": "Ayuda",
   "menu.all": "Menú",
   "menu.render": "Renderizar…",
+  "menu.renderBlender": "Renderizar con Blender…",
   "menu.undo": "Deshacer",
   "menu.redo": "Rehacer",
   "menu.cut": "Cortar",

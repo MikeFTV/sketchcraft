@@ -38,6 +38,7 @@ export default {
   "menu.help": "Hilfe",
   "menu.all": "Menü",
   "menu.render": "Rendern…",
+  "menu.renderBlender": "Mit Blender rendern…",
   "menu.undo": "Rückgängig",
   "menu.redo": "Wiederholen",
   "menu.cut": "Ausschneiden",

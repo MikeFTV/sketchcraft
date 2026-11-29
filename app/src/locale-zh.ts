@@ -38,6 +38,7 @@ export default {
   "menu.help": "帮助",
   "menu.all": "菜单",
   "menu.render": "渲染…",
+  "menu.renderBlender": "用 Blender 渲染…",
   "menu.undo": "撤销",
   "menu.redo": "重做",
   "menu.cut": "剪切",
