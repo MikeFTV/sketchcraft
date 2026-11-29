@@ -2838,6 +2838,10 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (Math.abs(op.d) < 1e-3) return;
     const d = r4(op.d);
+    if (op.faces) {
+      await run({ cmd: "extrude_faces", faces: op.faces, distance: d, mode: op.individual ? "individual" : "region" });
+      return;
+    }
     if (op.keep && d > 0) {
       // Option/Ctrl (SketchUp): the starting face stays, as a ring of edges round the sides, and a new face is pulled
       // out from it. One undo step: the pull, then the old outline drawn back where it was.
@@ -3414,9 +3418,18 @@ export default function Viewport(props: Props) {
       const seg: number[] = [];
       base.forEach((p, i) => seg.push(p.x, p.y, p.z, top[i].x, top[i].y, top[i].z));
       T.preview.add(lines(seg, ACCENT, false));
-      const cap = overlayMesh(trianglesOf(new Set([op.face.id])), 0.2);
-      cap.position.copy(off);
-      T.preview.add(cap);
+      if (op.faces && op.individual) {
+        // each picked face along its own normal
+        for (const f of L.scene.faces.filter((x) => op.faces!.includes(x.id))) {
+          const m = overlayMesh(trianglesOf(new Set([f.id])), 0.2);
+          m.position.copy(V(f.normal).multiplyScalar(op.d));
+          T.preview.add(m);
+        }
+      } else {
+        const cap = overlayMesh(trianglesOf(new Set(op.faces ?? [op.face.id])), 0.2);
+        cap.position.copy(off);
+        T.preview.add(cap);
+      }
       const mid = top.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(top.length);
       setLive([{ p: mid, text: fmt(op.d) }]);
       L.onMeasure(tl("vp.m.distance"), fmt(op.d));
@@ -3893,7 +3906,7 @@ export default function Viewport(props: Props) {
       st.current.op = { t: "arc", a: sn.p, b: null, n: sn.face ? V(sn.face.normal) : UP.clone(), bulge: 0, cur: sn.p };
       return;
     };
-    const downPush = async ({ e, op }: DownArgs) => {
+    const downPush = async ({ e, op, sel }: DownArgs) => {
       const again = st.current.last?.t === "push" ? st.current.last : null;
       // double-click: same distance as last time. The first press of it has already started a push (click-move-click),
       // so that one, still untouched, is dropped for the repeat.
@@ -3908,7 +3921,9 @@ export default function Viewport(props: Props) {
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
       if (!h?.face) return;
-      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: e.altKey || e.ctrlKey };
+      // a face among several picked ones: they all go (#315); as one block, or with Shift each along its own normal
+      const several = sel.faces.length > 1 && sel.faces.includes(h.face.id);
+      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: !several && (e.altKey || e.ctrlKey), ...(several ? { faces: [...sel.faces], individual: e.shiftKey } : {}) };
       el.setPointerCapture(e.pointerId);
       return;
     };

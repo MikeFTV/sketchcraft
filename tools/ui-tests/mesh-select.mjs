@@ -165,6 +165,36 @@ await reload(6);
   check(top.some((f) => Math.abs(Math.min(...f.outer.map((q) => q[0])) - 0.2) < 1e-6 && Math.abs(Math.max(...f.outer.map((q) => q[0])) - 1.8) < 1e-6), `and the inner top runs from 0.2 to 1.8 (${xs.join(',')})`);
 }
 
+// ---- Push/Pull several faces (#315): pick 3 of 4 top strips, P, click one, type 0.5: one block ----------------------
+await X({ cmd: 'new' });
+const r4 = await X({ cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] });
+await X({ cmd: 'pushpull', face: r4.face, distance: 2, toward: [0, 0, 1] });
+{
+  const s0 = await pageScene(p);
+  const topEdge = s0.edgeList.find((e) => e.a[2] > 1.99 && e.b[2] > 1.99 && Math.abs(e.a[1]) < 1e-9 && Math.abs(e.b[1]) < 1e-9);
+  await X({ cmd: 'insert_loop', edge: topEdge.id, count: 3 });
+}
+await reload(18);
+{
+  // strips across x: 0-0.5, 0.5-1, 1-1.5, 1.5-2; pick the first three
+  for (const [i, x0] of [0.25, 0.75, 1.25].entries()) {
+    const [x, y] = await screen([x0, 1, 2]);
+    if (i) await p.keyboard.down('Shift');
+    await p.mouse.click(x, y);
+    if (i) await p.keyboard.up('Shift');
+  }
+  check(await until(async () => (await sel()).faces.length === 3), `three top strips picked (${(await sel()).faces.length})`);
+  await p.keyboard.press('p');
+  const [x, y] = await screen([0.75, 1, 2]);
+  await p.mouse.click(x, y);
+  await p.mouse.move(x, y - 30);
+  await p.keyboard.type('0.5');
+  await p.keyboard.press('Enter');
+  check(await until(async () => (await pageScene(p)).faces.length === 26), `Push/Pull on one of them lifts all three as one block: 8 walls (${(await pageScene(p)).faces.length} faces)`);
+  const raised = (await pageScene(p)).faces.filter((f) => f.outer.every((q) => Math.abs(q[2] - 2.5) < 1e-6));
+  check(raised.length === 3, `the three strips are at 2.5 m (${raised.length})`);
+}
+
 check(problems.length === 0, `no page errors ${problems.join(' | ')}`);
 await b.close();
 console.log(failed ? `${failed} checks failed` : 'all checks passed');

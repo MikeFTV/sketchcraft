@@ -20,6 +20,10 @@ What changed in each SketchCraft release, newest first. The format follows
   (`0.1, -0.05`) to inset and sink it in one step: panels, window frames, buttons, recesses. Click one of several
   picked faces to inset them as one region (no wall between neighbours); hold Option/Alt at that click to inset each
   on its own. Solids stay closed and paint carries to the border. Agents use `inset`. (#314)
+- **Push/Pull several faces at once.** Pick faces (a loop, a ring, every other side of a cylinder), then Push/Pull one
+  of them: they all go, as one block along their average normal with walls only round its outline; hold Shift at
+  that click to push each along its own normal. Typed distances work as for one face. Agents use `extrude_faces`.
+  (#315)
 
 ## [0.3.12] - 2026-11-28
 
