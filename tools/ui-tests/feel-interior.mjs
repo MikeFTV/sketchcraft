@@ -116,14 +116,20 @@ await story('lenses and walking', async () => {
   await p.keyboard.down('ArrowUp');
   await wait(300);
   await p.keyboard.up('ArrowUp');
-  await wait(300);
-  const a = await eye();
+  // the eye glides down to eye height: let it settle (a slower machine takes longer)
+  let a = await eye();
+  for (let i = 0; i < 20; i++) {
+    await wait(150);
+    const now = await eye();
+    if (Math.abs(now[2] - a[2]) < 1e-3) break;
+    a = now;
+  }
   await p.keyboard.down('ArrowUp');
   await wait(700);
   await p.keyboard.up('ArrowUp');
   await wait(200);
   const b = await eye();
-  check(Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.2 && near(b[2], a[2], 0.05), `Walk, hold ↑: you walk forward, at the same height (moved ${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(2)} m)`);
+  check(Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.2 && near(b[2], a[2], 0.05), `Walk, hold ↑: you walk forward, at the same height (moved ${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(2)} m, height ${a[2].toFixed(2)} -> ${b[2].toFixed(2)})`);
   void busy;
   void makeChair;
 });
