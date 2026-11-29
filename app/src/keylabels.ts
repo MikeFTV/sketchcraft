@@ -34,7 +34,7 @@ export function commandLabel(d: CommandDef, t: T): string {
     return got(`keys.cmd.tool.${id}`) ?? d.label;
   }
   if (d.id.startsWith("plugin:")) return d.label;
-  if (/^ws\.(model|arch|design|previz)$/.test(d.id)) return t("keys.cmd.workspace").replace("{name}", t(`app.ws.${d.id.slice(3)}.name`));
+  if (/^ws\.(model|arch|design|previz)$/.test(d.id)) return t("keys.cmd.workspace").replace("{name}", () => String(t(`app.ws.${d.id.slice(3)}.name`)));
   return got(EXISTING[d.id] ?? `keys.cmd.${d.id}`) ?? d.label;
 }
 

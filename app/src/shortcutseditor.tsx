@@ -100,7 +100,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
     if (ours) {
       setUndo(keymap.state());
       keymap.set(ours.state);
-      return setReport({ title: t("keys.imported").replace("{n}", String(ours.applied)), unmapped: [], skipped: ours.skipped });
+      return setReport({ title: t("keys.imported").replace("{n}", () => String(String(ours.applied))), unmapped: [], skipped: ours.skipped });
     }
     const read = readSketchUpShortcuts(raw);
     if (read.format === "none" || (!read.entries.length && !read.unreadable.length)) return setReport({ title: t("keys.notFile"), unmapped: [], skipped: [], bad: true });
@@ -108,7 +108,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
     if (!imp.applied.length) return setReport({ title: t("keys.noMatch"), unmapped: imp.unmapped, skipped: imp.skipped, bad: true });
     setUndo(keymap.state());
     keymap.set(imp.state);
-    setReport({ title: t("keys.importedSU").replace("{n}", String(imp.applied.length)).replace("{format}", t(read.format === "plist" ? "keys.fmt.plist" : read.format === "settings" ? "keys.fmt.settings" : "keys.fmt.list")), unmapped: imp.unmapped, skipped: imp.skipped });
+    setReport({ title: t("keys.importedSU").replace("{n}", () => String(String(imp.applied.length))).replace("{format}", () => String(t(read.format === "plist" ? "keys.fmt.plist" : read.format === "settings" ? "keys.fmt.settings" : "keys.fmt.list"))), unmapped: imp.unmapped, skipped: imp.skipped });
   };
   const readFile = async (f: File | undefined) => {
     if (!f) return;
@@ -156,7 +156,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         <input className="key-search" type="search" placeholder={t("keys.searchPlaceholder")} aria-label={t("keys.searchLabel")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn small" disabled={!changed} onClick={() => (setClash(null), keymap.set(withPreset(state.preset)))} title={t("keys.resetAllTip").replace("{name}", preset.name)}>
+        <button className="btn small" disabled={!changed} onClick={() => (setClash(null), keymap.set(withPreset(state.preset)))} title={t("keys.resetAllTip").replace("{name}", () => String(preset.name))}>
           {t("keys.resetAll")}{changed ? ` (${changed})` : ""}
         </button>
         <button className="btn small" aria-expanded={tools} onClick={() => setTools((v) => !v)}>
@@ -201,7 +201,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
               )}
               {report.unmapped.length > 0 && (
                 <details open>
-                  <summary>{t(report.unmapped.length === 1 ? "keys.unmapped.one" : "keys.unmapped.many").replace("{n}", String(report.unmapped.length))}</summary>
+                  <summary>{t(report.unmapped.length === 1 ? "keys.unmapped.one" : "keys.unmapped.many").replace("{n}", () => String(String(report.unmapped.length)))}</summary>
                   <ul>
                     {report.unmapped.slice(0, 60).map((u, i) => (
                       <li key={i}>
@@ -213,7 +213,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
               )}
               {report.skipped.length > 0 && (
                 <details open>
-                  <summary>{t("keys.leftOut").replace("{n}", String(report.skipped.length))}</summary>
+                  <summary>{t("keys.leftOut").replace("{n}", () => String(String(report.skipped.length)))}</summary>
                   <ul>
                     {report.skipped.slice(0, 60).map((u, i) => (
                       <li key={i}>
@@ -235,18 +235,18 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
           {clash && (
             <>
               <span>{fill(t("keys.clashIs"), { key: <kbd>{formatCombo(clash.combo)}</kbd>, name: <b>{nameOf(clash.holder)}</b> })}</span>
-              <button className="btn small" onClick={() => (set(clash.id, clash.combo, "swap"), setClash(null))} title={t("keys.swapTip").replace("{name}", nameOf(clash.holder)).replace("{key}", res.bindings[clash.id] ? formatCombo(res.bindings[clash.id]) : t("keys.noKey"))}>
+              <button className="btn small" onClick={() => (set(clash.id, clash.combo, "swap"), setClash(null))} title={t("keys.swapTip").replace("{name}", () => String(nameOf(clash.holder))).replace("{key}", () => String(res.bindings[clash.id] ? formatCombo(res.bindings[clash.id]) : t("keys.noKey")))}>
                 {t("keys.swap")}
               </button>
               <button className="btn small" onClick={() => (set(clash.id, clash.combo, "clear"), setClash(null))}>
-                {t("keys.clearHolder").replace("{name}", nameOf(clash.holder))}
+                {t("keys.clearHolder").replace("{name}", () => String(nameOf(clash.holder)))}
               </button>
               <button className="btn small ghost" onClick={() => setClash(null)}>
                 {t("dialog.cancel")}
               </button>
             </>
           )}
-          {!problem && !clash && res.dropped.length > 0 && <span>{t("keys.dropped").replace("{names}", res.dropped.map(nameOf).join(", "))}</span>}
+          {!problem && !clash && res.dropped.length > 0 && <span>{t("keys.dropped").replace("{names}", () => String(res.dropped.map(nameOf).join(", ")))}</span>}
         </div>
       )}
 
@@ -266,16 +266,16 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
                     <span className="key-name">{commandLabel(d, t)}</span>
                     <button
                       className={`key-btn ${isRec ? "rec" : ""} ${k ? "" : "none"}`}
-                      aria-label={isRec ? t("keys.pressNew").replace("{label}", commandLabel(d, t)) : t("keys.keyAria").replace("{label}", commandLabel(d, t)).replace("{key}", k ? formatCombo(k) : t("keys.none"))}
+                      aria-label={isRec ? t("keys.pressNew").replace("{label}", () => String(commandLabel(d, t))) : t("keys.keyAria").replace("{label}", () => String(commandLabel(d, t))).replace("{key}", () => String(k ? formatCombo(k) : t("keys.none")))}
                       aria-pressed={isRec}
                       onClick={() => (setClash(null), setProblem(""), setRec(isRec ? null : d.id))}
                     >
                       {isRec ? t("keys.pressKey") : k ? <kbd>{formatCombo(k)}</kbd> : t("keys.none")}
                     </button>
-                    <button className="btn small ghost" disabled={!differs} onClick={() => (setClash(null), defaultOf(d.id) && holderOf(res, defaultOf(d.id), d.id) ? give(d.id, defaultOf(d.id)) : keymap.set(resetOne(keymap.state(), d.id)))} title={differs ? t("keys.resetTip").replace("{key}", defaultOf(d.id) ? formatCombo(defaultOf(d.id)) : t("keys.noKey")) : t("keys.alreadyPreset")} aria-label={t("keys.resetAria").replace("{label}", commandLabel(d, t))}>
+                    <button className="btn small ghost" disabled={!differs} onClick={() => (setClash(null), defaultOf(d.id) && holderOf(res, defaultOf(d.id), d.id) ? give(d.id, defaultOf(d.id)) : keymap.set(resetOne(keymap.state(), d.id)))} title={differs ? t("keys.resetTip").replace("{key}", () => String(defaultOf(d.id) ? formatCombo(defaultOf(d.id)) : t("keys.noKey"))) : t("keys.alreadyPreset")} aria-label={t("keys.resetAria").replace("{label}", () => String(commandLabel(d, t)))}>
                       {t("uv.reset")}
                     </button>
-                    <button className="btn small ghost" disabled={!k} onClick={() => (setClash(null), set(d.id, ""))} aria-label={t("keys.clearAria").replace("{label}", commandLabel(d, t))} title={t("keys.clearTip")}>
+                    <button className="btn small ghost" disabled={!k} onClick={() => (setClash(null), set(d.id, ""))} aria-label={t("keys.clearAria").replace("{label}", () => String(commandLabel(d, t)))} title={t("keys.clearTip")}>
                       {t("keys.clear")}
                     </button>
                   </div>
@@ -284,7 +284,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
             </section>
           );
         })}
-        {!all.some(shown) && <p className="muted">{t("learn.nothing").replace("{q}", q)}</p>}
+        {!all.some(shown) && <p className="muted">{t("learn.nothing").replace("{q}", () => String(q))}</p>}
       </div>
     </Sheet>
   );

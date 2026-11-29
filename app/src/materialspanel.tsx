@@ -57,7 +57,7 @@ export function Textures({
       const r = await run({ cmd: "texture", name, data: img.data, width, height: width * img.aspect, color: img.color });
       if (r.ok) {
         choose(name);
-        onToast(t("materials.added").replace("{name}", name));
+        onToast(t("materials.added").replace("{name}", () => String(name)));
       }
     } catch (e) {
       onToast(String(e), true);
@@ -70,7 +70,7 @@ export function Textures({
     try {
       const img = await prepareImage(file);
       const r = await run({ cmd: "texture", name: active.name, data: img.data, color: img.color, width: active.texture!.width, height: active.texture!.width * img.aspect });
-      if (r.ok) onToast(t("materials.replaced").replace("{name}", active.name).replace("{file}", file.name));
+      if (r.ok) onToast(t("materials.replaced").replace("{name}", () => String(active.name)).replace("{file}", () => String(file.name)));
     } catch (e) {
       onToast(String(e), true);
     }
@@ -79,17 +79,17 @@ export function Textures({
   const remove = async (replaceWith?: string) => {
     if (!active) return;
     const uses = scene.faces.filter((f) => f.material === active.name).length;
-    const where = replaceWith ? t("materials.willUse").replace("{name}", replaceWith.replace(/^[a-z]+:/, "")) : t("materials.plainLook");
-    if (!(await confirm(t("materials.deleteQ").replace("{name}", active.name), t(uses === 1 ? "materials.deleteBodyOne" : "materials.deleteBodyMany").replace("{n}", String(uses)).replace("{where}", where).replace("{size}", pictureSize(active.texture!.data)), t("menu.delete")))) return;
+    const where = replaceWith ? t("materials.willUse").replace("{name}", () => String(replaceWith.replace(/^[a-z]+:/, ""))) : t("materials.plainLook");
+    if (!(await confirm(t("materials.deleteQ").replace("{name}", () => String(active.name)), t(uses === 1 ? "materials.deleteBodyOne" : "materials.deleteBodyMany").replace("{n}", () => String(String(uses))).replace("{where}", () => String(where)).replace("{size}", () => String(pictureSize(active.texture!.data))), t("menu.delete")))) return;
     const r = await run(replaceWith ? { cmd: "delete_material", name: active.name, replace_with: replaceWith } : { cmd: "delete_material", name: active.name });
     if (r.ok) {
       choose(null);
-      onToast(t("materials.deleted").replace("{name}", active.name));
+      onToast(t("materials.deleted").replace("{name}", () => String(active.name)));
     }
   };
   const purgeUnused = async () => {
     const r = await run({ cmd: "purge_materials" });
-    if (r.ok) onToast(Number(r.removed) ? `${t(r.removed === 1 ? "materials.purgedOne" : "materials.purgedMany").replace("{n}", String(r.removed))}${Number(r.freed_mb) ? ` (${t("materials.freedMb").replace("{mb}", String(r.freed_mb))})` : ""}${t("materials.undoBack")}` : t("materials.allInUse"));
+    if (r.ok) onToast(Number(r.removed) ? `${t(r.removed === 1 ? "materials.purgedOne" : "materials.purgedMany").replace("{n}", () => String(String(r.removed)))}${Number(r.freed_mb) ? ` (${t("materials.freedMb").replace("{mb}", () => String(String(r.freed_mb)))})` : ""}${t("materials.undoBack")}` : t("materials.allInUse"));
   };
   const project = async () => {
     if (!active) return;
@@ -104,7 +104,7 @@ export function Textures({
       <div className="section-title">{t("materials.finish")}</div>
       <div className="finishes" title={ids.length ? t("materials.finishTip") : t("materials.selectFirst")}>
         {FINISHES.map((f) => (
-          <button key={f.label} className="btn small ghost" disabled={!ids.length} onClick={() => run({ cmd: "finish", ids, ...f }).then((r) => r.ok && onToast(t("materials.finishToast").replace("{finish}", t(`materials.finish.${f.label.toLowerCase().replace(/ /g, "")}`))))}>
+          <button key={f.label} className="btn small ghost" disabled={!ids.length} onClick={() => run({ cmd: "finish", ids, ...f }).then((r) => r.ok && onToast(t("materials.finishToast").replace("{finish}", () => String(t(`materials.finish.${f.label.toLowerCase().replace(/ /g, "")}`)))))}>
             {t(`materials.finish.${f.label.toLowerCase().replace(/ /g, "")}`)}
           </button>
         ))}
@@ -130,7 +130,7 @@ export function Textures({
       </div>
       {textures.length > 0 && (
         <p className="muted small">
-          {t(textures.length === 1 ? "materials.picturesOne" : "materials.picturesMany").replace("{n}", String(textures.length)).replace("{size}", pictureSize(textures.map((m) => m.texture!.data).join("")))}{" "}
+          {t(textures.length === 1 ? "materials.picturesOne" : "materials.picturesMany").replace("{n}", () => String(String(textures.length))).replace("{size}", () => String(pictureSize(textures.map((m) => m.texture!.data).join(""))))}{" "}
           {[...textures].sort((a, b) => b.texture!.data.length - a.texture!.data.length).slice(0, 3).map((m) => `${m.name} ${pictureSize(m.texture!.data)}`).join(", ")}
           {textures.length > 3 ? "…" : ""}
         </p>
@@ -152,7 +152,7 @@ export function Textures({
             onChange={(w) => run({ cmd: "texture", name: active.name, width: w })}
           />
           <label className="field" title={t("materials.seeThroughTip")}>
-            <span>{t("materials.seeThrough").replace("{pct}", String(Math.round((1 - (active.opacity ?? 1)) * 100)))}</span>
+            <span>{t("materials.seeThrough").replace("{pct}", () => String(String(Math.round((1 - (active.opacity ?? 1)) * 100))))}</span>
             <input type="range" min={0} max={0.9} step={0.05} value={1 - (active.opacity ?? 1)} onChange={(e) => run({ cmd: "opacity", material: active.name, value: 1 - Number(e.target.value) })} />
           </label>
           <div className="row gap">

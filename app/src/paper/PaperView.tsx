@@ -211,7 +211,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
       tabIndex={0}
       role="application"
       aria-roledescription={tr("paper.view.role")}
-      aria-label={tr("paper.view.aria").replace("{title}", title)}
+      aria-label={tr("paper.view.aria").replace("{title}", () => String(title))}
       style={{ cursor }}
       onPointerDown={(e) => {
         host.current?.focus({ preventScroll: true });
@@ -293,7 +293,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
             const w = v.rect_mm[2] * cam.k;
             const h = v.rect_mm[3] * cam.k;
             const on = v.id === picked;
-            const name = `${v.label || viewName(v, tr)}, ${scaleText(v.scale)}${(v.opacity ?? 1) < 1 ? tr("paper.view.opacityNote").replace("{pct}", String(Math.round((v.opacity ?? 1) * 100))) : ""}`;
+            const name = `${v.label || viewName(v, tr)}, ${scaleText(v.scale)}${(v.opacity ?? 1) < 1 ? tr("paper.view.opacityNote").replace("{pct}", () => String(String(Math.round((v.opacity ?? 1) * 100)))) : ""}`;
             return (
               <g key={v.id} className={`vp ${on ? "on" : ""} ${hover === v.id ? "hover" : ""}`} data-viewport={v.id}>
                 <rect
@@ -306,7 +306,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
                   tabIndex={0}
                   data-focus=""
                   aria-pressed={on}
-                  aria-label={`${tr("paper.view.vpAria").replace("{name}", name)}${on ? tr("paper.view.vpOn") : ""}`}
+                  aria-label={`${tr("paper.view.vpAria").replace("{name}", () => String(name))}${on ? tr("paper.view.vpOn") : ""}`}
                   onFocus={() => setHover(v.id)}
                   onBlur={() => setHover(null)}
                   onKeyDown={(e) => {
@@ -321,7 +321,7 @@ export function PaperView({ ir, paper, viewports, picked, onPick, drawing, error
                     }
                   }}
                 >
-                  <title>{tr("paper.view.vpTip").replace("{name}", name)}</title>
+                  <title>{tr("paper.view.vpTip").replace("{name}", () => String(name))}</title>
                 </rect>
                 {on &&
                   !selectTool &&

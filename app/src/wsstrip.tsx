@@ -95,7 +95,7 @@ function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
             setAt(i);
           }}
         >
-          {FLOOR_NAMES[i] ? t(FLOOR_NAMES[i]) : t("wsstrip.floorN").replace("{n}", String(i + 1))}
+          {FLOOR_NAMES[i] ? t(FLOOR_NAMES[i]) : t("wsstrip.floorN").replace("{n}", () => String(String(i + 1)))}
         </button>
       ))}
       <button
@@ -171,7 +171,7 @@ function PrevizStrip({ scene, run, api, actions }: Props) {
       <button
         title={t("wsstrip.saveSceneTip")}
         onClick={async () => {
-          const name = await ask(t("wsstrip.nameScene"), t("wsstrip.sceneDefault").replace("{n}", String(scene.views.length + 1)));
+          const name = await ask(t("wsstrip.nameScene"), t("wsstrip.sceneDefault").replace("{n}", () => String(String(scene.views.length + 1))));
           if (name && api.current) {
             const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...actions.sceneProps() });
             if (r.ok) setOn(name);

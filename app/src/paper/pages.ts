@@ -143,6 +143,6 @@ export function viewName(v: ViewportItem, tr?: (id: string) => string): string {
     const en = name ? `${name[0].toUpperCase()}${name.slice(1)} elevation` : "elevation";
     return name ? T(name, en) : T("elevation", en);
   }
-  if (t === "view3d") return v.scene ? T("view3dScene", `3D view (${v.scene})`).replace("{scene}", v.scene) : T("view3d", "3D view");
+  if (t === "view3d") return v.scene ? T("view3dScene", `3D view (${v.scene})`).replace("{scene}", () => String(v.scene)) : T("view3d", "3D view");
   return T("view", "View");
 }

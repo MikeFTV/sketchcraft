@@ -53,7 +53,7 @@ export function Views({ scene, run, camera, goTo, onMatchPhoto, onPhotoModel, on
   const photoInput = useRef<HTMLInputElement>(null);
   /** `only`: a scene that shows just the selection, and hides what is drawn later (#229) */
   const save = async (only?: number[]) => {
-    const n = name.trim() || t("views.viewDefault").replace("{n}", String(scene.views.length + 1));
+    const n = name.trim() || t("views.viewDefault").replace("{n}", () => String(String(scene.views.length + 1)));
     await run({ cmd: "save_view", name: n, ...camera(), ...(only ? { only } : {}) });
     setName("");
   };
@@ -96,7 +96,7 @@ export function Views({ scene, run, camera, goTo, onMatchPhoto, onPhotoModel, on
             <span className="name">{v.name}</span>
             {v.only && (
               <span className="muted small" title={t("views.onlyTip")}>
-                {t("views.onlyN").replace("{n}", String(v.only.length))}
+                {t("views.onlyN").replace("{n}", () => String(String(v.only!.length)))}
               </span>
             )}
             <button

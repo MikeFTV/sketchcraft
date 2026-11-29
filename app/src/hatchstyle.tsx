@@ -57,7 +57,7 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
     const found = (peek.patterns as HatchPatternInfo[] | undefined) ?? [];
     const warnings = (peek.warnings as string[] | undefined) ?? [];
     if (!found.length) {
-      setNote(warnings.length ? t("hatch.err.none.warn").replace("{file}", f.name).replace("{warning}", warnings[0]) : t("hatch.err.none").replace("{file}", f.name));
+      setNote(warnings.length ? t("hatch.err.none.warn").replace("{file}", () => String(f.name)).replace("{warning}", () => String(warnings[0])) : t("hatch.err.none").replace("{file}", () => String(f.name)));
       return;
     }
     const builtins = patterns.filter((p) => p.builtin).map((p) => p.name);
@@ -71,32 +71,32 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
     setPatterns(await loadPatterns());
     if (kept.length && !value) await set({ pattern: kept[0] });
     const names = `${kept.slice(0, 6).join(", ")}${kept.length > 6 ? "…" : ""}`;
-    const skipped = warnings.length ? ` ${t(warnings.length > 1 ? "hatch.skipped.many" : "hatch.skipped.one").replace("{n}", String(warnings.length))}` : "";
-    setNote(kept.length ? t(kept.length > 1 ? "hatch.imported.many" : "hatch.imported.one").replace("{n}", String(kept.length)).replace("{file}", f.name).replace("{names}", names) + skipped : t("hatch.nothing").replace("{file}", f.name));
+    const skipped = warnings.length ? ` ${t(warnings.length > 1 ? "hatch.skipped.many" : "hatch.skipped.one").replace("{n}", () => String(String(warnings.length)))}` : "";
+    setNote(kept.length ? t(kept.length > 1 ? "hatch.imported.many" : "hatch.imported.one").replace("{n}", () => String(String(kept.length))).replace("{file}", () => String(f.name)).replace("{names}", () => String(names)) + skipped : t("hatch.nothing").replace("{file}", () => String(f.name)));
   };
   const id = `hatch-${tag.replace(/[^a-z0-9]/gi, "_")}`;
   return (
     <span className="hatchstyle">
       <button
         className="rowbtn hatch-btn"
-        aria-label={t("hatch.aria").replace("{tag}", tag)}
+        aria-label={t("hatch.aria").replace("{tag}", () => String(tag))}
         aria-expanded={open}
         aria-controls={id}
-        title={t("hatch.tip").replace("{tag}", tag).replace("{now}", hatchLabel(value, t))}
+        title={t("hatch.tip").replace("{tag}", () => String(tag)).replace("{now}", () => String(hatchLabel(value, t)))}
         onClick={() => setOpen(!open)}
       >
         {value ? <HatchSwatch pattern={pat} hatch={value} w={26} h={14} pxPerMm={2} /> : <span className="hatch-none">{t("hatch.btn")}</span>}
       </button>
       {open && (
-        <div className="hatch-editor" id={id} role="group" aria-label={t("hatch.group").replace("{tag}", tag)}>
-          <p className="hint">{t("hatch.hint").replace("{tag}", tag)}</p>
+        <div className="hatch-editor" id={id} role="group" aria-label={t("hatch.group").replace("{tag}", () => String(tag))}>
+          <p className="hint">{t("hatch.hint").replace("{tag}", () => String(tag))}</p>
           <div className="hatch-row">
             <HatchSwatch pattern={pat} hatch={value ?? undefined} w={96} h={56} pxPerMm={3} />
-            <select className="units-select" aria-label={t("hatch.pattern.aria").replace("{tag}", tag)} title={t("hatch.pattern.tip")} value={value?.pattern ?? ""} onChange={(e) => void set({ pattern: e.target.value })}>
+            <select className="units-select" aria-label={t("hatch.pattern.aria").replace("{tag}", () => String(tag))} title={t("hatch.pattern.tip")} value={value?.pattern ?? ""} onChange={(e) => void set({ pattern: e.target.value })}>
               <option value="">{t("hatch.pattern.none")}</option>
               {patterns.map((p) => (
                 <option key={p.name} value={p.name} title={p.desc}>
-                  {p.builtin ? p.name : t("hatch.pattern.imported").replace("{name}", p.name)}
+                  {p.builtin ? p.name : t("hatch.pattern.imported").replace("{name}", () => String(p.name))}
                 </option>
               ))}
             </select>
@@ -105,9 +105,9 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
             <div className="hatch-row">
               <label className="swatch-in" title={t("hatch.color.tip")}>
                 <span style={{ background: value.color }} />
-                <input type="color" aria-label={t("hatch.color.aria").replace("{tag}", tag)} value={value.color} onChange={(e) => void set({ color: e.target.value })} />
+                <input type="color" aria-label={t("hatch.color.aria").replace("{tag}", () => String(tag))} value={value.color} onChange={(e) => void set({ color: e.target.value })} />
               </label>
-              <select className="units-select" aria-label={t("hatch.weight.aria").replace("{tag}", tag)} title={t("hatch.weight.tip")} value={String(value.weight_mm)} onChange={(e) => void set({ weight_mm: Number(e.target.value) })}>
+              <select className="units-select" aria-label={t("hatch.weight.aria").replace("{tag}", () => String(tag))} title={t("hatch.weight.tip")} value={String(value.weight_mm)} onChange={(e) => void set({ weight_mm: Number(e.target.value) })}>
                 {!PEN_WEIGHTS.includes(value.weight_mm) && <option value={String(value.weight_mm)}>{penLabel(value.weight_mm)}</option>}
                 {PEN_WEIGHTS.map((p) => (
                   <option key={p} value={String(p)}>
@@ -115,9 +115,9 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
                   </option>
                 ))}
               </select>
-              <NumberBox label={t("hatch.scale.aria").replace("{tag}", tag)} title={t("hatch.scale.tip")} value={value.scale} min={0.01} max={1000} step={0.25} onCommit={(v) => void set({ scale: v })} />
-              <NumberBox label={t("hatch.angle.aria").replace("{tag}", tag)} title={t("hatch.angle.tip")} value={value.angle} min={-360} max={360} step={15} suffix="°" onCommit={(v) => void set({ angle: v })} />
-              <select className="units-select" aria-label={t("hatch.mode.aria").replace("{tag}", tag)} title={t("hatch.mode.tip")} value={value.scale_mode} onChange={(e) => void set({ scale_mode: e.target.value })}>
+              <NumberBox label={t("hatch.scale.aria").replace("{tag}", () => String(tag))} title={t("hatch.scale.tip")} value={value.scale} min={0.01} max={1000} step={0.25} onCommit={(v) => void set({ scale: v })} />
+              <NumberBox label={t("hatch.angle.aria").replace("{tag}", () => String(tag))} title={t("hatch.angle.tip")} value={value.angle} min={-360} max={360} step={15} suffix="°" onCommit={(v) => void set({ angle: v })} />
+              <select className="units-select" aria-label={t("hatch.mode.aria").replace("{tag}", () => String(tag))} title={t("hatch.mode.tip")} value={value.scale_mode} onChange={(e) => void set({ scale_mode: e.target.value })}>
                 <option value="paper">{t("hatch.mode.paper")}</option>
                 <option value="model">{t("hatch.mode.model")}</option>
               </select>

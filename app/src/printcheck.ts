@@ -50,7 +50,7 @@ export function printLines(r: PrintReply, o: PrintOptions, t: (id: string) => st
     const sc = r.solid_check ?? {};
     const left = FIX_REMAINING.map((k) => ({ k, c: n(sc[k]) }))
       .filter((p) => p.c > 0)
-      .map((p) => t(`fix.rem.${p.k}`).replace("{n}", String(p.c)))
+      .map((p) => t(`fix.rem.${p.k}`).replace("{n}", () => String(String(p.c))))
       .join(", ");
     out.push({ key: "solid", ok: false, text: fill("print.solid.bad", { list: left || t("print.solid.other") }) });
   }

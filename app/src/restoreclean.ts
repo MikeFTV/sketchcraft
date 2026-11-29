@@ -10,7 +10,7 @@ export interface Item {
 
 /** "3 min ago", "2 h ago", "yesterday"… for a time in seconds since 1970. */
 export function ago(secs: number, now = Date.now() / 1000, t?: (id: string) => string): string {
-  const x = (id: string, en: string, n?: number) => (t ? t(id).replace("{n}", String(n)) : en);
+  const x = (id: string, en: string, n?: number) => (t ? t(id).replace("{n}", () => String(String(n))) : en);
   const d = Math.max(0, now - secs);
   if (d < 90) return x("welcome.agoNow", "just now");
   if (d < 3600) return x("welcome.agoMin", `${Math.round(d / 60)} min ago`, Math.round(d / 60));

@@ -26,7 +26,7 @@ export function SubdivideDialog({ name, component, onGo, onClose }: { name: stri
   const [keepSharp, setKeepSharp] = useState(false);
   return (
     <Sheet onClose={onClose} label={t("subdiv.title")} width={420}>
-      <SheetHead title={t("subdiv.title")} note={t("subdiv.note").replace("{name}", name)} />
+      <SheetHead title={t("subdiv.title")} note={t("subdiv.note").replace("{name}", () => String(name))} />
       <label className="field">
         <span>{t("subdiv.smooth")}</span>
         <select value={levels} onChange={(e) => setLevels(Number(e.target.value))} aria-label={t("subdiv.smooth.aria")}>
@@ -41,7 +41,7 @@ export function SubdivideDialog({ name, component, onGo, onClose }: { name: stri
       </label>
       <p className="muted small" style={{ margin: "8px 0 0" }}>
         {component ? `${t("subdiv.comp")} ` : ""}
-        {t("subdiv.land").replace("{how}", t("subdiv.how"))}
+        {t("subdiv.land").replace("{how}", () => String(t("subdiv.how")))}
       </p>
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small primary" autoFocus onClick={() => onGo({ levels, keepSharp })}>

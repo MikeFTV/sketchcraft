@@ -22,8 +22,8 @@ const SIZES: Record<string, [number, number]> = { "720p": [1280, 720], "1080p": 
 function clipLabel(c: Clip, t: T): string {
   if (c.name) return c.name;
   if (c.kind === "scenes") return c.views.length ? c.views.join(" → ") : t("timeline.kind.scenes");
-  if (c.kind === "sun") return t("timeline.clip.sun").replace("{from}", c.from ?? "07:00").replace("{to}", c.to ?? "19:00");
-  if (c.kind === "turntable") return (c.turns ?? 1) === 1 ? t("timeline.kind.turntable") : t("timeline.clip.turns").replace("{n}", String(c.turns));
+  if (c.kind === "sun") return t("timeline.clip.sun").replace("{from}", () => String(c.from ?? "07:00")).replace("{to}", () => String(c.to ?? "19:00"));
+  if (c.kind === "turntable") return (c.turns ?? 1) === 1 ? t("timeline.kind.turntable") : t("timeline.clip.turns").replace("{n}", () => String(String(c.turns)));
   return t("timeline.kind.walk");
 }
 
@@ -161,7 +161,7 @@ export function TimelinePanel({
     const kept = keys.slice(s, e + 1);
     if (kept.length < 2) return onToast(t("timeline.walk.nothing"), true);
     await add({ kind: "walk", seconds, keys: kept });
-    onToast(t("timeline.walk.done").replace("{s}", String(seconds)));
+    onToast(t("timeline.walk.done").replace("{s}", () => String(String(seconds))));
   };
 
   const exportVideo = async () => {
@@ -189,7 +189,7 @@ export function TimelinePanel({
       }
       setExporting({ done: frames.length, of: frames.length });
       const r = await exec({ cmd: "video_finish", session, path, fps: FPS });
-      if (r.ok) onToast(t("timeline.export.done").replace("{n}", String(frames.length)).replace("{s}", total.toFixed(1)).replace("{file}", String(path.split("/").pop())));
+      if (r.ok) onToast(t("timeline.export.done").replace("{n}", () => String(String(frames.length))).replace("{s}", () => String(total.toFixed(1))).replace("{file}", () => String(String(path.split("/").pop()))));
       else onToast(String(r.error), true);
     } finally {
       setExporting(null);
@@ -243,7 +243,7 @@ export function TimelinePanel({
         </select>
         {exporting ? (
           <button onClick={() => (cancel.current = true)}>
-            {t("timeline.stop").replace("{pct}", String(Math.round((exporting.done / exporting.of) * 100)))}
+            {t("timeline.stop").replace("{pct}", () => String(String(Math.round((exporting.done / exporting.of) * 100))))}
           </button>
         ) : (
           <button className="on" onClick={exportVideo} disabled={!frames.length || !!recording}>
@@ -286,7 +286,7 @@ export function TimelinePanel({
               setTime(start);
               show(start);
             }}
-            title={t("timeline.clipTitle").replace("{kind}", kindName(t, c.kind)).replace("{s}", String(c.seconds))}
+            title={t("timeline.clipTitle").replace("{kind}", () => String(kindName(t, c.kind))).replace("{s}", () => String(String(c.seconds)))}
           >
             <b>{kindName(t, c.kind)}</b>
             <span>
@@ -357,7 +357,7 @@ export function TimelinePanel({
               <span className="muted small">{scene.location ? t("timeline.loc") : t("timeline.noLoc")}</span>
             </>
           )}
-          {sel.kind === "walk" && <span className="muted small">{sel.keys?.length ? t("timeline.walk.steps").replace("{n}", String(sel.keys.length)) : t("timeline.walk.path").replace("{n}", String(sel.path?.length ?? 0))}</span>}
+          {sel.kind === "walk" && <span className="muted small">{sel.keys?.length ? t("timeline.walk.steps").replace("{n}", () => String(String(sel.keys!.length))) : t("timeline.walk.path").replace("{n}", () => String(String(sel.path?.length ?? 0)))}</span>}
           <span style={{ flex: 1 }} />
           <button onClick={() => shift(selected, -1)} disabled={selected === 0} aria-label={t("timeline.earlier")} title={t("timeline.earlier")}>
             ←

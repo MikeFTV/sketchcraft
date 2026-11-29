@@ -124,11 +124,11 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
         let name = file.name.replace(/\.[^.]+$/, "").replace(/[^\w .-]/g, "").slice(0, 40) || "Image";
         while (scene?.materials.some((m) => m.name === name)) name += " 2";
         const r = await run({ cmd: "texture", name, data: img.data, width: 1, height: img.aspect, color: img.color });
-        if (r.ok) push({ kind: "note", text: t("aibox.addedPicture").replace("{name}", name) });
+        if (r.ok) push({ kind: "note", text: t("aibox.addedPicture").replace("{name}", () => String(name)) });
       } else if (MODEL_FILE.test(file.name)) {
         await importFile(file);
-        push({ kind: "note", text: t("aibox.imported").replace("{name}", file.name.slice(0, 60)) });
-      } else push({ kind: "note", text: t("aibox.cantImport").replace("{name}", file.name.slice(0, 60)), bad: true });
+        push({ kind: "note", text: t("aibox.imported").replace("{name}", () => String(file.name.slice(0, 60))) });
+      } else push({ kind: "note", text: t("aibox.cantImport").replace("{name}", () => String(file.name.slice(0, 60))), bad: true });
     } catch (e) {
       push({ kind: "note", text: String(e), bad: true });
     }
@@ -153,7 +153,7 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
               {turn.rows.map((x, j) => (
                 <div key={j} className={`aibox-cmd ${x.status}`} data-status={x.status}>
                   <code>{short(x.command)}</code>
-                  <span>{x.status === "ok" ? replyText(x.reply) || t("aibox.ok") : x.status === "refused" ? t("aibox.refused").replace("{error}", String(x.error)) : x.status === "error" ? t("aibox.failed").replace("{error}", String(x.error)) : t(`aibox.${x.status}`)}</span>
+                  <span>{x.status === "ok" ? replyText(x.reply) || t("aibox.ok") : x.status === "refused" ? t("aibox.refused").replace("{error}", () => String(String(x.error))) : x.status === "error" ? t("aibox.failed").replace("{error}", () => String(String(x.error))) : t(`aibox.${x.status}`)}</span>
                 </div>
               ))}
               {turn.error && <div className="aibox-err">{turn.error}{turn.raw ? ` (${turn.raw})` : ""}</div>}

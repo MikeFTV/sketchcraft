@@ -104,7 +104,7 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
     if (!path) return;
     const ids = [...sel.groups, ...sel.instances];
     const r = await run({ cmd: kind === "labels" ? "export_cut_labels" : "export_cut_diagrams", path, ...(ids.length ? { ids } : {}) });
-    if (r.ok) onSay(t("cut.saved").replace("{file}", path.split("/").pop() ?? path));
+    if (r.ok) onSay(t("cut.saved").replace("{file}", () => String(path.split("/").pop() ?? path)));
   };
 
   const saveCnc = async () => {
@@ -117,7 +117,7 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
     }
     setError(null);
     const r = await run(made.cmd);
-    if (r.ok) onSay(t("cut.cnc.saved").replace("{file}", path.split("/").pop() ?? path).replace("{n}", String(r.count ?? "")));
+    if (r.ok) onSay(t("cut.cnc.saved").replace("{file}", () => String(path.split("/").pop() ?? path)).replace("{n}", () => String(String(r.count ?? ""))));
   };
 
   const imperial = su === "in";
@@ -230,7 +230,7 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
             </tbody>
           </table>
           <p style={{ margin: "10px 0 4px" }} data-total={plan.cost.total}>
-            <b>{t("cut.total")}: {money(plan.cost.currency, plan.cost.total)}</b> · {t("cut.waste").replace("{pct}", String(plan.summary.waste_pct))}
+            <b>{t("cut.total")}: {money(plan.cost.currency, plan.cost.total)}</b> · {t("cut.waste").replace("{pct}", () => String(String(plan.summary.waste_pct)))}
           </p>
         </div>
       );
@@ -259,7 +259,7 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
         {sheet && (
           <>
             <p className="muted" style={{ margin: "2px 0 6px" }}>
-              {stockTitle("sheet", sheet.index, plan.sheets.length, sheet.material, t)} · {lengthWords(sheet.size[0], su)} × {lengthWords(sheet.size[1], su)} · {t("cut.waste").replace("{pct}", String(sheet.waste_pct))}
+              {stockTitle("sheet", sheet.index, plan.sheets.length, sheet.material, t)} · {lengthWords(sheet.size[0], su)} × {lengthWords(sheet.size[1], su)} · {t("cut.waste").replace("{pct}", () => String(String(sheet.waste_pct)))}
               {sheet.grain ? ` · ${t("cut.grainLong")}` : ""}
             </p>
             <DiagramSvg d={sheetDiagram(sheet, 720, su)} label={stockTitle("sheet", sheet.index, plan.sheets.length, sheet.material, t)} />
@@ -268,14 +268,14 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
         {board && (
           <>
             <p className="muted" style={{ margin: "2px 0 6px" }}>
-              {stockTitle("board", board.index, plan.boards.length, board.material, t, board.stock)} · {lengthWords(board.length, su)} · {t("cut.waste").replace("{pct}", String(board.waste_pct))}
+              {stockTitle("board", board.index, plan.boards.length, board.material, t, board.stock)} · {lengthWords(board.length, su)} · {t("cut.waste").replace("{pct}", () => String(String(board.waste_pct)))}
             </p>
             <DiagramSvg d={boardDiagram(board, 720, su)} label={stockTitle("board", board.index, plan.boards.length, board.material, t, board.stock)} />
           </>
         )}
         {plan.unplaced.length > 0 && (
           <p role="alert" data-unplaced={plan.unplaced.length} style={{ color: "var(--bad, #e5383b)" }}>
-            {t("cut.unplaced").replace("{n}", String(plan.unplaced.length))} {plan.unplaced.map((u) => `#${u.number} ${u.name}`).join(", ")}
+            {t("cut.unplaced").replace("{n}", () => String(String(plan.unplaced.length)))} {plan.unplaced.map((u) => `#${u.number} ${u.name}`).join(", ")}
           </p>
         )}
       </div>
@@ -284,7 +284,7 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
 
   return (
     <Sheet onClose={onClose} label={t("cut.title")} width={780} className="cut-plan">
-      <SheetHead title={t("cut.title")} note={plan ? t("cut.note").replace("{parts}", String(plan.summary.parts)).replace("{sheets}", String(plan.summary.sheets)).replace("{boards}", String(plan.summary.boards)).replace("{total}", money(plan.cost.currency, plan.cost.total)) : ""} />
+      <SheetHead title={t("cut.title")} note={plan ? t("cut.note").replace("{parts}", () => String(String(plan.summary.parts))).replace("{sheets}", () => String(String(plan.summary.sheets))).replace("{boards}", () => String(String(plan.summary.boards))).replace("{total}", () => String(money(plan.cost.currency, plan.cost.total))) : ""} />
       <div className="row gap" role="tablist" style={{ margin: "8px 0" }}>
         {(["diagram", "stock", "buy", "cnc"] as const).map((v) => (
           <button key={v} role="tab" aria-selected={view === v} className={`btn small${view === v ? " primary" : " ghost"}`} data-view={v} onClick={() => setView(v)}>

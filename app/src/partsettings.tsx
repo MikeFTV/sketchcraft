@@ -35,7 +35,7 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
   const len = (k: string, label: string) => <LengthInput key={k} label={label} value={Number(s[k])} units={units} onChange={set(k)} />;
   return (
     <div className="part-settings">
-      <div className="part-settings-title">{t("part.title").replace("{name}", t(NAME_KEYS[info.kind]))}</div>
+      <div className="part-settings-title">{t("part.title").replace("{name}", () => String(t(NAME_KEYS[info.kind!])))}</div>
       {info.edited && (
         // outside the fieldset below, which is disabled until this is ticked
         <label className="field check part-edited" title={t("part.edited.tip")}>

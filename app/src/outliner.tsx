@@ -146,7 +146,7 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
           ) : (
             <span className="name">{n.name}</span>
           )}
-          {n.tag && <span className="tag-dot" style={{ background: hex(scene.tagColors?.[n.tag] ?? autoTagColor(n.tag)) }} title={t("outliner.tag").replace("{tag}", n.tag)} />}
+          {n.tag && <span className="tag-dot" style={{ background: hex(scene.tagColors?.[n.tag] ?? autoTagColor(n.tag)) }} title={t("outliner.tag").replace("{tag}", () => String(n.tag))} />}
           {n.kind === "groups" && n.faces > 0 && <span className="count">{n.faces}</span>}
           {n.kind === "groups" && (
             <button
@@ -211,10 +211,10 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
         <input className="otree-search" type="search" placeholder={t("outliner.search")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} aria-label={t("outliner.searchAria")} />
       )}
       <ul className="otree" role="tree" aria-label={t("outliner.hierarchy")}>
-        {query.trim() && !rows.length && <li className="empty">{t("outliner.nothingNamed").replace("{q}", query.trim())}</li>}
+        {query.trim() && !rows.length && <li className="empty">{t("outliner.nothingNamed").replace("{q}", () => String(query.trim()))}</li>}
         {rows.map(row)}
-        {cut > 0 && <li className="muted-row">{t(cut === 1 ? "outliner.deep.one" : "outliner.deep.many").replace("{n}", String(cut)).replace("{max}", String(MAX_OUTLINE_DEPTH))}</li>}
-        {more > 0 && <li className="muted-row" data-more-rows>{t(more === 1 ? "outliner.more.one" : "outliner.more.many").replace("{n}", String(more))}</li>}
+        {cut > 0 && <li className="muted-row">{t(cut === 1 ? "outliner.deep.one" : "outliner.deep.many").replace("{n}", () => String(String(cut))).replace("{max}", () => String(String(MAX_OUTLINE_DEPTH)))}</li>}
+        {more > 0 && <li className="muted-row" data-more-rows>{t(more === 1 ? "outliner.more.one" : "outliner.more.many").replace("{n}", () => String(String(more)))}</li>}
         {scene.loose > 0 && (
           <li className="muted-row">
             <div className="orow" style={{ paddingLeft: 6 }}>
@@ -274,7 +274,7 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
                   <span className="name">{t}</span>
                 )}
                 <span className="count">{used(t)}</span>
-                <button className="rowbtn" title={tr("outliner.soloTip")} aria-label={tr("outliner.solo").replace("{tag}", t)} onClick={() => solo(t)}>
+                <button className="rowbtn" title={tr("outliner.soloTip")} aria-label={tr("outliner.solo").replace("{tag}", () => String(t))} onClick={() => solo(t)}>
                   <Icons.solo />
                 </button>
                 <button className={`rowbtn eye ${vis ? "" : "keep"}`} title={vis ? tr("outliner.hideTag") : tr("outliner.showTag")} aria-label={vis ? tr("menu.hide") : tr("cut.show")} onClick={() => run({ cmd: "tag_visible", tag: t, visible: !vis })}>
@@ -297,14 +297,14 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
         disabled={!taggable.length}
         title={taggable.length ? tr("outliner.tagSelTip") : tr("outliner.tagSelNone")}
         onClick={async () => {
-          const t = await ask(tr("outliner.tagN").replace("{n}", String(taggable.length)), tags[0]?.[0] ?? "Walls", tr("outliner.tagHint"));
+          const t = await ask(tr("outliner.tagN").replace("{n}", () => String(String(taggable.length))), tags[0]?.[0] ?? "Walls", tr("outliner.tagHint"));
           if (t?.trim()) {
             await run({ cmd: "tag", ids: taggable, tag: t.trim() });
             if (!(t.trim() in scene.tags)) await run({ cmd: "tag_visible", tag: t.trim(), visible: true });
           }
         }}
       >
-        {taggable.length ? `${tr("outliner.tagN").replace("{n}", String(taggable.length))}…` : tr("outliner.newTag")}
+        {taggable.length ? `${tr("outliner.tagN").replace("{n}", () => String(String(taggable.length)))}…` : tr("outliner.newTag")}
       </button>
     </>
   );
@@ -331,10 +331,10 @@ function Clouds({ scene, run }: { scene: Scene; run: Run }) {
               ) : (
                 <span className="name">{c.name}</span>
               )}
-              <span className="count" title={t("outliner.points").replace("{n}", c.count.toLocaleString())}>
+              <span className="count" title={t("outliner.points").replace("{n}", () => String(c.count.toLocaleString()))}>
                 {c.count >= 1e6 ? `${(c.count / 1e6).toFixed(1)}M` : c.count >= 1e3 ? `${Math.round(c.count / 1e3)}k` : c.count}
               </span>
-              <button className="rowbtn" title={t("outliner.cloudDelete")} aria-label={t("outliner.deleteName").replace("{name}", c.name)} onClick={() => run({ cmd: "cloud", id: c.id, delete: true })}>
+              <button className="rowbtn" title={t("outliner.cloudDelete")} aria-label={t("outliner.deleteName").replace("{name}", () => String(c.name))} onClick={() => run({ cmd: "cloud", id: c.id, delete: true })}>
                 ×
               </button>
               <button className={`rowbtn eye ${c.hidden ? "keep" : ""}`} title={c.hidden ? t("cut.show") : t("menu.hide")} aria-label={c.hidden ? t("cut.show") : t("menu.hide")} onClick={() => run({ cmd: "cloud", id: c.id, hidden: !c.hidden })}>

@@ -94,11 +94,11 @@ function StartArt({ look }: { look: Start["look"] }) {
 const ago = (t: (id: string) => string, at: number, now = Date.now()) => {
   const m = Math.round((now - at) / 60000);
   if (m < 1) return t("welcome.agoNow");
-  if (m < 60) return t("welcome.agoMin").replace("{n}", String(m));
+  if (m < 60) return t("welcome.agoMin").replace("{n}", () => String(String(m)));
   const h = Math.round(m / 60);
-  if (h < 24) return t("welcome.agoHour").replace("{n}", String(h));
+  if (h < 24) return t("welcome.agoHour").replace("{n}", () => String(String(h)));
   const d = Math.round(h / 24);
-  return d < 30 ? (d === 1 ? t("welcome.agoDay.one") : t("welcome.agoDay.many").replace("{n}", String(d))) : new Date(at).toLocaleDateString();
+  return d < 30 ? (d === 1 ? t("welcome.agoDay.one") : t("welcome.agoDay.many").replace("{n}", () => String(String(d)))) : new Date(at).toLocaleDateString();
 };
 
 export function Welcome({
@@ -159,7 +159,7 @@ export function Welcome({
         </div>
         <div className="welcome-starts" role="list">
           {STARTS.map((s) => (
-            <button key={s.id} className="welcome-start" role="listitem" onClick={() => onStart(s)} title={t("welcome.startTip").replace("{name}", t(START_NAME[s.name] ?? s.name)).replace("{units}", t(START_UNITS[s.unitsLabel]?.[1] ?? s.unitsLabel)).replace("{about}", t(START_ABOUT[s.about] ?? s.about))} data-testid={`start-${s.id}`}>
+            <button key={s.id} className="welcome-start" role="listitem" onClick={() => onStart(s)} title={t("welcome.startTip").replace("{name}", () => String(t(START_NAME[s.name] ?? s.name))).replace("{units}", () => String(t(START_UNITS[s.unitsLabel]?.[1] ?? s.unitsLabel))).replace("{about}", () => String(t(START_ABOUT[s.about] ?? s.about)))} data-testid={`start-${s.id}`}>
               <StartArt look={s.look} />
               <b>{t(START_NAME[s.name] ?? s.name)}</b>
               <span className="muted small">{t(START_UNITS[s.unitsLabel]?.[0] ?? s.unitsLabel)}</span>

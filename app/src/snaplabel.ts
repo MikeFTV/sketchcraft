@@ -13,7 +13,7 @@ export function snapLabel(label: string, t: (id: string) => string): string {
   const one = (s: string): string => {
     if (WORDS[s]) return t(WORDS[s]);
     const m = /^On (Red|Green|Blue) Axis$/.exec(s);
-    return m ? t("snap.onAxis").replace("{axis}", t(COLORS[m[1]])) : s;
+    return m ? t("snap.onAxis").replace("{axis}", () => String(t(COLORS[m[1]]))) : s;
   };
   return parts.map(one).join(" · ");
 }

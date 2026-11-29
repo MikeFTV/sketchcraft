@@ -21,7 +21,7 @@ export interface ExtraButton {
 }
 let EXTRA = new Map<string, ExtraButton>();
 
-const toolInfo = (id: string, language: Language) => (EXTRA.has(id) ? { name: translate(language, "toolbar.plugin").replace("{name}", EXTRA.get(id)!.name), key: keyText(id) } : { ...TOOL_INFO[id as ToolId], name: translate(language, `tool.${id}`, TOOL_INFO[id as ToolId]?.name), key: keyText(`tool:${id}`) });
+const toolInfo = (id: string, language: Language) => (EXTRA.has(id) ? { name: translate(language, "toolbar.plugin").replace("{name}", () => String(EXTRA.get(id)!.name)), key: keyText(id) } : { ...TOOL_INFO[id as ToolId], name: translate(language, `tool.${id}`, TOOL_INFO[id as ToolId]?.name), key: keyText(`tool:${id}`) });
 /** The tool's icon: the worn skin's own image if it has one, else the built-in. */
 const icon = (id: string, style: ToolIconStyle) => {
   const ex = EXTRA.get(id);
@@ -169,7 +169,7 @@ export function Toolbar({
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
             aria-haspopup="dialog"
-            title={activeHidden ? t("toolbar.moreActive").replace("{name}", info(tool).name).replace("{n}", String(hidden.length - 1)) : t("toolbar.more").replace("{n}", String(hidden.length))}
+            title={activeHidden ? t("toolbar.moreActive").replace("{name}", () => String(info(tool).name)).replace("{n}", () => String(String(hidden.length - 1))) : t("toolbar.more").replace("{n}", () => String(String(hidden.length)))}
           >
             {activeHidden ? (
               <>
@@ -177,7 +177,7 @@ export function Toolbar({
                 <span className="more-n">+{hidden.length - 1}</span>
               </>
             ) : (
-              <span className="more-label">{oneColumn ? "⋯" : t("toolbar.moreLabel").replace("{n}", String(hidden.length))}</span>
+              <span className="more-label">{oneColumn ? "⋯" : t("toolbar.moreLabel").replace("{n}", () => String(String(hidden.length)))}</span>
             )}
           </button>
           {open && (
@@ -263,7 +263,7 @@ function MoreTools({
             </button>
           );
         })}
-        {list.length === 0 && <p className="muted small">{t("toolbar.noMatch").replace("{q}", q)}</p>}
+        {list.length === 0 && <p className="muted small">{t("toolbar.noMatch").replace("{q}", () => String(q))}</p>}
       </div>
       <button className="more-customize" onClick={onCustomize}>
         {t("toolbar.customize")}

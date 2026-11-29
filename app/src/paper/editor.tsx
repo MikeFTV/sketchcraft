@@ -147,7 +147,7 @@ export function useEditor(P: EditorProps) {
     const out = toolStep(tool, stRef.current, e, ctx);
     stRef.current = out.s;
     setSt(out.s);
-    if (out.say) setNote(SAY_IDS[out.say] ? tr(SAY_IDS[out.say]) : out.say.replace(/^Too small: drag a frame at least (\S+) mm each way$/, (_m, mm) => tr("paper.say.tooSmall").replace("{mm}", mm)));
+    if (out.say) setNote(SAY_IDS[out.say] ? tr(SAY_IDS[out.say]) : out.say.replace(/^Too small: drag a frame at least (\S+) mm each way$/, (_m, mm) => tr("paper.say.tooSmall").replace("{mm}", () => String(mm))));
     else if (e.type === "down") setNote("");
     if (out.cmd) void send(out.cmd);
     return out;
@@ -200,7 +200,7 @@ export function useEditor(P: EditorProps) {
       const it = items.find((i) => i.id === id);
       if (!r.ok || !it || !isShape(it)) {
         setPreview(null);
-        setNote(r.ok ? "" : tr(extend ? "paper.ed.cantExtend" : "paper.ed.cantTrim").replace("{err}", String(r.error ?? "")));
+        setNote(r.ok ? "" : tr(extend ? "paper.ed.cantExtend" : "paper.ed.cantTrim").replace("{err}", () => String(String(r.error ?? ""))));
         return;
       }
       setNote("");
@@ -586,7 +586,7 @@ export function useEditor(P: EditorProps) {
             role="button"
             tabIndex={0}
             aria-pressed={on}
-            aria-label={tr("paper.ed.itemAria").replace("{what}", describe(i, tr))}
+            aria-label={tr("paper.ed.itemAria").replace("{what}", () => String(describe(i, tr)))}
             onFocus={() => setHoverItem(i.id)}
             onBlur={() => setHoverItem(null)}
             onKeyDown={(e) => itemKey(e, i.id)}
@@ -750,7 +750,7 @@ export function useEditor(P: EditorProps) {
           const t = items.find((i) => i.id === st.id);
           const r = t && isTable(t) ? cellRect(t, st.row, st.col) : null;
           if (!r || !t || !isTable(t)) return null;
-          return <CellBox key={`${st.id}:${st.row}:${st.col}`} rect={r} scr={scr} k={cam.k} textMm={t.layout?.text_mm ?? t.text_mm ?? 2.5} header={st.row < (t.layout?.header_rows ?? t.header_rows ?? 1)} label={tr("paper.ed.cellLabel").replace("{r}", String(st.row + 1)).replace("{c}", String(st.col + 1))} initial={st.text} onDone={commitCell} onPaste={pasteInCell} onCancel={cancelText} />;
+          return <CellBox key={`${st.id}:${st.row}:${st.col}`} rect={r} scr={scr} k={cam.k} textMm={t.layout?.text_mm ?? t.text_mm ?? 2.5} header={st.row < (t.layout?.header_rows ?? t.header_rows ?? 1)} label={tr("paper.ed.cellLabel").replace("{r}", () => String(String(st.row + 1))).replace("{c}", () => String(String(st.col + 1)))} initial={st.text} onDone={commitCell} onPaste={pasteInCell} onCancel={cancelText} />;
         })()}
       {st.t === "choose" && <ViewChooser at={scr([st.rect[0], st.rect[1] + st.rect[3]])} views={P.scene?.views.map((v) => v.name) ?? []} onPick={chooseView} onCancel={() => feed({ type: "esc" })} />}
       {editField && (
@@ -809,7 +809,7 @@ function CellBox({ rect, scr, k, textMm, header, label, initial, onDone, onPaste
     <textarea
       ref={ref}
       className="paper-cellbox"
-      aria-label={tr("paper.ed.cellAria").replace("{label}", label)}
+      aria-label={tr("paper.ed.cellAria").replace("{label}", () => String(label))}
       value={text}
       spellCheck
       style={{ left: x, top: y, width: Math.max(40, rect[2] * k), height: Math.max(18, rect[3] * k), fontSize: `${Math.max(9, (textMm / 0.73) * k)}px`, fontWeight: header ? 600 : 400 }}
@@ -909,7 +909,7 @@ function ViewChooser({ at, views, onPick, onCancel }: { at: [number, number]; vi
     ["right", tr("paper.vn.right"), tr("paper.insp.add.right")],
     ["top", tr("paper.vn.top"), tr("paper.insp.add.top")],
     ["iso", tr("paper.vn.view3d"), tr("paper.insp.iso")],
-    ...views.map((v): [string, string, string] => [v, v, tr("paper.insp.sceneOpt").replace("{name}", v)]),
+    ...views.map((v): [string, string, string] => [v, v, tr("paper.insp.sceneOpt").replace("{name}", () => String(v))]),
   ];
   return (
     <div
@@ -963,7 +963,7 @@ function FieldBox({ rect, scr, k, label, value, onDone }: { rect: Rect; scr: (p:
       ref={ref}
       className="paper-field"
       aria-label={label}
-      title={tr("paper.ed.fieldTip").replace("{label}", label)}
+      title={tr("paper.ed.fieldTip").replace("{label}", () => String(label))}
       defaultValue={value}
       style={{ left: x + 2, top: y + 2, width: rect[2] * k - 4, height: Math.min(rect[3] * k - 4, 40), fontSize: Math.max(11, Math.min(rect[3] * k * 0.45, 22)) }}
       onPointerDown={(e) => e.stopPropagation()}

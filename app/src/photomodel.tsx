@@ -78,7 +78,7 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
     const next = points.map((p) => ({ ...p, marks: { ...p.marks } }));
     if (!cur || (here && marked >= 2)) {
       // start the next corner (connected to the last one, when tracing)
-      next.push({ name: t("photomodel.cornerN").replace("{n}", String(next.length + 1)), marks: { [view]: uv } });
+      next.push({ name: t("photomodel.cornerN").replace("{n}", () => String(String(next.length + 1))), marks: { [view]: uv } });
       if (chain && cur && marked >= 2) setEdges([...edges, [active, next.length - 1]]);
       setPoints(next);
       setActive(next.length - 1);
@@ -120,7 +120,7 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
     const placed = (r.points as unknown[]).filter(Boolean).length;
     setResult({ misses, placed });
     const worst = Math.max(0, ...misses.flat().map((m) => m[1]));
-    onToast(`${t(placed === 1 ? "photomodel.placedOne" : "photomodel.placedMany").replace("{n}", String(placed))}${build ? t("photomodel.builtEdges").replace("{n}", String(r.built)) : ""}${t("photomodel.everyMark").replace("{len}", fmtLen(worst, units))}`);
+    onToast(`${t(placed === 1 ? "photomodel.placedOne" : "photomodel.placedMany").replace("{n}", () => String(String(placed)))}${build ? t("photomodel.builtEdges").replace("{n}", () => String(String(r.built))) : ""}${t("photomodel.everyMark").replace("{len}", () => String(fmtLen(worst, units)))}`);
   };
   const removePoint = (i: number) => {
     setPoints(points.filter((_, k) => k !== i));
@@ -132,8 +132,8 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
   const step = !cur
     ? t("photomodel.step1")
     : Object.keys(cur.marks).length < 2
-      ? t("photomodel.step2").replace("{name}", cur.name)
-      : t("photomodel.step3").replace("{name}", cur.name).replace("{n}", String(Object.keys(cur.marks).length)).replace("{chain}", chain ? t("photomodel.chainNote") : "");
+      ? t("photomodel.step2").replace("{name}", () => String(cur.name))
+      : t("photomodel.step3").replace("{name}", () => String(cur.name)).replace("{n}", () => String(String(Object.keys(cur.marks).length))).replace("{chain}", () => String(chain ? t("photomodel.chainNote") : ""));
 
   if (photos.length < 2) {
     return (
@@ -206,8 +206,8 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
                 <li key={i} className={i === active ? "on" : ""} onClick={() => setActive(i)}>
                   <b>{i + 1}</b>
                   <span className="name">{p.name}</span>
-                  <span className={`count ${n < 2 ? "warn" : ""}`}>{n < 2 ? t("photomodel.onePhoto") : miss != null ? `±${fmtLen(miss, units)}` : t("photomodel.nPhotos").replace("{n}", String(n))}</span>
-                  <button className="rowbtn" aria-label={t("photomodel.remove").replace("{name}", p.name)} onClick={(e) => (e.stopPropagation(), removePoint(i))}>
+                  <span className={`count ${n < 2 ? "warn" : ""}`}>{n < 2 ? t("photomodel.onePhoto") : miss != null ? `±${fmtLen(miss, units)}` : t("photomodel.nPhotos").replace("{n}", () => String(String(n)))}</span>
+                  <button className="rowbtn" aria-label={t("photomodel.remove").replace("{name}", () => String(p.name))} onClick={(e) => (e.stopPropagation(), removePoint(i))}>
                     ×
                   </button>
                 </li>
@@ -215,7 +215,7 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
             })}
             {!points.length && <li className="empty">{t("photomodel.cornersEmpty")}</li>}
           </ol>
-          <button className="btn small ghost" onClick={() => (setPoints([...points, { name: t("photomodel.cornerN").replace("{n}", String(points.length + 1)), marks: {} }]), setActive(points.length))}>
+          <button className="btn small ghost" onClick={() => (setPoints([...points, { name: t("photomodel.cornerN").replace("{n}", () => String(String(points.length + 1))), marks: {} }]), setActive(points.length))}>
             {t("photomodel.newCorner")}
           </button>
           <label className="field check" style={{ marginTop: 8 }}>
@@ -247,12 +247,12 @@ export function PhotoModeler({ scene, run, onClose, onToast }: { scene: Scene; r
       </div>
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small" disabled={!ready} onClick={() => solve(false)} title={t("photomodel.solveTip")}>
-          {t("photomodel.solve").replace("{n}", String(ready))}
+          {t("photomodel.solve").replace("{n}", () => String(String(ready)))}
         </button>
         <button className="btn small ghost" disabled={!ready || !edges.length} onClick={() => solve(true)} title={t("photomodel.solveBuildTip")}>
           {t("photomodel.solveBuild")}
         </button>
-        <span className="muted small">{result ? t("photomodel.resultLine").replace("{n}", String(result.placed)) : t("photomodel.sameCorner")}</span>
+        <span className="muted small">{result ? t("photomodel.resultLine").replace("{n}", () => String(String(result.placed))) : t("photomodel.sameCorner")}</span>
         <span style={{ flex: 1 }} />
         <button className="btn small ghost" onClick={onClose}>
           {t("pos.done")}

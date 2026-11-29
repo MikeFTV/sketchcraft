@@ -76,7 +76,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
             {c.key && <kbd>{c.key}</kbd>}
           </li>
         ))}
-        {!list.length && <li className="muted">{t("palette.nothing").replace("{q}", q)}</li>}
+        {!list.length && <li className="muted">{t("palette.nothing").replace("{q}", () => String(q))}</li>}
       </ul>
     </Sheet>
   );

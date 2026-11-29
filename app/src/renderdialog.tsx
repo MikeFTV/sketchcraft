@@ -101,13 +101,13 @@ function SunControls({ sun, busy }: { sun: ReturnType<typeof useSun>; busy: bool
         </div>
         {sunMode === "manual" && (
           <label className="field">
-            <span>{t("render.sun.from").replace("{compass}", compass)}</span>
+            <span>{t("render.sun.from").replace("{compass}", () => String(compass))}</span>
             <input type="range" min={0} max={359} value={az} onChange={(e) => setAz(Number(e.target.value))} />
           </label>
         )}
         {sunMode !== "real" && (
           <label className="field">
-            <span>{t("render.sun.height").replace("{alt}", String(alt))}</span>
+            <span>{t("render.sun.height").replace("{alt}", () => String(String(alt)))}</span>
             <input type="range" min={5} max={85} value={alt} onChange={(e) => setAlt(Number(e.target.value))} />
           </label>
         )}
@@ -118,7 +118,7 @@ function SunControls({ sun, busy }: { sun: ReturnType<typeof useSun>; busy: bool
               <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
             </label>
             <label className="field">
-              <span>{t("render.time").replace("{clock}", clock12)}</span>
+              <span>{t("render.time").replace("{clock}", () => String(clock12))}</span>
               <input type="range" min={5 * 60} max={21 * 60} step={15} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
             </label>
             <span className={`muted small${sunDown ? " warn" : ""}`}>
@@ -126,7 +126,7 @@ function SunControls({ sun, busy }: { sun: ReturnType<typeof useSun>; busy: bool
                 ? t("render.sun.finding")
                 : sunDown
                   ? t("render.sun.down")
-                  : t("render.sun.at").replace("{compass}", compassOf(real.azimuth)).replace("{alt}", String(Math.round(real.altitude)))}
+                  : t("render.sun.at").replace("{compass}", () => String(compassOf(real.azimuth))).replace("{alt}", () => String(String(Math.round(real.altitude))))}
               {real && !real.located && t("render.sun.noLoc")}
             </span>
           </>
@@ -163,23 +163,23 @@ function MoreSettings({ adv, setAdv, busy }: { adv: RenderSettings; setAdv: (pat
           </div>
         )}
         <label className="field" title={t("render.ev.tip")}>
-          <span>{t("render.ev").replace("{ev}", `${adv.ev > 0 ? "+" : ""}${adv.ev.toFixed(1)}`)}</span>
+          <span>{t("render.ev").replace("{ev}", () => String(`${adv.ev > 0 ? "+" : ""}${adv.ev.toFixed(1)}`))}</span>
           <input type="range" min={-3} max={3} step={0.1} value={adv.ev} onChange={(e) => setAdv({ ev: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.sunlight.tip")}>
-          <span>{t("render.sunlight").replace("{v}", adv.sun.toFixed(1))}</span>
+          <span>{t("render.sunlight").replace("{v}", () => String(adv.sun.toFixed(1)))}</span>
           <input type="range" min={0} max={8} step={0.1} value={adv.sun} onChange={(e) => setAdv({ sun: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.sky.tip")}>
-          <span>{t("render.sky").replace("{v}", adv.sky.toFixed(1))}</span>
+          <span>{t("render.sky").replace("{v}", () => String(adv.sky.toFixed(1)))}</span>
           <input type="range" min={0} max={4} step={0.1} value={adv.sky} onChange={(e) => setAdv({ sky: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.warmth.tip")}>
-          <span>{t("render.warmth").replace("{w}", t(adv.warmth < -0.15 ? "render.warmth.cool" : adv.warmth > 0.15 ? "render.warmth.warm" : "render.warmth.daylight"))}</span>
+          <span>{t("render.warmth").replace("{w}", () => String(t(adv.warmth < -0.15 ? "render.warmth.cool" : adv.warmth > 0.15 ? "render.warmth.warm" : "render.warmth.daylight")))}</span>
           <input type="range" min={-1} max={1} step={0.05} value={adv.warmth} onChange={(e) => setAdv({ warmth: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.bounces.tip")}>
-          <span>{t("render.bounces").replace("{n}", String(adv.bounces))}</span>
+          <span>{t("render.bounces").replace("{n}", () => String(String(adv.bounces)))}</span>
           <input type="range" min={1} max={12} step={1} value={adv.bounces} onChange={(e) => setAdv({ bounces: Number(e.target.value) })} />
         </label>
         <div className="field">
@@ -288,7 +288,7 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camer
     const path = await pickSave(`${name} render.png`, "png", t("render.savePng"));
     if (!path) return;
     const r = await exec({ cmd: "save_image", path, data: img });
-    if (r.ok) onToast(t("render.saved").replace("{file}", String(path.split("/").pop())));
+    if (r.ok) onToast(t("render.saved").replace("{file}", () => String(String(path.split("/").pop()))));
   };
   const dismiss = () => {
     stopRef.current = true;
@@ -305,7 +305,7 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camer
             <div className="render-progress" aria-live="polite">
               <i style={{ width: `${Math.min(100, (progress.done / progress.goal) * 100)}%` }} />
               <span>
-                {t("render.progress").replace("{state}", busy ? t("render.sharpening") : progress.done >= progress.goal ? t("render.done") : t("render.stopped")).replace("{done}", String(progress.done)).replace("{goal}", String(progress.goal))}{secs != null ? ` · ${secs.toFixed(1)} s` : ""}
+                {t("render.progress").replace("{state}", () => String(busy ? t("render.sharpening") : progress.done >= progress.goal ? t("render.done") : t("render.stopped"))).replace("{done}", () => String(String(progress.done))).replace("{goal}", () => String(String(progress.goal)))}{secs != null ? ` · ${secs.toFixed(1)} s` : ""}
               </span>
             </div>
           )}

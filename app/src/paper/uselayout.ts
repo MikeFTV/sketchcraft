@@ -133,7 +133,7 @@ export function useLayout({ active, scene, run, say }: { active: boolean; scene:
   const remove = async (id: number) => {
     const s = ordered.find((x) => x.id === id);
     const r = await run({ cmd: "sheet_delete", sheet: id });
-    if (r.ok) say(tr("paper.ed.deleted").replace("{name}", s?.name ?? tr("paper.ed.pageWord")), false, true);
+    if (r.ok) say(tr("paper.ed.deleted").replace("{name}", () => String(s?.name ?? tr("paper.ed.pageWord"))), false, true);
   };
   const rename = async (id: number, name: string) => {
     const n = name.trim();

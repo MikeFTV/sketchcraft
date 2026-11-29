@@ -121,6 +121,20 @@ await story('scenes to walk the client through', async () => {
   }
 });
 
+await story('a long note from a file stays a label', async () => {
+  // hardening (R0312-A04): 3,000 characters and a direction-turning character, as a hostile file could carry
+  await fresh(async () => {
+    await X({ cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] });
+    await X({ cmd: 'text', at: [1, 1, 0.5], text: 'Note \u202E' + 'x'.repeat(3000) });
+  });
+  const label = p.locator('.label', { hasText: 'Note' }).first();
+  await label.waitFor({ timeout: 3000 });
+  const box = await label.boundingBox();
+  const words = await label.locator('span').first().textContent();
+  check(box && box.width < 700, `its label stays narrow (${box?.width.toFixed(0)} px)`);
+  check(!words.includes('\u202E') && words.length <= 160, `with hidden characters out and the words cut short (${words.length} characters)`);
+});
+
 await story('stand inside at eye height', async () => {
   await fresh(async () => {
     await X({ cmd: 'units', units: 'ft' });

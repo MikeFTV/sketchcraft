@@ -299,15 +299,28 @@ pub fn tiny_png() -> Vec<u8> {
     out.into_inner()
 }
 
+/// As `graph_skp`, but only the definitions that place nothing hold a triangle: the others only hold placements, so an
+/// import makes them groups (wrappers). Hardening for 0.3.12: a few hundred bytes of these must not unfold into millions.
+pub fn wrappers_skp(defs: &[Vec<(usize, usize)>], roots: &[usize]) -> Vec<u8> {
+    graph_shaped(defs, roots, &[], &[], true, "d")
+}
+
 fn graph_full(defs: &[Vec<(usize, usize)>], roots: &[usize], mats: &[(u32, String)], extra: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    graph_shaped(defs, roots, mats, extra, false, "d")
+}
+
+fn graph_shaped(defs: &[Vec<(usize, usize)>], roots: &[usize], mats: &[(u32, String)], extra: &[(&str, Vec<u8>)], bare_wrappers: bool, prefix: &str) -> Vec<u8> {
     let f = |v: [f64; 3]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
     let vert = |id: u8, p: [f64; 3]| recs(0x9c4, &[with_id(id), rec(0x9c5, &f(p))]);
     let edge = |id: u8, a: u8, b: u8| recs(0xbb8, &[recs(0x7d0, &[with_id(id), rec(0x7d3, &[6])]), rec(0xbb9, &[a]), rec(0xbba, &[b])]);
     let using = |e: u8| recs(0xfa0, &[rec(0xfa1, &[e]), rec(0xfa2, &[0])]);
     let ident: Vec<u8> = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0f64].iter().flat_map(|x| x.to_le_bytes()).collect();
-    let place = |j: usize| recs(0x1964, &[rec(0x1965, format!("d{j}").as_bytes()), rec(0x1966, &ident)]);
+    let place = |j: usize| recs(0x1964, &[rec(0x1965, format!("{prefix}{j}").as_bytes()), rec(0x1966, &ident)]);
     let places = |js: Vec<usize>| recs(0x138d, &[recs(0x1d4c, &js.into_iter().map(place).collect::<Vec<_>>())]);
-    let tri = |extra: Vec<u8>| {
+    let tri = |extra: Vec<u8>, bare: bool| {
+        if bare {
+            return recs(0x1388, &[extra]);
+        }
         let face = recs(0xdac, &[recs(0x7d0, &[with_id(20)]), rec(0xdad, &[0u8; 32]), recs(0xdae, &[recs(0x1194, &[recs(0x1195, &[using(10), using(11), using(12)])])])]);
         recs(
             0x1388,
@@ -324,7 +337,8 @@ fn graph_full(defs: &[Vec<(usize, usize)>], roots: &[usize], mats: &[(u32, Strin
         .enumerate()
         .map(|(i, kids)| {
             let js: Vec<usize> = kids.iter().flat_map(|(j, n)| std::iter::repeat(*j).take(*n)).collect();
-            recs(0x157c, &[rec(0x157e, format!("d{i}").as_bytes()), tri(if js.is_empty() { vec![] } else { places(js) })])
+            let bare = bare_wrappers && !js.is_empty();
+            recs(0x157c, &[rec(0x157e, format!("{prefix}{i}").as_bytes()), tri(if js.is_empty() { vec![] } else { places(js) }, bare)])
         })
         .collect();
     let root = recs(0x1388, &[if roots.is_empty() { vec![] } else { places(roots.to_vec()) }, recs(0x1389, &[vert(1, [0.0, 0.0, 0.0]), vert(2, [1.0, 0.0, 0.0])]), recs(0x138a, &[edge(10, 1, 2)])]);

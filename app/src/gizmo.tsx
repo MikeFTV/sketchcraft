@@ -158,7 +158,7 @@ export function AxisGizmo({
       }}
       onPointerLeave={() => !drag.current && setHover(null)}
     >
-      <title>{hover ? t("gizmo.view").replace("{name}", t(NAMES[hover])) : t("gizmo.hint")}</title>
+      <title>{hover ? t("gizmo.view").replace("{name}", () => String(t(NAMES[hover]))) : t("gizmo.hint")}</title>
       <circle className="gizmo-bg" cx={SIZE / 2} cy={SIZE / 2} r={SIZE / 2 - 2} />
       {AXES.filter((a) => a.label).map((a) => (
         <line key={a.key} data-line={a.key} x1={SIZE / 2} y1={SIZE / 2} x2={SIZE / 2} y2={SIZE / 2} stroke={a.color} strokeWidth={2.5} strokeLinecap="round" />

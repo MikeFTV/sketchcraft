@@ -13,7 +13,7 @@ export function ImportReportDialog({ report, onClose }: { report: NamedReport; o
   const title = t("importrep.title");
   return (
     <Sheet onClose={onClose} label={title} width={520}>
-      <SheetHead title={title} note={`${report.name}${report.version ? ` (${t("importrep.savedBy").replace("{version}", report.version.replace(/[{}]/g, ""))})` : ""}`} />
+      <SheetHead title={title} note={`${report.name}${report.version ? ` (${t("importrep.savedBy").replace("{version}", () => String(report.version.replace(/[{}]/g, "")))})` : ""}`} />
       <p style={{ margin: "4px 0 8px" }}>
         <b>{isComplete(report) ? t("importrep.allCame") : t("importrep.someMissing")}</b>
       </p>
@@ -40,7 +40,7 @@ export function ImportReportDialog({ report, onClose }: { report: NamedReport; o
                 {l.items.length > 0 && (
                   <div className="muted" style={{ marginLeft: 24, fontSize: "0.92em", overflowWrap: "anywhere" }}>
                     {l.items.slice(0, 5).join("; ")}
-                    {l.items.length > 5 ? `; ${t("importrep.andMore").replace("{n}", String(l.items.length - 5))}` : ""}
+                    {l.items.length > 5 ? `; ${t("importrep.andMore").replace("{n}", () => String(String(l.items.length - 5)))}` : ""}
                   </div>
                 )}
               </li>

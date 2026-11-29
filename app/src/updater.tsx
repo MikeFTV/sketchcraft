@@ -53,20 +53,20 @@ export function UpdateCard() {
     if (!inTauri || busy.current) return;
     // the Android app doesn't update itself: a new APK (or a store update) replaces it
     if (onMobileApp) {
-      if (manual) setCard({ kind: "note", text: tr.current("update.android").replace("{version}", await getVersion()) });
+      if (manual) setCard({ kind: "note", text: tr.current("update.android").replace("{version}", String(await getVersion())) });
       return;
     }
     if (manual) setCard({ kind: "note", text: tr.current("update.checking") });
     try {
       const u = await check();
       if (!u) {
-        if (manual) setCard({ kind: "note", text: tr.current("update.latest").replace("{version}", await getVersion()) });
+        if (manual) setCard({ kind: "note", text: tr.current("update.latest").replace("{version}", String(await getVersion())) });
         return;
       }
       if (manual || !snoozed(u.version)) setCard({ kind: "ready", update: u });
     } catch (e) {
       // offline and the like: quiet unless asked
-      if (manual) setCard({ kind: "note", text: tr.current("update.checkFailed").replace("{error}", String(e)) });
+      if (manual) setCard({ kind: "note", text: tr.current("update.checkFailed").replace("{error}", () => String(String(e))) });
     }
   };
 
@@ -88,13 +88,13 @@ export function UpdateCard() {
     busy.current = true;
     let total = 0;
     let got = 0;
-    setCard({ kind: "working", title: tr.current("update.downloading").replace("{version}", u.version), percent: null });
+    setCard({ kind: "working", title: tr.current("update.downloading").replace("{version}", () => String(u.version)), percent: null });
     try {
       await u.downloadAndInstall((ev) => {
         if (ev.event === "Started") total = ev.data.contentLength ?? 0;
         if (ev.event === "Progress") {
           got += ev.data.chunkLength;
-          setCard({ kind: "working", title: tr.current("update.downloading").replace("{version}", u.version), percent: total ? Math.min(100, Math.round((got / total) * 100)) : null });
+          setCard({ kind: "working", title: tr.current("update.downloading").replace("{version}", () => String(u.version)), percent: total ? Math.min(100, Math.round((got / total) * 100)) : null });
         }
         if (ev.event === "Finished") setCard({ kind: "working", title: tr.current("update.installing"), percent: 100 });
       });
@@ -119,7 +119,7 @@ export function UpdateCard() {
     <div className="update-card" role="status" aria-live="polite">
       {card.kind === "ready" && (
         <>
-          <b>{t("update.ready").replace("{version}", card.update.version)}</b>
+          <b>{t("update.ready").replace("{version}", () => String(card.update.version))}</b>
           <p>{portable.current ? t("update.portableBody") : t("update.safeBody")}</p>
           {notes && card.update.body && <pre className="update-notes">{card.update.body}</pre>}
           <div className="row gap">
@@ -153,8 +153,8 @@ export function UpdateCard() {
       )}
       {card.kind === "failed" && (
         <>
-          <b>{t("update.failedTitle").replace("{version}", card.version)}</b>
-          <p>{t("update.failedBody").replace("{why}", card.why)}</p>
+          <b>{t("update.failedTitle").replace("{version}", () => String(card.version))}</b>
+          <p>{t("update.failedBody").replace("{why}", () => String(card.why))}</p>
           <div className="row gap">
             <button className="btn small primary" onClick={() => void invoke("open_releases")}>
               {t("update.openDownload")}

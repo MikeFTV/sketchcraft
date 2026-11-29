@@ -217,16 +217,16 @@ export function UvPanel({ scene, sel, setSel, run, color, setColor, tpaint, setT
   const seam = async (on: boolean) => {
     const edges = seamEdges();
     if (!edges.length) return onToast(t("uv.seam.none"), true);
-    await go({ cmd: "uv_seam", edges, on }, (r) => t(on ? "uv.seam.marked" : "uv.seam.cleared").replace("{n}", String(r.changed)));
+    await go({ cmd: "uv_seam", edges, on }, (r) => t(on ? "uv.seam.marked" : "uv.seam.cleared").replace("{n}", () => String(String(r.changed))));
   };
   const autoSeams = async () => {
     if (!needFaces()) return;
-    await go({ cmd: "uv_seam", faces: targets, auto: angle }, (r) => t("uv.seam.auto").replace("{n}", String((r.edges as number[]).length)).replace("{a}", String(angle)));
+    await go({ cmd: "uv_seam", faces: targets, auto: angle }, (r) => t("uv.seam.auto").replace("{n}", () => String(String((r.edges as number[]).length))).replace("{a}", () => String(String(angle))));
   };
   const unwrap = async () => {
     if (!needFaces()) return;
     const pl = pinList(info, pins);
-    const ok = await go({ cmd: "uv_unwrap", faces: targets, method, seams: seamsMode, angle, ...(pl.length ? { pins: pl } : {}) }, (r) => t("uv.unwrapped").replace("{f}", String(r.faces)).replace("{i}", String(r.islands)) + ((r.ignored_pins as number) > 0 ? " " + t("uv.pins.ignored").replace("{n}", String(r.ignored_pins)) : ""));
+    const ok = await go({ cmd: "uv_unwrap", faces: targets, method, seams: seamsMode, angle, ...(pl.length ? { pins: pl } : {}) }, (r) => t("uv.unwrapped").replace("{f}", () => String(String(r.faces))).replace("{i}", () => String(String(r.islands))) + ((r.ignored_pins as number) > 0 ? " " + t("uv.pins.ignored").replace("{n}", () => String(String(r.ignored_pins))) : ""));
     if (ok) {
       setChosen(new Set());
       setView(fitView(view.w, view.h));
@@ -234,11 +234,11 @@ export function UvPanel({ scene, sel, setSel, run, color, setColor, tpaint, setT
   };
   const pack = async () => {
     if (!needFaces()) return;
-    await go({ cmd: "uv_pack", faces: targets, set, margin: set === 2 ? 0.02 : 0.01 }, (r) => t("uv.packed").replace("{i}", String(r.islands)));
+    await go({ cmd: "uv_pack", faces: targets, set, margin: set === 2 ? 0.02 : 0.01 }, (r) => t("uv.packed").replace("{i}", () => String(String(r.islands))));
   };
   const lightmap = async () => {
     if (!needFaces()) return;
-    if (await go({ cmd: "uv_lightmap", faces: targets }, (r) => t("uv.lightmapped").replace("{i}", String(r.islands)))) setSet(2);
+    if (await go({ cmd: "uv_lightmap", faces: targets }, (r) => t("uv.lightmapped").replace("{i}", () => String(String(r.islands))))) setSet(2);
   };
   const reset = async () => {
     if (!info.faces.length) return;
@@ -511,7 +511,7 @@ export function UvPanel({ scene, sel, setSel, run, color, setColor, tpaint, setT
     <div ref={root} className={`uv-panel${docked ? " docked" : ""}`} style={sty} role="dialog" aria-label={t("uv.title")} data-testid="uv-panel" data-islands={shown.islands} data-faces={shown.faces.length} data-set={set} data-sel-faces={sel.faces.length} data-sel-groups={sel.groups.length} onKeyDown={keyDown}>
       <div className="uv-head" onPointerDown={headDown} onPointerMove={headMove} onPointerUp={() => (dragWin.current = null)}>
         <b>{t("uv.title")}</b>
-        <span className="muted small">{t("uv.count").replace("{f}", String(shown.faces.length)).replace("{i}", String(shown.islands))}</span>
+        <span className="muted small">{t("uv.count").replace("{f}", () => String(String(shown.faces.length))).replace("{i}", () => String(String(shown.islands)))}</span>
         <span className="uv-spacer" />
         <button className="btn small ghost" onClick={() => setDocked((d) => !d)} aria-pressed={docked} title={t("uv.dock.tip")} data-testid="uv-dock">
           {t(docked ? "uv.float" : "uv.dock")}
@@ -626,7 +626,7 @@ export function UvPanel({ scene, sel, setSel, run, color, setColor, tpaint, setT
             <input type="number" min={1} max={179} value={angle} onChange={(e) => setAngle(Math.max(1, Math.min(179, Number(e.target.value) || 60)))} aria-label={t("uv.angle")} data-testid="uv-angle" />
           </label>
           <button className="btn small primary" onClick={() => void unwrap()} disabled={busy || set === 2} title={t(pins.size ? "uv.unwrap.pins.tip" : "uv.unwrap.tip")} data-testid="uv-unwrap">
-            {t(pins.size ? "uv.unwrap.pins" : "uv.unwrap").replace("{n}", String(pins.size))}
+            {t(pins.size ? "uv.unwrap.pins" : "uv.unwrap").replace("{n}", () => String(String(pins.size)))}
           </button>
           <button className="btn small" onClick={() => void pack()} disabled={busy || !hasAny} title={t("uv.pack.tip")} data-testid="uv-pack">
             {t("uv.pack")}
@@ -666,7 +666,7 @@ export function UvPanel({ scene, sel, setSel, run, color, setColor, tpaint, setT
         </div>
       </div>
       <div className="uv-foot muted small" data-testid="uv-stats" data-used={used} data-outside={outside(shown)}>
-        {t("uv.foot").replace("{used}", String(used)).replace("{sel}", String(chosen.size))}
+        {t("uv.foot").replace("{used}", () => String(String(used))).replace("{sel}", () => String(String(chosen.size)))}
         {outside(shown) && <span> · {t("uv.outside")}</span>}
         {isEmpty(sel) && haveTargets && <span> · {t("uv.scope")}</span>}
       </div>

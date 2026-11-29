@@ -31,7 +31,7 @@ export function LineStyleControls({ value, mixed, label, none, onChange }: { val
     <span className="linestyle">
       <select
         className="units-select"
-        aria-label={t("linestyle.weight.aria").replace("{label}", label)}
+        aria-label={t("linestyle.weight.aria").replace("{label}", () => String(label))}
         title={t("linestyle.weight.tip")}
         value={mixed ? "mixed" : String(w ?? "")}
         onChange={(e) => e.target.value !== "mixed" && onChange({ weight_mm: e.target.value === "" ? 0 : Number(e.target.value) })}
@@ -47,7 +47,7 @@ export function LineStyleControls({ value, mixed, label, none, onChange }: { val
       </select>
       <select
         className="units-select"
-        aria-label={t("linestyle.style.aria").replace("{label}", label)}
+        aria-label={t("linestyle.style.aria").replace("{label}", () => String(label))}
         title={t("linestyle.style.tip")}
         value={mixed ? "mixed" : value.line ?? ""}
         onChange={(e) => e.target.value !== "mixed" && onChange({ line: e.target.value })}

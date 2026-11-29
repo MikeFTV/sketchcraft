@@ -28,7 +28,8 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { edgePens, PX_PER_MM } from "./viewport/linepens";
 import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
-import { exec, type Annotation, type Reply, type Scene, type Vec3 } from "./engine";
+import { cleanLabel } from "./pluginclean";
+import { modelRevision, exec, type Annotation, type Reply, type Scene, type Vec3 } from "./engine";
 import { CageEditor, type CageData, type CageUi } from "./cage";
 import { CageBar } from "./cagebar";
 import { guide, type Guide } from "./guide";
@@ -55,6 +56,11 @@ import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi
 import { newWheelMemory, notch, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
 import { areaText, dragLabel, fillRects, gridStep, centreCorners, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
+
+/** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
+const MAX_ARRAY_COPIES = 360;
+/** The longest text a label in the view shows (more is in its tip) */
+const MAX_LABEL_CHARS = 160;
 export { autoTagColor };
 export type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint };
 
@@ -173,6 +179,8 @@ export default function Viewport(props: Props) {
   const st = useRef<{
     op: Op | null;
     last: Last;
+    /** `modelRevision()` when `last` was done: it is repeated ("x5", a retyped value) only while nothing else ran since */
+    lastAt: number;
     lock: Axis | null;
     hover: number | null;
     hoverEdge: number | null;
@@ -206,7 +214,7 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS }, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS }, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -605,7 +613,12 @@ export default function Viewport(props: Props) {
         layer.appendChild(el);
         st.current.labelEls.set(spec.key, el);
       }
-      (el.firstChild as HTMLSpanElement).textContent = spec.text;
+      // words from a file or an agent: hidden and direction-turning characters out, one line, kept to a readable length
+      // (the rest is in the tip); the label's width is capped too (_labels.scss), so a long note can't cover the view
+      const words = cleanLabel(spec.text, MAX_LABEL_CHARS);
+      const span = el.firstChild as HTMLSpanElement;
+      span.textContent = words.length < MAX_LABEL_CHARS ? words : `${words.slice(0, MAX_LABEL_CHARS - 1)}…`;
+      span.title = words.length >= MAX_LABEL_CHARS || span.textContent !== spec.text ? cleanLabel(spec.text, 2000) : "";
     }
   }
 
@@ -1779,7 +1792,7 @@ export default function Viewport(props: Props) {
     const spot = openingSpot(kind, h.face.outer, h.face.normal, arr(h.point), z.w, z.h, z.sill);
     if (!spot.ok) {
       const wide = /^Wider than this wall \(([\d.]+) m\)$/.exec(spot.why);
-      return live.current.onMeasure(wide ? tl("opening.wider").replace("{len}", wide[1]) : spot.why === "Hover the side of a wall" ? tl("opening.hover") : spot.why === "Doesn't fit under the top of the wall" ? tl("opening.tooHigh") : spot.why, "");
+      return live.current.onMeasure(wide ? tl("opening.wider").replace("{len}", () => String(wide[1])) : spot.why === "Hover the side of a wall" ? tl("opening.hover") : spot.why === "Doesn't fit under the top of the wall" ? tl("opening.tooHigh") : spot.why, "");
     }
     T.preview.add(polyline(spot.corners.map((c) => V(c)), ACCENT, true));
     live.current.onMeasure(tl(kind === "door" ? "room.opening.door" : "menu.window"), `${formatLength(z.w, units)} × ${formatLength(z.h, units)}`);
@@ -1801,7 +1814,7 @@ export default function Viewport(props: Props) {
     clearPreview();
     const s = live.current.scene;
     const seg: number[] = [];
-    for (const ed of s?.edgeList ?? []) if (op.ids.includes(ed.id)) seg.push(...ed.a, ...ed.b);
+    for (const ed of s?.edgeList ?? []) if (op.marked.has(ed.id)) seg.push(...ed.a, ...ed.b);
     if (seg.length) T.preview.add(lines(seg, 0xe5484d, false));
   }
 
@@ -2296,7 +2309,7 @@ export default function Viewport(props: Props) {
       const k = m ? segmentCount(Number(m[1])) : null;
       if (k) {
         st.current.segs.spline = k;
-        L.onToast(translate(localeRef.current, "spline.pieces").replace("{n}", String(k)));
+        L.onToast(translate(localeRef.current, "spline.pieces").replace("{n}", () => String(String(k))));
       }
       return;
     }
@@ -2307,26 +2320,34 @@ export default function Viewport(props: Props) {
       if (L.tool === "polygon") st.current.segs.polygon = k;
       else st.current.segs.circle = k;
       if (op?.t === "circle") op.seg = k;
-      L.onToast(tl("vp.sides").replace("{n}", String(k)));
+      L.onToast(tl("vp.sides").replace("{n}", () => String(String(k))));
       return;
     }
     // "x5" / "5x" / "/5" right after a copy: an array
     const mult = /^(?:[x*]\s*(\d+)|(\d+)\s*[x*]|\/\s*(\d+))$/i.exec(s);
-    const last = st.current.last;
+    // the step to repeat or retype: only while it is still the last thing done (an undo here takes it back; anything
+    // else drawn since would be undone instead, and lost)
+    const last = st.current.lastAt === modelRevision() ? st.current.last : null;
+    const multN = mult ? Number(mult[1] ?? mult[2] ?? mult[3]) : 0;
+    if (mult && (multN < 1 || multN > MAX_ARRAY_COPIES) && (last?.t === "rotate" || last?.t === "move")) {
+      return L.onToast(`An array makes 1 to ${MAX_ARRAY_COPIES} copies`, true);
+    }
     if (mult && last?.t === "rotate" && last.src) {
       // a radial array: x5 makes five copies a step apart, /5 fills the angle with five
-      const n = Number(mult[1] ?? mult[2] ?? mult[3]);
+      const n = multN;
       const step = mult[3] ? last.angle / n : last.angle;
       await L.run({ cmd: "undo" });
       const ids = await rotatedCopies(last.src, last.center, last.n, step, n);
-      if (ids) st.current.last = { ...last, ids };
+      if (ids) remember({ ...last, ids });
       return;
     }
     if (mult && last?.t === "move" && last.copy) {
-      const n = Number(mult[1] ?? mult[2] ?? mult[3]);
+      const n = multN;
       const by = mult[3] ? last.by.clone().divideScalar(n) : last.by.clone();
       await L.run({ cmd: "undo" });
-      await run({ cmd: "array", ids: copyable(last.ids), by: arr(by), count: n });
+      const r = await run({ cmd: "array", ids: copyable(last.ids), by: arr(by), count: n });
+      // retyping the count right away ("x3", then "x5") undoes this array and makes the new one
+      if (r.ok) remember(last);
       return;
     }
     // camera tools: eye height (Position, Walk, Look Around), field of view (Zoom)
@@ -2338,7 +2359,7 @@ export default function Viewport(props: Props) {
         camTool.current.eyeH = h;
         T.camera.position.z += d;
         T.controls.target.z += d;
-        L.onToast(tl("vp.eyeHeight").replace("{h}", formatLength(h, units)));
+        L.onToast(tl("vp.eyeHeight").replace("{h}", () => String(formatLength(h, units))));
       }
       return;
     }
@@ -2347,7 +2368,7 @@ export default function Viewport(props: Props) {
       const deg = mm ? (2 * Math.atan(12 / Number(mm[1])) * 180) / Math.PI : nums[0];
       if (deg > 1 && deg < 170) {
         setFov(deg);
-        L.onToast(mm ? tl("vp.lens").replace("{mm}", mm[1]).replace("{deg}", deg.toFixed(0)) : tl("vp.fov").replace("{deg}", deg.toFixed(0)));
+        L.onToast(mm ? tl("vp.lens").replace("{mm}", () => String(mm[1])).replace("{deg}", () => String(deg.toFixed(0))) : tl("vp.fov").replace("{deg}", () => String(deg.toFixed(0))));
       }
       return;
     }
@@ -2356,10 +2377,10 @@ export default function Viewport(props: Props) {
       const k = lens[0] / last.d;
       const scene = sceneNow();
       const what = tl(scene.editing != null ? "vp.what.component" : scene.activeGroup != null ? "vp.what.group" : "vp.what.model");
-      if (!(await confirm(tl("vp.resizeQ").replace("{what}", what), tl("vp.resizeBody").replace("{from}", fmt(last.d)).replace("{to}", fmt(lens[0])).replace("{what}", what).replace("{k}", k.toFixed(4)), tl("vp.resize")))) return;
+      if (!(await confirm(tl("vp.resizeQ").replace("{what}", () => String(what)), tl("vp.resizeBody").replace("{from}", () => String(fmt(last.d))).replace("{to}", () => String(fmt(lens[0]))).replace("{what}", () => String(what)).replace("{k}", () => String(k.toFixed(4))), tl("vp.resize")))) return;
       await run({ cmd: "resize", factor: k });
-      st.current.last = { t: "tape", d: lens[0] };
-      L.onToast(tl("vp.resized").replace("{what}", what).replace("{k}", k.toFixed(4)));
+      remember({ t: "tape", d: lens[0] });
+      L.onToast(tl("vp.resized").replace("{what}", () => String(what)).replace("{k}", () => String(k.toFixed(4))));
       return;
     }
     // plain numbers (angles, factors) or lengths with units (12', 8'6", 250cm)
@@ -2440,19 +2461,19 @@ export default function Viewport(props: Props) {
     if (last.t === "push") {
       if (!lens.length) return;
       await run({ cmd: "pushpull", face: last.face, distance: lens[0] });
-      st.current.last = { ...last, d: lens[0] };
+      remember({ ...last, d: lens[0] });
     } else if (last.t === "move") {
       if (!lens.length) return;
       const by = last.by.clone().normalize().multiplyScalar(lens[0]);
       await run({ cmd: last.copy ? "duplicate" : "move", ids: last.copy ? copyable(last.ids) : last.ids, by: arr(by) });
-      st.current.last = { ...last, by };
+      remember({ ...last, by });
     } else if (last.t === "rotate" && last.src) {
       // retype the angle of a rotated copy: the copy again, at the new angle
       const ids = await rotatedCopies(last.src, last.center, last.n, nums[0], 1);
-      if (ids) st.current.last = { ...last, ids, angle: nums[0] };
+      if (ids) remember({ ...last, ids, angle: nums[0] });
     } else if (last.t === "rotate") {
       await run({ cmd: "rotate", ids: last.ids, center: arr(last.center), axis: arr(last.n), angle: nums[0] });
-      st.current.last = { ...last, angle: nums[0] };
+      remember({ ...last, angle: nums[0] });
     } else if (last.t === "scale") {
       await run({ cmd: "scale", ids: last.ids, center: arr(last.center), factor: nums.length >= 3 ? nums.slice(0, 3) : nums[0] });
     }
@@ -2748,17 +2769,22 @@ export default function Viewport(props: Props) {
       // out from it. One undo step: the pull, then the old outline drawn back where it was.
       const opened = await run({ cmd: "begin_batch" });
       const b = opened && opened.ok !== false ? opened : null;
-      const r = await run({ cmd: "pushpull", face: op.face.id, distance: d });
-      if (r.ok) {
-        const o = op.face.outer;
-        for (let i = 0; i < o.length; i++) await run({ cmd: "line", points: [o[i], o[(i + 1) % o.length]] });
+      let r: Reply = { ok: false };
+      try {
+        r = await run({ cmd: "pushpull", face: op.face.id, distance: d });
+        if (r.ok) {
+          const o = op.face.outer;
+          for (let i = 0; i < o.length; i++) await run({ cmd: "line", points: [o[i], o[(i + 1) % o.length]] });
+        }
+      } finally {
+        // always closed, or Undo and saving stay off
+        if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
       }
-      if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
-      if (r.ok) st.current.last = { t: "push", face: op.face.id, d };
+      if (r.ok) remember({ t: "push", face: op.face.id, d });
       return;
     }
     const r = await run({ cmd: "pushpull", face: op.face.id, distance: d });
-    if (r.ok) st.current.last = { t: "push", face: op.face.id, d };
+    if (r.ok) remember({ t: "push", face: op.face.id, d });
   }
 
   async function commitWallPull() {
@@ -2807,7 +2833,7 @@ export default function Viewport(props: Props) {
     }
     setLive([{ p: mid, text: dragLabel(w, d, units) }]);
     if (bad) live.current.onMeasure(tl("vp.m.cantRoom"), p?.error ?? "");
-    else if (p?.shared?.length) live.current.onMeasure(tl("build.room"), `${dragLabel(w, d, units)}, ${tl("vp.m.sharesWall").replace("{names}", p.shared.map((s) => s.name ?? tl("vp.m.aRoom")).filter((x, i, a) => a.indexOf(x) === i).join(", "))}`);
+    else if (p?.shared?.length) live.current.onMeasure(tl("build.room"), `${dragLabel(w, d, units)}, ${tl("vp.m.sharesWall").replace("{names}", () => String(p.shared!.map((s) => s.name ?? tl("vp.m.aRoom")).filter((x, i, a) => a.indexOf(x) === i).join(", ")))}`);
     else live.current.onMeasure(tl("build.room"), `${dragLabel(w, d, units)}. ${translate(loc, "room.hint.over")}`);
   }
 
@@ -2840,7 +2866,7 @@ export default function Viewport(props: Props) {
     const b = live.current.build;
     const r = await run({ cmd: "room_rect", from: arr(op.a), to: arr(op.b), thickness: b.wallThickness, height: b.wallHeight, mode: roomMode(op.alt) });
     const gone = r.ok ? Number((r as unknown as { removed_openings?: number }).removed_openings ?? 0) : 0;
-    if (gone > 0) live.current.onToast(translate(localeRef.current, "room.openings_removed").replace("{n}", String(gone)), false);
+    if (gone > 0) live.current.onToast(translate(localeRef.current, "room.openings_removed").replace("{n}", () => String(String(gone))), false);
   }
 
   /** A click on a wall in Room mode: a door or a window there (the same command the Place tool sends). */
@@ -2860,7 +2886,7 @@ export default function Viewport(props: Props) {
     const rot = THREE.MathUtils.radToDeg(Math.atan2(n.y, n.x)) + 90;
     const r = await run({ cmd: "insert", asset: kind, at: arr(at), rotate: r4(rot), host: plan.face });
     const op = r.ok ? (r.opening as { error?: string } | null | undefined) : null;
-    if (op?.error) live.current.onToast(tl("vp.placedNoOpening").replace("{error}", op.error), true);
+    if (op?.error) live.current.onToast(tl("vp.placedNoOpening").replace("{error}", () => String(op.error)), true);
   }
 
   async function commitOffset() {
@@ -2879,7 +2905,7 @@ export default function Viewport(props: Props) {
     if (op.delta.length() < 1e-6) return;
     const r = await run({ cmd: op.copy ? "duplicate" : "move", ids: op.copy ? copyable(op.ids) : op.ids, by: arr(op.delta) });
     if (r.ok) {
-      st.current.last = { t: "move", ids: op.ids, by: op.delta.clone(), copy: op.copy };
+      remember({ t: "move", ids: op.ids, by: op.delta.clone(), copy: op.copy });
       if (op.copy) live.current.onToast(tl("vp.copiedHint"));
     }
   }
@@ -2899,14 +2925,14 @@ export default function Viewport(props: Props) {
       // Option / Ctrl: rotate a copy, leave the original (one undo step); "x5" right after makes a radial array
       const ids = await rotatedCopies(op.ids, op.center, op.n, op.angle, 1);
       if (ids) {
-        st.current.last = { t: "rotate", ids, center: op.center, n: op.n, angle: op.angle, src: op.ids };
+        remember({ t: "rotate", ids, center: op.center, n: op.n, angle: op.angle, src: op.ids });
         live.current.onToast("Copied. Type x5 for five copies round the centre, or /5 to fill the angle with five.");
       }
       return;
     }
     const ids = op.ids;
     const r = await run({ cmd: "rotate", ids, center: arr(op.center), axis: arr(op.n), angle: r4(op.angle) });
-    if (r.ok) st.current.last = { t: "rotate", ids, center: op.center, n: op.n, angle: op.angle };
+    if (r.ok) remember({ t: "rotate", ids, center: op.center, n: op.n, angle: op.angle });
   }
 
   /** what a copy is made of: a face's edges come with it, so with faces, groups or components picked the edges
@@ -2919,21 +2945,34 @@ export default function Viewport(props: Props) {
     return solid.length ? solid : ids;
   }
 
+  /** What a tool just did, to repeat or retype: remembered with the model's revision just after it (see `lastAt`) */
+  function remember(l: Last) {
+    st.current.last = l;
+    st.current.lastAt = modelRevision();
+  }
+
   /** `count` copies of `src`, the k-th turned k × `step` degrees about `center`, in one undo step; their ids */
   async function rotatedCopies(src: number[], center: THREE.Vector3, n: THREE.Vector3, step: number, count: number): Promise<number[] | null> {
-    const opened = await run({ cmd: "begin_batch" });
+    count = Math.min(Math.max(1, Math.floor(count)), MAX_ARRAY_COPIES);
+    // straight to the engine, step by step (the app reloads the model once, when the batch closes)
+    const opened = await exec({ cmd: "begin_batch" });
     const b = opened && opened.ok !== false ? opened : null;
     let out: number[] | null = [];
-    for (let k = 1; k <= count && out; k++) {
-      const d = await run({ cmd: "duplicate", ids: copyable(src), by: [0, 0, 0] });
-      if (!d.ok) out = null;
-      else {
-        const ids = d.ids as number[];
-        await run({ cmd: "rotate", ids, center: arr(center), axis: arr(n), angle: r4(step * k) });
-        out.push(...ids);
+    try {
+      for (let k = 1; k <= count && out; k++) {
+        const d = await exec(toLocal({ cmd: "duplicate", ids: copyable(src), by: [0, 0, 0] }));
+        if (!d.ok) out = null;
+        else {
+          const ids = d.ids as number[];
+          await exec(toLocal({ cmd: "rotate", ids, center: arr(center), axis: arr(n), angle: r4(step * k) }));
+          out.push(...ids);
+        }
       }
+    } finally {
+      // always closed (or Undo and saving stay off), and only the one opened here; the model is reloaded either way
+      if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
+      else await live.current.run({ cmd: "info" }); // nothing to close: the model is reloaded
     }
-    if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
     return out;
   }
 
@@ -2944,7 +2983,7 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (Math.abs(op.factor - 1) < 1e-4 || op.factor === 0) return;
     const r = await run({ cmd: "scale", ids: op.ids, center: arr(op.center), factor: r4(op.factor) });
-    if (r.ok) st.current.last = { t: "scale", ids: op.ids, center: op.center, factor: op.factor };
+    if (r.ok) remember({ t: "scale", ids: op.ids, center: op.center, factor: op.factor });
   }
 
   async function commitWall(closed: boolean) {
@@ -2985,7 +3024,7 @@ export default function Viewport(props: Props) {
     if (op.along) await run({ cmd: "guide", point: arr(p), direction: arr(op.along) });
     else if (p.distanceTo(op.p0) > 1e-4) await run({ cmd: "guide", point: arr(p) });
     live.current.onMeasure(tl("vp.m.length"), fmt(p.distanceTo(op.p0)));
-    if (p.distanceTo(op.p0) > 1e-4) st.current.last = { t: "tape", d: p.distanceTo(op.p0) };
+    if (p.distanceTo(op.p0) > 1e-4) remember({ t: "tape", d: p.distanceTo(op.p0) });
   }
 
   /** A see-through copy of the selection under a transform (move/rotate/scale preview). */
@@ -3579,7 +3618,7 @@ export default function Viewport(props: Props) {
           return moveMove({ e, L: L as Live, E, op, lock });
         case "erase": {
           const he = pickEdge(e);
-          if (he != null) for (const id of curveOf(he)) if (!op.ids.includes(id)) op.ids.push(id);
+          if (he != null) for (const id of curveOf(he)) if (!op.marked.has(id)) (op.marked.add(id), op.ids.push(id));
           return drawEraseMarks();
         }
         case "rotate":
@@ -3968,7 +4007,7 @@ export default function Viewport(props: Props) {
         clearPreview();
         const b = L.build;
         const r = await run({ cmd: "stairs", at: arr(op.at), rise: b.stairRise, width: b.stairWidth, direction: r4(THREE.MathUtils.radToDeg(Math.atan2(d.y, d.x))) });
-        if (r.ok) L.onToast(tl("vp.risers").replace("{n}", String(r.risers)).replace("{h}", fmt(r.riser_height as number)));
+        if (r.ok) L.onToast(tl("vp.risers").replace("{n}", () => String(String(r.risers))).replace("{h}", () => String(fmt(r.riser_height as number))));
         return;
       }
       const sn = infer(E, e, {});
@@ -4109,7 +4148,8 @@ export default function Viewport(props: Props) {
       const he = pickEdge(e);
       const soften = e.altKey || e.ctrlKey;
       const h = he == null ? pick(e) : null;
-      st.current.op = { t: "erase", ids: he != null ? curveOf(he) : [], face: h && !soften ? entityOf(h).id : null, shift: e.shiftKey, soften };
+      const ids = he != null ? curveOf(he) : [];
+      st.current.op = { t: "erase", ids, marked: new Set(ids), face: h && !soften ? entityOf(h).id : null, shift: e.shiftKey, soften };
       el.setPointerCapture(e.pointerId);
       drawEraseMarks();
       return;
@@ -4161,7 +4201,7 @@ export default function Viewport(props: Props) {
         return;
       }
       const op = r.opening as { error?: string } | null | undefined;
-      if (op?.error) L.onToast(tl("vp.placedNoOpening").replace("{error}", op.error), true);
+      if (op?.error) L.onToast(tl("vp.placedNoOpening").replace("{error}", () => String(op.error)), true);
       return;
     };
 
@@ -4211,7 +4251,7 @@ export default function Viewport(props: Props) {
           const eye = p.clone().add(new THREE.Vector3(0, 0, c.eyeH));
           goTo({ eye: arr(eye), target: arr(eye.clone().addScaledVector(dir, 2)), fov: T.persp.fov });
           L.setTool("lookaround");
-          L.onToast(tl("vp.standing").replace("{h}", formatLength(c.eyeH, units)));
+          L.onToast(tl("vp.standing").replace("{h}", () => String(formatLength(c.eyeH, units))));
           return;
         }
         c.drag = { x: e.clientX, y: e.clientY, at: performance.now() };
@@ -4586,7 +4626,7 @@ export default function Viewport(props: Props) {
         e.preventDefault();
         const want = lockKey[e.key];
         st.current.lock = st.current.lock === want ? null : want;
-        live.current.onToast(st.current.lock == null ? tl("vp.lockOff") : tl("vp.lockedTo").replace("{axis}", tl(`vp.axis.${["red", "green", "blue"][st.current.lock]}`)));
+        live.current.onToast(st.current.lock == null ? tl("vp.lockOff") : tl("vp.lockedTo").replace("{axis}", () => String(tl(`vp.axis.${["red", "green", "blue"][st.current.lock!]}`))));
       }
     };
 
@@ -4695,7 +4735,7 @@ export default function Viewport(props: Props) {
           style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
-      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " "))}</div>}
+      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " ")))}</div>}
     </div>
   );
 }

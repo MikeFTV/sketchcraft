@@ -75,7 +75,7 @@ export function PluginBanner({ plugin, form }: { plugin: Plugin; form?: boolean 
   const { t } = useLocale();
   return (
     <p className="plugin-banner small" role="note">
-      {plugin.builtin ? t("plugins.banner.builtin") : t(`plugins.banner.${form ? "form" : "window"}${plugin.ruby ? "Ruby" : ""}`).replace("{name}", cleanLabel(plugin.name, 60))}
+      {plugin.builtin ? t("plugins.banner.builtin") : t(`plugins.banner.${form ? "form" : "window"}${plugin.ruby ? "Ruby" : ""}`).replace("{name}", () => String(cleanLabel(plugin.name, 60)))}
       {form && !plugin.builtin ? ` ${t("plugins.banner.password")}` : ""}
     </p>
   );
@@ -105,14 +105,14 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
     const path = await pickSave(`${(result.title ?? plugin.name).replace(/[^\w -]+/g, "").trim() || "plugin"}.csv`, "csv", "CSV");
     if (!path) return;
     const r = await exec({ cmd: "save_text", path, text: csv });
-    if (r.ok) onToast(tr("plugins.saved").replace("{name}", path.split("/").pop() ?? ""));
+    if (r.ok) onToast(tr("plugins.saved").replace("{name}", () => String(path.split("/").pop() ?? "")));
     else onToast(cleanLabel(r.error, 300) || tr("plugins.cantSave"), true);
   };
   return (
     <Sheet onClose={onClose} label={result.title ?? plugin.name} className="plugin-result">
       <div className="sheet-head">
         <b>{result.title ?? plugin.name}</b>
-        <span className="muted">{plugin.builtin ? tr("plugins.builtinLabel") : `${tr("plugins.pluginLabel").replace("{name}", plugin.name)}${plugin.version ? ` ${plugin.version}` : ""}`}</span>
+        <span className="muted">{plugin.builtin ? tr("plugins.builtinLabel") : `${tr("plugins.pluginLabel").replace("{name}", () => String(plugin.name))}${plugin.version ? ` ${plugin.version}` : ""}`}</span>
       </div>
       <PluginBanner plugin={plugin} />
       {result.text && <p className="plugin-text">{result.text}</p>}
@@ -193,7 +193,7 @@ export function PluginsDialog({
   const install = async (f: File | undefined) => {
     if (!f) return;
     // the engine refuses anything over 8 MB: say so before reading the whole file
-    if (f.size > MAX_PLUGIN_BYTES) return onToast(t("plugins.tooBig").replace("{name}", cleanLabel(f.name, 60)), true);
+    if (f.size > MAX_PLUGIN_BYTES) return onToast(t("plugins.tooBig").replace("{name}", () => String(cleanLabel(f.name, 60))), true);
     setBusy(true);
     const data = await new Promise<string>((res) => {
       const fr = new FileReader();
@@ -205,7 +205,7 @@ export function PluginsDialog({
     const look = await exec({ cmd: "install_plugin", data, name: f.name, preview: true });
     if (!look.ok) {
       setBusy(false);
-      return onToast(t("plugins.cantRead").replace("{name}", cleanLabel(f.name, 80)).replace("{error}", cleanLabel(look.error, 300)), true);
+      return onToast(t("plugins.cantRead").replace("{name}", () => String(cleanLabel(f.name, 80))).replace("{error}", () => String(cleanLabel(look.error, 300))), true);
     }
     const files = ((look.files as { name: string; bytes: number }[]) ?? []).map((x) => ({ name: cleanLabel(x.name, 60), bytes: Number(x.bytes) || 0 }));
     const cmds = ((look.commands as unknown[]) ?? []).map((c) => cleanLabel(c, 80)).filter(Boolean);
@@ -214,31 +214,31 @@ export function PluginsDialog({
     const c = { kind: cleanLabel(look.kind, 40), version: cleanLabel(look.version, 40), author: cleanLabel(look.author, 80), description: cleanLabel(look.description, 300), name: cleanLabel(look.name, 60), oldVersion: cleanLabel(was?.version, 40) };
     const replacing = !!was;
     const lines = [
-      `${c.kind}${c.version ? ` · ${t("plugins.versionPart").replace("{version}", c.version)}` : ""}${c.author ? ` · ${t("plugins.byPart").replace("{author}", c.author)}` : ""}`,
+      `${c.kind}${c.version ? ` · ${t("plugins.versionPart").replace("{version}", () => String(c.version))}` : ""}${c.author ? ` · ${t("plugins.byPart").replace("{author}", () => String(c.author))}` : ""}`,
       c.description,
-      cmds.length ? t(look.ruby ? "plugins.menuItemsRuby" : "plugins.commands").replace("{list}", cmds.slice(0, 12).join(", ")) : look.ruby ? t("plugins.noMenuItems") : "",
+      cmds.length ? t(look.ruby ? "plugins.menuItemsRuby" : "plugins.commands").replace("{list}", () => String(cmds.slice(0, 12).join(", "))) : look.ruby ? t("plugins.noMenuItems") : "",
       look.ruby ? t("plugins.rubyNote") : "",
-      t(files.length === 1 ? "plugins.files.one" : "plugins.files.many").replace("{n}", String(files.length)).replace("{list}", `${files.slice(0, 8).map((x) => `${x.name} (${x.bytes} B)`).join(", ")}${files.length > 8 ? ", …" : ""}`),
-      t("plugins.fingerprint").replace("{hash}", String(look.sha256).slice(0, 16)),
-      replacing ? t("plugins.replaces").replace("{version}", c.oldVersion || t("plugins.unknown")).replace("{same}", t(was?.sha256 === look.sha256 ? "plugins.identical" : "plugins.different")) : "",
+      t(files.length === 1 ? "plugins.files.one" : "plugins.files.many").replace("{n}", () => String(String(files.length))).replace("{list}", () => String(`${files.slice(0, 8).map((x) => `${x.name} (${x.bytes} B)`).join(", ")}${files.length > 8 ? ", …" : ""}`)),
+      t("plugins.fingerprint").replace("{hash}", () => String(String(look.sha256).slice(0, 16))),
+      replacing ? t("plugins.replaces").replace("{version}", () => String(c.oldVersion || t("plugins.unknown"))).replace("{same}", () => String(t(was?.sha256 === look.sha256 ? "plugins.identical" : "plugins.different"))) : "",
       t("plugins.trust"),
     ].filter(Boolean);
-    const yes = await confirm(t(replacing ? "plugins.replaceQ" : "plugins.installQ").replace("{name}", c.name), lines.join("\n"), t(replacing ? "plugins.replace" : "plugins.installBtn"));
+    const yes = await confirm(t(replacing ? "plugins.replaceQ" : "plugins.installQ").replace("{name}", () => String(c.name)), lines.join("\n"), t(replacing ? "plugins.replace" : "plugins.installBtn"));
     if (!yes) {
       setBusy(false);
       return;
     }
     const r = await exec({ cmd: "install_plugin", data, name: f.name, replace: replacing });
     setBusy(false);
-    if (!r.ok) return onToast(t("plugins.cantInstall").replace("{name}", cleanLabel(f.name, 80)).replace("{error}", cleanLabel(r.error, 300)), true);
+    if (!r.ok) return onToast(t("plugins.cantInstall").replace("{name}", () => String(cleanLabel(f.name, 80))).replace("{error}", () => String(cleanLabel(r.error, 300))), true);
     // what was shown must be what was installed: same kind and same files
     if (!!r.ruby !== !!look.ruby || r.sha256 !== look.sha256) {
       await exec({ cmd: "remove_plugin", id: r.id });
       await reload();
-      return onToast(t("plugins.mismatch").replace("{name}", cleanLabel(f.name, 80)), true);
+      return onToast(t("plugins.mismatch").replace("{name}", () => String(cleanLabel(f.name, 80))), true);
     }
     await reload();
-    onToast(t(r.replaced ? "plugins.updated" : "plugins.installed").replace("{name}", cleanLabel(r.name, 60)));
+    onToast(t(r.replaced ? "plugins.updated" : "plugins.installed").replace("{name}", () => String(cleanLabel(r.name, 60))));
   };
   const toggle = async (p: Plugin, on: boolean) => {
     const r = await exec({ cmd: "plugin_enable", id: p.id, on });
@@ -246,11 +246,11 @@ export function PluginsDialog({
     await reload();
   };
   const remove = async (p: Plugin) => {
-    if (!(await confirm(t("plugins.removeQ").replace("{name}", p.name), t("plugins.removeHint"), t("plugins.remove")))) return;
+    if (!(await confirm(t("plugins.removeQ").replace("{name}", () => String(p.name)), t("plugins.removeHint"), t("plugins.remove")))) return;
     const r = await exec({ cmd: "remove_plugin", id: p.id });
     if (!r.ok) return onToast(cleanLabel(r.error, 300) || t("plugins.cantRemove"), true);
     await reload();
-    onToast(t("plugins.removed").replace("{name}", p.name));
+    onToast(t("plugins.removed").replace("{name}", () => String(p.name)));
   };
   return (
     <Sheet onClose={onClose} label={t("menu.plugins")} className="plugins-dlg">
@@ -259,7 +259,7 @@ export function PluginsDialog({
         {list.plugins.map((p) => (
           <div key={p.id} className={`plugin-row${p.enabled === false ? " off" : ""}`}>
             <label className="plugin-switch" title={p.enabled === false ? t("plugins.turnOn") : t("plugins.turnOff")}>
-              <input type="checkbox" checked={p.enabled !== false} onChange={(e) => toggle(p, e.target.checked)} aria-label={t("plugins.onAria").replace("{name}", p.name)} />
+              <input type="checkbox" checked={p.enabled !== false} onChange={(e) => toggle(p, e.target.checked)} aria-label={t("plugins.onAria").replace("{name}", () => String(p.name))} />
             </label>
             <div className="plugin-about">
               <b>{p.name}</b>
@@ -329,9 +329,9 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
       if (f.type === "check") out[f.id] = !!v;
       else if (f.type === "length" || f.type === "number") {
         const n = f.type === "length" ? parseLength(String(v), units) : Number(String(v).trim());
-        if (!Number.isFinite(n)) return setBad(t(f.type === "length" ? "plugins.typeLength" : "plugins.typeNumber").replace("{label}", f.label));
-        if (f.min != null && n < f.min) return setBad(t("plugins.atLeast").replace("{label}", f.label).replace("{value}", f.type === "length" ? formatLength(f.min, units) : String(f.min)));
-        if (f.max != null && n > f.max) return setBad(t("plugins.atMost").replace("{label}", f.label).replace("{value}", f.type === "length" ? formatLength(f.max, units) : String(f.max)));
+        if (!Number.isFinite(n)) return setBad(t(f.type === "length" ? "plugins.typeLength" : "plugins.typeNumber").replace("{label}", () => String(f.label)));
+        if (f.min != null && n < f.min) return setBad(t("plugins.atLeast").replace("{label}", () => String(f.label)).replace("{value}", () => String(f.type === "length" ? formatLength(f.min!, units) : String(f.min))));
+        if (f.max != null && n > f.max) return setBad(t("plugins.atMost").replace("{label}", () => String(f.label)).replace("{value}", () => String(f.type === "length" ? formatLength(f.max!, units) : String(f.max))));
         out[f.id] = n;
       } else out[f.id] = String(v);
     }
@@ -353,7 +353,7 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
       >
         <div className="sheet-head">
           <b>{form.title ?? plugin.name}</b>
-          <span className="muted">{plugin.builtin ? t("plugins.builtinLabel") : t("plugins.pluginLabel").replace("{name}", plugin.name)}</span>
+          <span className="muted">{plugin.builtin ? t("plugins.builtinLabel") : t("plugins.pluginLabel").replace("{name}", () => String(plugin.name))}</span>
         </div>
         <PluginBanner plugin={plugin} form />
         {form.text && <p className="plugin-text">{form.text}</p>}
@@ -380,7 +380,7 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
                     type="text"
                     inputMode={f.type === "number" ? "decimal" : undefined}
                     value={String(vals[f.id])}
-                    placeholder={f.type === "length" ? t("plugins.eg").replace("{value}", exactLength(1, units)) : undefined}
+                    placeholder={f.type === "length" ? t("plugins.eg").replace("{value}", () => String(exactLength(1, units))) : undefined}
                     onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}
                   />
                 )}
