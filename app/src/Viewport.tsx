@@ -2954,26 +2954,9 @@ export default function Viewport(props: Props) {
   /** `count` copies of `src`, the k-th turned k × `step` degrees about `center`, in one undo step; their ids */
   async function rotatedCopies(src: number[], center: THREE.Vector3, n: THREE.Vector3, step: number, count: number): Promise<number[] | null> {
     count = Math.min(Math.max(1, Math.floor(count)), MAX_ARRAY_COPIES);
-    // straight to the engine, step by step (the app reloads the model once, when the batch closes)
-    const opened = await exec({ cmd: "begin_batch" });
-    const b = opened && opened.ok !== false ? opened : null;
-    let out: number[] | null = [];
-    try {
-      for (let k = 1; k <= count && out; k++) {
-        const d = await exec(toLocal({ cmd: "duplicate", ids: copyable(src), by: [0, 0, 0] }));
-        if (!d.ok) out = null;
-        else {
-          const ids = d.ids as number[];
-          await exec(toLocal({ cmd: "rotate", ids, center: arr(center), axis: arr(n), angle: r4(step * k) }));
-          out.push(...ids);
-        }
-      }
-    } finally {
-      // always closed (or Undo and saving stay off), and only the one opened here; the model is reloaded either way
-      if (b) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
-      else await live.current.run({ cmd: "info" }); // nothing to close: the model is reloaded
-    }
-    return out;
+    // one engine step (one undo step): the engine makes the copies, the k-th turned k × step
+    const r = await run({ cmd: "rotate", ids: copyable(src), center: arr(center), axis: arr(n), angle: r4(step), copies: count });
+    return r.ok ? ((r.ids as number[]) ?? []) : null;
   }
 
   async function commitScale() {

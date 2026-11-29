@@ -1359,6 +1359,8 @@ impl Model {
         // faces sharing a point (in the same group) are one piece
         let mut first: HashMap<(Option<Id>, Id), usize> = HashMap::new();
         for (i, k) in ids.iter().enumerate() {
+            // a pass over the whole model, twice per checked change: the command's clock applies (hardening for 0.3.12)
+            crate::deadline::poll();
             let f = &self.faces[k];
             for &v in f.loops().flatten() {
                 match first.get(&(f.group, v)) {
@@ -1393,6 +1395,7 @@ impl Model {
     fn edge_faults_by_group(&self, strict: bool) -> HashMap<Option<Id>, usize> {
         let mut uses: HashMap<(Option<Id>, Id, Id), u32> = HashMap::new();
         for f in self.faces.values() {
+            crate::deadline::poll();
             for l in f.loops() {
                 for (a, b) in pairs(l) {
                     *uses.entry((f.group, a.min(b), a.max(b))).or_default() += 1;
