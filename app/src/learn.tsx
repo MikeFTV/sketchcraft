@@ -9,6 +9,7 @@ import { type Scene } from "./engine";
 import { store } from "./skins";
 import { Sheet, SheetHead } from "./sheet";
 import { keyText, useKeymap, withKeys } from "./keymapstore";
+import { useLocale } from "./locale";
 
 /** What a step can look at. */
 export interface LearnCtx {
@@ -225,6 +226,7 @@ const GUIDE = "https://github.com/jasonsutter87/sketchcraft/blob/main/docs/guide
 
 /** The Learn center: lessons to do, demos to watch. */
 export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => void; onClose: () => void }) {
+  const { t } = useLocale();
   useKeymap();
   const demos = useDemos();
   const [q, setQ] = useState("");
@@ -233,57 +235,57 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
   // with reduced motion on, demos play only when asked
   const reduce = typeof matchMedia !== "undefined" && (matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.reduceMotion === "true");
   const done = lessonsDone();
-  const match = (...t: string[]) => !q.trim() || t.join(" ").toLowerCase().includes(q.trim().toLowerCase());
-  const lessons = LESSONS.filter((l) => match(l.title, l.about, ...l.steps.map((s) => s.do + " " + withKeys(s.how ?? ""))));
+  const match = (...parts: string[]) => !q.trim() || parts.join(" ").toLowerCase().includes(q.trim().toLowerCase());
+  const lessons = LESSONS.filter((l) => match(l.title, l.about, t(`learn.lesson.${l.id}.title`), t(`learn.lesson.${l.id}.about`), ...l.steps.map((s, i) => s.do + " " + withKeys(s.how ?? "") + " " + t(`learn.step.${l.id}.${i}.do`) + " " + withKeys(t(`learn.step.${l.id}.${i}.how`)))));
   const watch = Object.entries(demos).filter(([, d]) => match(d.title, d.about, d.topic ?? ""));
   return (
-    <Sheet onClose={onClose} label="Learn" className="learn">
-      <SheetHead title="Learn" note="Lessons that watch what you do, and short demos of every feature." />
+    <Sheet onClose={onClose} label={t("learn.title")} className="learn">
+      <SheetHead title={t("learn.title")} note={t("learn.note")} />
       <div className="row gap learn-top">
         <div className="seg" role="tablist">
           <button role="tab" aria-selected={tab === "lessons"} className={tab === "lessons" ? "on" : ""} onClick={() => setTab("lessons")}>
-            Lessons ({done.length}/{LESSONS.length})
+            {t("learn.lessons").replace("{done}", () => String(String(done.length))).replace("{total}", () => String(String(LESSONS.length)))}
           </button>
           <button role="tab" aria-selected={tab === "watch"} className={tab === "watch" ? "on" : ""} onClick={() => setTab("watch")}>
-            Watch ({Object.keys(demos).length})
+            {t("learn.watch").replace("{n}", () => String(String(Object.keys(demos).length)))}
           </button>
         </div>
-        <input className="learn-search" placeholder="Search: groups, photos, render…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search lessons and demos" autoFocus />
+        <input className="learn-search" placeholder={t("learn.searchPlaceholder")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("learn.searchLabel")} autoFocus />
       </div>
       {tab === "lessons" && (
         <div className="learn-grid">
           {lessons.map((l) => (
             <article key={l.id} className={`learn-card ${done.includes(l.id) ? "done" : ""}`}>
               <header>
-                <b>{l.title}</b>
-                <span className="muted small">{done.includes(l.id) ? "Done ✓" : `${l.minutes} min · ${l.steps.length} steps`}</span>
+                <b>{t(`learn.lesson.${l.id}.title`)}</b>
+                <span className="muted small">{done.includes(l.id) ? t("learn.done") : t("learn.meta").replace("{minutes}", () => String(String(l.minutes))).replace("{steps}", () => String(String(l.steps.length)))}</span>
               </header>
-              <p>{l.about}</p>
+              <p>{t(`learn.lesson.${l.id}.about`)}</p>
               <ol className="small muted">
                 {l.steps.map((s, i) => (
-                  <li key={i}>{s.do}</li>
+                  <li key={i}>{t(`learn.step.${l.id}.${i}.do`)}</li>
                 ))}
               </ol>
               <div className="row gap">
                 <button className="btn small" onClick={() => onStart(l.id)}>
-                  {done.includes(l.id) ? "Do it again" : "Start"}
+                  {done.includes(l.id) ? t("learn.again") : t("learn.start")}
                 </button>
                 {l.demo && demos[l.demo] && (
                   <button className="btn small ghost" onClick={() => (setTab("watch"), setWatching(l.demo!))}>
-                    Watch first
+                    {t("learn.watchFirst")}
                   </button>
                 )}
               </div>
             </article>
           ))}
-          {!lessons.length && <p className="muted">Nothing matches “{q}”.</p>}
+          {!lessons.length && <p className="muted">{t("learn.nothing").replace("{q}", () => String(q))}</p>}
         </div>
       )}
       {tab === "watch" && (
         <div className="learn-grid">
           {watch.map(([name, d]) => (
             <article key={name} className={`learn-card demo ${watching === name ? "on" : ""}`} onClick={() => setWatching(watching === name ? null : name)}>
-              <div className="demo-frame">{reduce ? <div className="demo-still">▶ Play the demo</div> : <img src={d.gif} alt={`${d.title}: ${d.about}`} loading="lazy" />}</div>
+              <div className="demo-frame">{reduce ? <div className="demo-still">{t("learn.playDemo")}</div> : <img src={d.gif} alt={`${d.title}: ${d.about}`} loading="lazy" />}</div>
               <header>
                 <b>{d.title}</b>
                 {d.topic && <span className="muted small">{d.topic}</span>}
@@ -291,25 +293,25 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
               <p className="small">{d.about}</p>
             </article>
           ))}
-          {!watch.length && <p className="muted">{Object.keys(demos).length ? `Nothing matches “${q}”.` : "No demos yet: run node tools/demos/capture.mjs all."}</p>}
+          {!watch.length && <p className="muted">{Object.keys(demos).length ? t("learn.nothing").replace("{q}", () => String(q)) : t("learn.noDemos")}</p>}
         </div>
       )}
       {watching && demos[watching] && (
         <div className="demo-big" onClick={() => setWatching(null)} role="dialog" aria-label={demos[watching].title}>
           <img src={demos[watching].gif} alt={demos[watching].about} />
           <p>
-            <b>{demos[watching].title}</b> {demos[watching].about} <span className="muted">(click to close)</span>
+            <b>{demos[watching].title}</b> {demos[watching].about} <span className="muted">{t("learn.clickClose")}</span>
           </p>
         </div>
       )}
       <div className="row gap" style={{ marginTop: 12 }}>
-        <span className="muted small">Press {keyText("help.shortcuts") || "?"} any time for every keyboard shortcut, and {keyText("help.search") || "Shift+S"} to find any command.</span>
-        <button className="btn small ghost" onClick={openGuide} title="The SketchCraft guide, in your browser">
-          Read the guide
+        <span className="muted small">{t("learn.pressHint").replace("{shortcuts}", () => String(keyText("help.shortcuts") || "?")).replace("{search}", () => String(keyText("help.search") || "Shift+S"))}</span>
+        <button className="btn small ghost" onClick={openGuide} title={t("learn.guideTip")}>
+          {t("learn.guide")}
         </button>
         <span style={{ flex: 1 }} />
         <button className="btn small ghost" onClick={onClose}>
-          Close
+          {t("cut.close")}
         </button>
       </div>
     </Sheet>
@@ -318,6 +320,7 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
 
 /** The lesson in progress: a card beside the work; steps tick themselves. */
 export function LessonCard({ id, ctx, onClose, onToast }: { id: string; ctx: LearnCtx; onClose: () => void; onToast: (t: string) => void }) {
+  const { t } = useLocale();
   useKeymap();
   const lesson = LESSONS.find((l) => l.id === id)!;
   const demos = useDemos();
@@ -326,32 +329,32 @@ export function LessonCard({ id, ctx, onClose, onToast }: { id: string; ctx: Lea
   const [show, setShow] = useState(false);
   // steps tick in order, and once ticked they stay ticked
   useEffect(() => {
-    setTicked((t) => {
-      const next = [...t];
+    setTicked((prev) => {
+      const next = [...prev];
       for (let i = 0; i < lesson.steps.length; i++) {
         if (next[i]) continue;
         if (i > 0 && !next[i - 1]) break;
         if (lesson.steps[i].done(ctx, base)) next[i] = true;
         else break;
       }
-      return next.some((v, i) => v !== t[i]) ? next : t;
+      return next.some((v, i) => v !== prev[i]) ? next : prev;
     });
   }, [ctx, base, lesson]);
-  const current = ticked.findIndex((t) => !t);
+  const current = ticked.findIndex((v) => !v);
   const finished = current === -1;
   useEffect(() => {
     if (!finished) return;
     const done = lessonsDone();
     if (!done.includes(id)) store.set(DONE_KEY, JSON.stringify([...done, id]));
-    onToast(`Lesson done: ${lesson.title}.`);
-  }, [finished, id, lesson.title, onToast]);
+    onToast(t("learn.lessonDone").replace("{title}", () => String(t(`learn.lesson.${lesson.id}.title`))));
+  }, [finished, id, lesson.id, onToast]);
   const demo = lesson.demo ? demos[lesson.demo] : undefined;
   return (
-    <aside className="lesson-card" aria-live="polite" aria-label={`Lesson: ${lesson.title}`}>
+    <aside className="lesson-card" aria-live="polite" aria-label={t("learn.lessonAria").replace("{title}", () => String(t(`learn.lesson.${lesson.id}.title`)))}>
       <header>
-        <span className="kicker">Lesson</span>
-        <b>{lesson.title}</b>
-        <button className="rowbtn" aria-label="End the lesson" onClick={onClose}>
+        <span className="kicker">{t("learn.kicker")}</span>
+        <b>{t(`learn.lesson.${lesson.id}.title`)}</b>
+        <button className="rowbtn" aria-label={t("learn.end")} onClick={onClose}>
           ×
         </button>
       </header>
@@ -362,24 +365,24 @@ export function LessonCard({ id, ctx, onClose, onToast }: { id: string; ctx: Lea
               {ticked[i] ? "✓" : i + 1}
             </span>
             <span>
-              {s.do}
-              {i === current && s.how && <em>{withKeys(s.how)}</em>}
+              {t(`learn.step.${lesson.id}.${i}.do`)}
+              {i === current && s.how && <em>{withKeys(t(`learn.step.${lesson.id}.${i}.how`))}</em>}
             </span>
           </li>
         ))}
       </ol>
       {finished ? (
         <div className="row gap">
-          <b className="small">All done. Nice work.</b>
+          <b className="small">{t("learn.allDone")}</b>
           <span style={{ flex: 1 }} />
           <button className="btn small" onClick={onClose}>
-            Close
+            {t("cut.close")}
           </button>
         </div>
       ) : (
         demo && (
           <button className="btn small ghost" onClick={() => setShow((v) => !v)}>
-            {show ? "Hide the demo" : "Show me"}
+            {show ? t("learn.hideDemo") : t("learn.showMe")}
           </button>
         )
       )}

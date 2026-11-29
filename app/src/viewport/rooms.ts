@@ -60,7 +60,7 @@ export const roomMode = (alt: boolean): RoomMode => (alt ? "subtract" : "combine
 export const roomModeKey = (mode: RoomMode): string => (mode === "subtract" ? "room.subtract_from" : "room.combine_with");
 
 /** The floating label's mode text: the template with the room's name filled in. */
-export const modeLabel = (_mode: RoomMode, name: string, template: string): string => template.replace("{name}", name);
+export const modeLabel = (_mode: RoomMode, name: string, template: string): string => template.replace("{name}", () => String(name));
 
 export type Pt = [number, number];
 

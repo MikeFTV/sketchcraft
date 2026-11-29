@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import { ErrorBoundary } from "./boundary";
+import { ErrorBoundary, staticT } from "./boundary";
 import { ReadOnlyBanner } from "./readonlybanner";
 // the brand's type, bundled (the app's security policy allows no web fonts)
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
@@ -16,8 +16,8 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary
       fallback={() => (
         <div style={{ padding: 32, font: "15px system-ui, sans-serif" }}>
-          <b>SketchCraft hit a problem drawing the window.</b>
-          <p>Your model is saved. Close and reopen the app (or reload the page).</p>
+          <b>{staticT("main.problem")}</b>
+          <p>{staticT("main.problemBody")}</p>
         </div>
       )}
     >

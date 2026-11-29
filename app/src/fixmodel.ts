@@ -37,7 +37,7 @@ function changed(r: FixReply, k: (typeof FIX_CHANGES)[number]): number {
 }
 
 function list(parts: { id: string; n: number }[], t: (id: string) => string): string {
-  return parts.filter((p) => p.n > 0).map((p) => t(p.id).replace("{n}", String(p.n))).join(", ");
+  return parts.filter((p) => p.n > 0).map((p) => t(p.id).replace("{n}", () => String(String(p.n)))).join(", ");
 }
 
 /** What to tell the person: one sentence, counts only (the full list with ids and places is in the engine's reply). */
@@ -46,7 +46,7 @@ export function fixSummary(r: FixReply, t: (id: string) => string): { text: stri
   const changes = list(FIX_CHANGES.map((k) => ({ id: `fix.cat.${k}`, n: changed(r, k) })), t);
   const left = list(FIX_REMAINING.map((k) => ({ id: `fix.rem.${k}`, n: count(rem[k]) })), t);
   if (!rem.faces && !changes) return { text: t("fix.empty"), bad: false };
-  if (!changes) return left ? { text: t("fix.stuck").replace("{list}", left), bad: true } : { text: t("fix.clean"), bad: false };
-  const said = t(r.dry_run ? "fix.would" : "fix.fixed").replace("{list}", changes);
-  return left ? { text: `${said} ${t("fix.still").replace("{list}", left)}`, bad: true } : { text: said, bad: false };
+  if (!changes) return left ? { text: t("fix.stuck").replace("{list}", () => String(left)), bad: true } : { text: t("fix.clean"), bad: false };
+  const said = t(r.dry_run ? "fix.would" : "fix.fixed").replace("{list}", () => String(changes));
+  return left ? { text: `${said} ${t("fix.still").replace("{list}", () => String(left))}`, bad: true } : { text: said, bad: false };
 }

@@ -12,7 +12,7 @@ use crate::geom;
 use anyhow::{anyhow, bail, Result};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub type Id = u32;
 pub const WELD: f64 = 1e-6;
@@ -231,6 +231,10 @@ pub struct Group {
     /// made by the Wall, Stairs, Roof or Column tool: its settings, to change and rebuild it (see `recipe`)
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::recipe::lenient")]
     pub recipe: Option<crate::recipe::Recipe>,
+    /// Its own drawing axes (origin, red, green; blue is red × green), in the same space as its geometry: used
+    /// while it is open for editing, and they move with it. None: it draws on the axes of what it sits in (#266).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axes: Option<[[f64; 3]; 3]>,
 }
 
 /// A model file written before 0.3.6 holds the absolute path of the library file; keep only its name,
@@ -1340,9 +1344,58 @@ impl Model {
     }
 
     /// As `open_edges_by_group`, or with `strict` every edge not used by exactly two faces (non-manifold too).
+    /// The model's pieces: faces of one group joined through shared points, each with its points and whether every
+    /// edge of it is used by two faces (`strict`: exactly two; otherwise an even number, as `edge_faults_by_group`).
+    fn solid_pieces(&self, strict: bool) -> Vec<Piece> {
+        let ids: Vec<Id> = self.faces.keys().copied().collect();
+        let mut parent: Vec<usize> = (0..ids.len()).collect();
+        fn root(p: &mut [usize], mut i: usize) -> usize {
+            while p[i] != i {
+                p[i] = p[p[i]];
+                i = p[i];
+            }
+            i
+        }
+        // faces sharing a point (in the same group) are one piece
+        let mut first: HashMap<(Option<Id>, Id), usize> = HashMap::new();
+        for (i, k) in ids.iter().enumerate() {
+            // a pass over the whole model, twice per checked change: the command's clock applies (hardening for 0.3.12)
+            crate::deadline::poll();
+            let f = &self.faces[k];
+            for &v in f.loops().flatten() {
+                match first.get(&(f.group, v)) {
+                    Some(&j) => {
+                        let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                        parent[a] = b;
+                    }
+                    None => {
+                        first.insert((f.group, v), i);
+                    }
+                }
+            }
+        }
+        let mut by_root: HashMap<usize, (Option<Id>, HashSet<Id>, HashMap<(Id, Id), u32>)> = HashMap::new();
+        for (i, k) in ids.iter().enumerate() {
+            let f = &self.faces[k];
+            let r = root(&mut parent, i);
+            let e = by_root.entry(r).or_insert_with(|| (f.group, HashSet::new(), HashMap::new()));
+            for l in f.loops() {
+                e.1.extend(l.iter().copied());
+                for (a, b) in pairs(l) {
+                    *e.2.entry((a.min(b), a.max(b))).or_default() += 1;
+                }
+            }
+        }
+        by_root
+            .into_values()
+            .map(|(group, points, uses)| Piece { group, points, closed: uses.values().all(|&n| if strict { n == 2 } else { n != 1 }) })
+            .collect()
+    }
+
     fn edge_faults_by_group(&self, strict: bool) -> HashMap<Option<Id>, usize> {
         let mut uses: HashMap<(Option<Id>, Id, Id), u32> = HashMap::new();
         for f in self.faces.values() {
+            crate::deadline::poll();
             for l in f.loops() {
                 for (a, b) in pairs(l) {
                     *uses.entry((f.group, a.min(b), a.max(b))).or_default() += 1;
@@ -1372,12 +1425,23 @@ impl Model {
     /// that only reshape a surface (follow me), where an edge shared three or four ways is a fault too.
     pub fn keep_sound<T>(&mut self, strict: bool, change: impl FnOnce(&mut Model) -> Result<T>) -> Result<T> {
         let before = self.edge_faults_by_group(strict);
+        // and piece by piece: a closed solid among loose faces (or in a group with a stray face) is a solid too, and
+        // one open face elsewhere must not switch the check off for it. Its points are what is kept of it.
+        let closed_points: HashSet<Id> = self.solid_pieces(strict).into_iter().filter(|p| p.closed).flat_map(|p| p.points).collect();
         let out = change(self)?;
         let after = self.edge_faults_by_group(strict);
+        let gap = |m: &Model, g: Option<Id>| {
+            let what = g.and_then(|g| m.groups.get(&g)).map(|x| format!("\"{}\"", x.name)).unwrap_or_else(|| "the model".into());
+            anyhow::anyhow!("that would leave a gap in {what}'s surface, so it wasn't done: SketchCraft can't cut this one cleanly yet (try a slightly different size or position, or make the cuts in another order)")
+        };
         for (g, n) in &before {
             if *n == 0 && after.get(g).copied().unwrap_or(0) > 0 {
-                let what = g.and_then(|g| self.groups.get(&g)).map(|x| format!("\"{}\"", x.name)).unwrap_or_else(|| "the model".into());
-                bail!("that would leave a gap in {what}'s surface, so it wasn't done: SketchCraft can't cut this one cleanly yet (try a slightly different size or position, or make the cuts in another order)");
+                return Err(gap(self, *g));
+            }
+        }
+        if !closed_points.is_empty() {
+            if let Some(p) = self.solid_pieces(strict).into_iter().find(|p| !p.closed && p.points.iter().any(|v| closed_points.contains(v))) {
+                return Err(gap(self, p.group));
             }
         }
         Ok(out)
@@ -2249,7 +2313,8 @@ impl Model {
                         r.frame = (glam::DMat4::from_translation(by) * glam::DMat4::from_cols_array(&r.frame)).to_cols_array();
                         r
                     });
-                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe });
+                    let axes = g.axes.map(|[o, x, y]| [(DVec3::from(o) + by).to_array(), x, y]);
+                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes });
                     if let Some(p) = parent {
                         index.kids.entry(p).or_default().push(new);
                     }
@@ -3169,6 +3234,9 @@ impl Model {
                 return bad("the axes");
             }
         }
+        if !self.groups.values().filter_map(|g| g.axes.as_ref()).all(|ax| ax.iter().flatten().all(|&x| sane(x))) {
+            return bad("a group's axes");
+        }
         if !self.cages.values().all(|c| c.points.iter().flatten().all(|&x| sane(x))) {
             return bad("a cage");
         }
@@ -3799,4 +3867,72 @@ mod unit_range {
     pub fn emission<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
         Ok(Option::<f32>::deserialize(d)?.filter(|x| !x.is_nan()).map(|x| x.clamp(0.0, 100.0)))
     }
+}
+
+/// Drawing axes from an origin, a red direction and a green one (made square to red), or why not.
+pub fn axes_frame(o: [f64; 3], x: [f64; 3], y: [f64; 3]) -> anyhow::Result<[[f64; 3]; 3]> {
+    let x = glam::DVec3::from(x).normalize_or_zero();
+    let y = glam::DVec3::from(y);
+    let y = (y - x * y.dot(x)).normalize_or_zero();
+    if !finite3(&o) || !x.is_finite() || !y.is_finite() || x == glam::DVec3::ZERO || y == glam::DVec3::ZERO {
+        anyhow::bail!("the red and green directions need to be different");
+    }
+    Ok([o, x.to_array(), y.to_array()])
+}
+
+/// Axes carried by `t` (a move, turn or scale of what they belong to); None if `t` flattens them.
+pub fn axes_through(t: glam::DMat4, [o, x, y]: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
+    let o = t.transform_point3(glam::DVec3::from(o));
+    axes_frame(o.to_array(), t.transform_vector3(glam::DVec3::from(x)).to_array(), t.transform_vector3(glam::DVec3::from(y)).to_array()).ok()
+}
+
+impl Model {
+    /// Axes lying on face `f`: red along its longest outer edge (from that edge's start), blue out of the face.
+    pub fn face_axes(&self, f: Id) -> anyhow::Result<[[f64; 3]; 3]> {
+        let Some(face) = self.faces.get(&f) else { anyhow::bail!("{f} is not a face") };
+        let pts: Vec<DVec3> = face.outer.iter().filter_map(|v| self.vertices.get(v)).map(|v| v.p).collect();
+        let n = crate::geom::newell(&pts);
+        let mut best: Option<(f64, DVec3, DVec3)> = None;
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let l = a.distance(b);
+            if best.is_none_or(|(bl, ..)| l > bl + 1e-9) {
+                best = Some((l, a, b));
+            }
+        }
+        let Some((l, a, b)) = best.filter(|(l, ..)| *l > 1e-9) else { anyhow::bail!("face {f} has no edge to line the axes up with") };
+        let _ = l;
+        let x = (b - a).normalize();
+        if n.length_squared() < 1e-18 {
+            anyhow::bail!("face {f} isn't flat enough to line the axes up with");
+        }
+        let y = n.normalize().cross(x);
+        axes_frame(a.to_array(), x.to_array(), y.to_array())
+    }
+
+    /// The drawing axes in force where new geometry goes: the nearest open group (or one it sits in) that has
+    /// its own, else the model's. None: the model's own (the world).
+    pub fn axes_here(&self) -> Option<[[f64; 3]; 3]> {
+        let mut g = self.active_group;
+        let mut steps = 0;
+        while let Some(id) = g {
+            let Some(gr) = self.groups.get(&id) else { break };
+            if gr.axes.is_some() {
+                return gr.axes;
+            }
+            g = gr.parent;
+            steps += 1;
+            if steps > MAX_GROUP_DEPTH {
+                break;
+            }
+        }
+        self.axes
+    }
+}
+
+/// One connected piece of a group's faces (see `Model::solid_pieces`).
+struct Piece {
+    group: Option<Id>,
+    points: HashSet<Id>,
+    closed: bool,
 }

@@ -11,6 +11,7 @@ import { GRID_DEFAULT } from "./snap";
 import { PAPER_TOOL_INFO, TOOL_GROUPS, type DimChoice, type PaperTool } from "./tools";
 import type { LayoutState } from "./uselayout";
 import type { EditorOpts } from "./editor";
+import { useLocale } from "../locale";
 
 const OPTS_KEY = "sketchcraft.paper.opts";
 function loadOpts(): EditorOpts {
@@ -24,8 +25,9 @@ function loadOpts(): EditorOpts {
 
 /** The paper's tools, a button each (icon, name, shortcut), in groups. */
 function PaperToolbar({ tool, setTool }: { tool: PaperTool; setTool: (t: PaperTool) => void }) {
+  const { t: tr } = useLocale();
   return (
-    <nav className="paper-tools" role="toolbar" aria-label="Sheet tools" aria-orientation="vertical" onPointerDown={(e) => e.stopPropagation()}>
+    <nav className="paper-tools" role="toolbar" aria-label={tr("paper.stage.sheetTools")} aria-orientation="vertical" onPointerDown={(e) => e.stopPropagation()}>
       {TOOL_GROUPS.map((g, gi) => (
         <div className="paper-tool-group" key={gi}>
           {g.map((t) => {
@@ -34,10 +36,10 @@ function PaperToolbar({ tool, setTool }: { tool: PaperTool; setTool: (t: PaperTo
               <button
                 key={t}
                 className={`paper-tool ${tool === t ? "on" : ""}`}
-                aria-label={info.name}
+                aria-label={tr(`paper.tool.${t}.name`)}
                 aria-pressed={tool === t}
                 aria-keyshortcuts={info.key.toUpperCase()}
-                title={`${info.name} (${info.key.toUpperCase()}): ${info.tip}`}
+                title={`${tr(`paper.tool.${t}.name`)} (${info.key.toUpperCase()}): ${tr(`paper.tool.${t}.tip`)}`}
                 onClick={() => setTool(t)}
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -54,28 +56,29 @@ function PaperToolbar({ tool, setTool }: { tool: PaperTool; setTool: (t: PaperTo
 
 /** The tool's options: the grid (on, size), snapping, and for dimensions which way they measure. */
 function PaperOptions({ tool, opts, setOpts }: { tool: PaperTool; opts: EditorOpts; setOpts: (o: EditorOpts) => void }) {
+  const { t } = useLocale();
   const [gridText, setGridText] = useState(String(opts.grid));
   useEffect(() => setGridText(String(opts.grid)), [opts.grid]);
   const modes: [DimChoice, string, string][] = [
-    ["auto", "Auto", "Horizontal or vertical, whichever way the points spread"],
-    ["horizontal", "Horizontal", "Measure across the page"],
-    ["vertical", "Vertical", "Measure up the page"],
-    ["aligned", "Aligned", "Measure along the line between the points"],
+    ["auto", t("paper.stage.dim.auto"), t("paper.stage.dim.auto.tip")],
+    ["horizontal", t("paper.stage.dim.h"), t("paper.stage.dim.h.tip")],
+    ["vertical", t("paper.stage.dim.v"), t("paper.stage.dim.v.tip")],
+    ["aligned", t("paper.stage.dim.a"), t("paper.stage.dim.a.tip")],
   ];
   return (
-    <div className="paper-opts" role="group" aria-label="Snapping and tool options" onPointerDown={(e) => e.stopPropagation()}>
-      <label className="check" title="Things you place or drag snap to the page, its margins, other frames and points">
+    <div className="paper-opts" role="group" aria-label={t("paper.stage.opts")} onPointerDown={(e) => e.stopPropagation()}>
+      <label className="check" title={t("paper.stage.snap.tip")}>
         <input type="checkbox" checked={opts.snapOn} onChange={(e) => setOpts({ ...opts, snapOn: e.target.checked })} />
-        <span>Snap</span>
+        <span>{t("paper.stage.snap")}</span>
       </label>
-      <label className="check" title="Show the paper grid and snap to it">
+      <label className="check" title={t("paper.stage.grid.tip")}>
         <input type="checkbox" checked={opts.gridOn} onChange={(e) => setOpts({ ...opts, gridOn: e.target.checked })} />
-        <span>Grid</span>
+        <span>{t("paper.stage.grid")}</span>
       </label>
       <input
         className="grid-size"
-        aria-label="Grid spacing, millimetres"
-        title="Grid spacing on the paper, mm"
+        aria-label={t("paper.stage.gridAria")}
+        title={t("paper.stage.gridTip")}
         value={gridText}
         inputMode="decimal"
         onChange={(e) => setGridText(e.target.value)}
@@ -91,7 +94,7 @@ function PaperOptions({ tool, opts, setOpts }: { tool: PaperTool; opts: EditorOp
       />
       <span className="unit">mm</span>
       {tool === "dimension" && (
-        <span className="dim-modes" role="radiogroup" aria-label="How the dimension measures">
+        <span className="dim-modes" role="radiogroup" aria-label={t("paper.stage.dimAria")}>
           {modes.map(([id, label, tip]) => (
             <button key={id} role="radio" aria-checked={opts.dimChoice === id} className={opts.dimChoice === id ? "on" : ""} title={tip} onClick={() => setOpts({ ...opts, dimChoice: id })}>
               {label}
@@ -104,6 +107,7 @@ function PaperOptions({ tool, opts, setOpts }: { tool: PaperTool; opts: EditorOp
 }
 
 export function LayoutStage({ L }: { L: LayoutState }) {
+  const { t } = useLocale();
   const p = L.page;
   const [tool, setTool] = useState<PaperTool>("select");
   const [opts, setOptsRaw] = useState<EditorOpts>(loadOpts);
@@ -117,19 +121,19 @@ export function LayoutStage({ L }: { L: LayoutState }) {
     return (
       <div className="layout-stage">
         {L.ready && (
-          <div className="layout-empty" role="region" aria-label="No pages yet">
+          <div className="layout-empty" role="region" aria-label={t("paper.stage.noPagesAria")}>
             <svg width="120" height="86" viewBox="0 0 120 86" aria-hidden="true">
               <rect x="4" y="4" width="112" height="78" rx="2" className="sheet" />
               <rect x="14" y="14" width="56" height="46" className="vp" />
               <rect x="76" y="14" width="30" height="22" className="vp" />
               <rect x="76" y="62" width="30" height="12" className="tb" />
             </svg>
-            <h2>Lay out drawing sheets</h2>
-            <p>A page is a sheet of paper with views of your model on it: plans, elevations, 3D views, to scale. They stay live: change the model and the pages follow.</p>
+            <h2>{t("paper.stage.empty.h")}</h2>
+            <p>{t("paper.stage.empty.p")}</p>
             <button className="btn primary" onClick={() => void L.add()}>
-              + Add page
+              {t("paper.pages.add")}
             </button>
-            <p className="hint">Your 3D model stays open; switch back to Model any time.</p>
+            <p className="hint">{t("paper.stage.empty.hint")}</p>
           </div>
         )}
       </div>
@@ -144,7 +148,7 @@ export function LayoutStage({ L }: { L: LayoutState }) {
         onPick={L.setViewport}
         drawing={L.drawing}
         error={L.irError}
-        title={`Page ${p.number ? `${p.number} ` : ""}${p.name}`}
+        title={t("paper.stage.pageTitle").replace("{name}", () => String(`${p.number ? `${p.number} ` : ""}${p.name}`))}
         edit={{ page: p, items: paperItems(p), tool, setTool, opts, item: L.item, setItem: L.setItem, run: L.run, scene: L.scene, say: L.say }}
       />
       <PaperToolbar tool={tool} setTool={setTool} />

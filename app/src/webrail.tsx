@@ -3,6 +3,7 @@
 // the open one puts it away. The icons are our own drawings.
 
 import type { ReactNode } from "react";
+import { useLocale } from "./locale";
 import type { SideTab } from "./sidetabs";
 
 const svg = (body: ReactNode) => (
@@ -61,10 +62,11 @@ export const RAIL_ICONS: Record<SideTab, () => ReactNode> = {
 };
 
 export function WebRail({ tabs, cur, open, label, onPick }: { tabs: readonly SideTab[]; cur: SideTab; open: boolean; label: (t: SideTab) => string; onPick: (t: SideTab) => void }) {
+  const { t: tr } = useLocale();
   // the open panel's own tile moves into its header, so the rail leaves it out
   const shown = open ? tabs.filter((t) => t !== cur) : tabs;
   return (
-    <nav className="web-rail" aria-label="Panels">
+    <nav className="web-rail" aria-label={tr("webrail.panels")}>
       {shown.map((t) => (
         <button key={t} className="web-tile" onClick={() => onPick(t)} aria-label={label(t)}>
           <span className="web-pill">{label(t)}</span>

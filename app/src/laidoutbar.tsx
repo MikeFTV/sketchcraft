@@ -26,8 +26,8 @@ export function LaidOutBar({ laid, selected, units, onBack }: { laid: LaidOut; s
   const part = partLabel(laid, selected, units);
   return (
     <div className="laidout-bar" role="status" data-testid="laid-out-notice">
-      <span>{t("laidOut.bar").replace("{n}", String(laid.parts.length))}</span>
-      {laid.loose_faces > 0 && <span className="muted">{t("laidOut.loose").replace("{n}", String(laid.loose_faces))}</span>}
+      <span>{t("laidOut.bar").replace("{n}", () => String(String(laid.parts.length)))}</span>
+      {laid.loose_faces > 0 && <span className="muted">{t("laidOut.loose").replace("{n}", () => String(String(laid.loose_faces)))}</span>}
       {part && <b>{part}</b>}
       <button className="btn small" onClick={onBack}>
         {t("laidOut.back")}

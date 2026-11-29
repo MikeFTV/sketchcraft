@@ -9,6 +9,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { inTauri, onMobileApp } from "./engine";
+import { useLocale } from "./locale";
 
 const FIRST_CHECK_MS = 8_000;
 const EVERY_MS = 6 * 60 * 60 * 1000;
@@ -35,6 +36,10 @@ const snoozed = (v: string) => {
 };
 
 export function UpdateCard() {
+  const { t } = useLocale();
+  // the check runs from timers set once: they read the language as it is now
+  const tr = useRef(t);
+  tr.current = t;
   const [card, setCard] = useState<Card | null>(null);
   const [notes, setNotes] = useState(false);
   const busy = useRef(false);
@@ -48,20 +53,20 @@ export function UpdateCard() {
     if (!inTauri || busy.current) return;
     // the Android app doesn't update itself: a new APK (or a store update) replaces it
     if (onMobileApp) {
-      if (manual) setCard({ kind: "note", text: `This is SketchCraft ${await getVersion()} for Android. New versions come as a new APK on the releases page.` });
+      if (manual) setCard({ kind: "note", text: tr.current("update.android").replace("{version}", String(await getVersion())) });
       return;
     }
-    if (manual) setCard({ kind: "note", text: "Checking for updates…" });
+    if (manual) setCard({ kind: "note", text: tr.current("update.checking") });
     try {
       const u = await check();
       if (!u) {
-        if (manual) setCard({ kind: "note", text: `You're on the latest version (${await getVersion()}).` });
+        if (manual) setCard({ kind: "note", text: tr.current("update.latest").replace("{version}", String(await getVersion())) });
         return;
       }
       if (manual || !snoozed(u.version)) setCard({ kind: "ready", update: u });
     } catch (e) {
       // offline and the like: quiet unless asked
-      if (manual) setCard({ kind: "note", text: `Couldn't check for updates: ${String(e)}` });
+      if (manual) setCard({ kind: "note", text: tr.current("update.checkFailed").replace("{error}", () => String(String(e))) });
     }
   };
 
@@ -83,15 +88,15 @@ export function UpdateCard() {
     busy.current = true;
     let total = 0;
     let got = 0;
-    setCard({ kind: "working", title: `Downloading SketchCraft ${u.version}…`, percent: null });
+    setCard({ kind: "working", title: tr.current("update.downloading").replace("{version}", () => String(u.version)), percent: null });
     try {
       await u.downloadAndInstall((ev) => {
         if (ev.event === "Started") total = ev.data.contentLength ?? 0;
         if (ev.event === "Progress") {
           got += ev.data.chunkLength;
-          setCard({ kind: "working", title: `Downloading SketchCraft ${u.version}…`, percent: total ? Math.min(100, Math.round((got / total) * 100)) : null });
+          setCard({ kind: "working", title: tr.current("update.downloading").replace("{version}", () => String(u.version)), percent: total ? Math.min(100, Math.round((got / total) * 100)) : null });
         }
-        if (ev.event === "Finished") setCard({ kind: "working", title: "Installing. SketchCraft will restart.", percent: 100 });
+        if (ev.event === "Finished") setCard({ kind: "working", title: tr.current("update.installing"), percent: 100 });
       });
       await relaunch();
     } catch (e) {
@@ -114,26 +119,26 @@ export function UpdateCard() {
     <div className="update-card" role="status" aria-live="polite">
       {card.kind === "ready" && (
         <>
-          <b>SketchCraft {card.update.version} is ready</b>
-          <p>{portable.current ? "This is the portable copy: unzip the new version over this folder. Your models aren't touched." : "Your model is saved as you work, so it's safe to update now. Takes about a minute."}</p>
+          <b>{t("update.ready").replace("{version}", () => String(card.update.version))}</b>
+          <p>{portable.current ? t("update.portableBody") : t("update.safeBody")}</p>
           {notes && card.update.body && <pre className="update-notes">{card.update.body}</pre>}
           <div className="row gap">
             {portable.current ? (
-              <button className="btn small primary" onClick={() => void invoke("open_releases")} title="This is the portable copy: download the new ZIP and unzip it over this folder">
-                Download the new ZIP
+              <button className="btn small primary" onClick={() => void invoke("open_releases")} title={t("update.zipTip")}>
+                {t("update.zip")}
               </button>
             ) : (
               <button className="btn small primary" onClick={() => void install(card.update)}>
-                Update and restart
+                {t("update.install")}
               </button>
             )}
             {card.update.body && (
               <button className="btn small ghost" onClick={() => setNotes((n) => !n)}>
-                {notes ? "Hide" : "What's new"}
+                {notes ? t("menu.hide") : t("update.whatsNew")}
               </button>
             )}
             <button className="btn small ghost" onClick={close}>
-              Not now
+              {t("update.notNow")}
             </button>
           </div>
         </>
@@ -148,14 +153,14 @@ export function UpdateCard() {
       )}
       {card.kind === "failed" && (
         <>
-          <b>SketchCraft {card.version} couldn't install itself</b>
-          <p>This copy can't update in place ({card.why}). Download the new version and install it over this one; your models aren't touched.</p>
+          <b>{t("update.failedTitle").replace("{version}", () => String(card.version))}</b>
+          <p>{t("update.failedBody").replace("{why}", () => String(card.why))}</p>
           <div className="row gap">
             <button className="btn small primary" onClick={() => void invoke("open_releases")}>
-              Open the download page
+              {t("update.openDownload")}
             </button>
             <button className="btn small ghost" onClick={close}>
-              Close
+              {t("cut.close")}
             </button>
           </div>
         </>
@@ -165,7 +170,7 @@ export function UpdateCard() {
           <p>{card.text}</p>
           <div className="row gap">
             <button className="btn small ghost" onClick={close}>
-              OK
+              {t("dialog.ok")}
             </button>
           </div>
         </>

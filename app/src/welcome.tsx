@@ -2,9 +2,10 @@
 // models opened or saved lately, and Learn. It shows at launch (unless turned off) and from Help › Welcome.
 import { useState } from "react";
 import { Icons, Logo } from "./icons";
+import { useLocale } from "./locale";
 import { Sheet } from "./sheet";
 import { CLASSIC_STYLE, STYLE_PRESETS } from "./styledefaults";
-import { EXAMPLES, TEMPLATES } from "./templates";
+import { EXAMPLES, STARTER_KEYS, TEMPLATES } from "./templates";
 import type { RecentFile } from "./recent";
 import type { Styles } from "./viewport/types";
 
@@ -42,6 +43,13 @@ export interface Start {
 
 const preset = (name: string) => STYLE_PRESETS.find((p) => p.name === name)?.styles ?? {};
 const VISUAL: Partial<Styles> = { face: "textured", background: "daylight", profiles: false, sketchy: false, extensions: false, ao: false, edges: true, lineWeights: false, shadows: true };
+
+const START_NAME: Record<string, string> = { Simple: "welcome.simple", Architectural: "welcome.architectural", Visualization: "welcome.visualization" };
+const START_UNITS: Record<string, [string, string]> = { Meters: ["welcome.meters", "welcome.metersLower"], "Feet and inches": ["welcome.feet", "welcome.feetLower"], Millimeters: ["welcome.millimeters", "welcome.millimetersLower"] };
+const START_ABOUT: Record<string, string> = { "The Classic look: sky, ground and bold outlines": "welcome.aboutSimple", "Plain faces, line weights and soft shading where surfaces meet": "welcome.aboutArch", "Daylight, shadows and pictures on faces, ready to render": "welcome.aboutVis" };
+
+/** a start's name and its units, in the language (the units in lower case, for use in a sentence) */
+export const startWords = (s: Start, t: (id: string) => string) => ({ name: t(START_NAME[s.name] ?? s.name), units: t(START_UNITS[s.unitsLabel]?.[1] ?? s.unitsLabel) });
 
 export const STARTS: Start[] = [
   { id: "simple-m", name: "Simple", units: "m", unitsLabel: "Meters", about: "The Classic look: sky, ground and bold outlines", styles: CLASSIC_STYLE, look: "sky" },
@@ -83,14 +91,14 @@ function StartArt({ look }: { look: Start["look"] }) {
   );
 }
 
-const ago = (at: number, now = Date.now()) => {
+const ago = (t: (id: string) => string, at: number, now = Date.now()) => {
   const m = Math.round((now - at) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
+  if (m < 1) return t("welcome.agoNow");
+  if (m < 60) return t("welcome.agoMin").replace("{n}", () => String(String(m)));
   const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
+  if (h < 24) return t("welcome.agoHour").replace("{n}", () => String(String(h)));
   const d = Math.round(h / 24);
-  return d < 30 ? `${d} day${d === 1 ? "" : "s"} ago` : new Date(at).toLocaleDateString();
+  return d < 30 ? (d === 1 ? t("welcome.agoDay.one") : t("welcome.agoDay.many").replace("{n}", () => String(String(d)))) : new Date(at).toLocaleDateString();
 };
 
 export function Welcome({
@@ -112,19 +120,20 @@ export function Welcome({
   onLearn: () => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const [atStart, setAtStart] = useState(() => welcomeAtStart(undefined, false));
   return (
-    <Sheet onClose={onClose} label="Welcome to SketchCraft" className="welcome" width={980}>
+    <Sheet onClose={onClose} label={t("welcome.label")} className="welcome" width={980}>
       <nav className="welcome-nav">
         <div className="welcome-brand">
           <Logo />
           <span>SketchCraft</span>
         </div>
         <button className="welcome-tab on" aria-current="page">
-          Home
+          {t("welcome.home")}
         </button>
         <button className="welcome-tab" onClick={onLearn}>
-          Learn
+          {t("welcome.learn")}
         </button>
         <div className="welcome-foot">
           <label className="field">
@@ -136,56 +145,56 @@ export function Welcome({
                 setWelcomeAtStart(e.target.checked);
               }}
             />
-            <span>Show this when SketchCraft starts</span>
+            <span>{t("welcome.showAtStart")}</span>
           </label>
-          <p className="muted small">Free, forever. Help › Welcome… brings this back.</p>
+          <p className="muted small">{t("welcome.free")}</p>
         </div>
       </nav>
       <div className="welcome-main">
         <div className="welcome-head">
-          <h2>Start a new model</h2>
-          <button className="btn small ghost" onClick={onClose} aria-label="Close" title="Close (Esc): keep working on the model that's open">
-            Close
+          <h2>{t("welcome.startNew")}</h2>
+          <button className="btn small ghost" onClick={onClose} aria-label={t("cut.close")} title={t("welcome.closeTip")}>
+            {t("cut.close")}
           </button>
         </div>
         <div className="welcome-starts" role="list">
           {STARTS.map((s) => (
-            <button key={s.id} className="welcome-start" role="listitem" onClick={() => onStart(s)} title={`${s.name}, in ${s.unitsLabel.toLowerCase()}: ${s.about}`} data-testid={`start-${s.id}`}>
+            <button key={s.id} className="welcome-start" role="listitem" onClick={() => onStart(s)} title={t("welcome.startTip").replace("{name}", () => String(t(START_NAME[s.name] ?? s.name))).replace("{units}", () => String(t(START_UNITS[s.unitsLabel]?.[1] ?? s.unitsLabel))).replace("{about}", () => String(t(START_ABOUT[s.about] ?? s.about)))} data-testid={`start-${s.id}`}>
               <StartArt look={s.look} />
-              <b>{s.name}</b>
-              <span className="muted small">{s.unitsLabel}</span>
+              <b>{t(START_NAME[s.name] ?? s.name)}</b>
+              <span className="muted small">{t(START_UNITS[s.unitsLabel]?.[0] ?? s.unitsLabel)}</span>
             </button>
           ))}
         </div>
 
         <div className="welcome-row">
           <button className="btn" onClick={onOpen}>
-            <Icons.import /> Open file…
+            <Icons.import /> {t("welcome.openFile")}
           </button>
-          <span className="muted small">.sketchcraft, SketchUp (.skp), DXF, DWG, IFC, FBX, OBJ and scans</span>
+          <span className="muted small">{t("welcome.formats")}</span>
         </div>
 
-        <h3>Starters and examples</h3>
+        <h3>{t("welcome.startersTitle")}</h3>
         <div className="welcome-starters">
-          {TEMPLATES.map((t) => (
-            <button key={t.name} className="welcome-starter" onClick={() => onStarter(t.lines)} title={t.about}>
-              <span className="welcome-starter-art" style={{ background: t.tint }}>
+          {TEMPLATES.map((tp) => (
+            <button key={tp.name} className="welcome-starter" onClick={() => onStarter(tp.lines)} title={STARTER_KEYS[tp.name] ? t(`${STARTER_KEYS[tp.name]}.about`) : tp.about}>
+              <span className="welcome-starter-art" style={{ background: tp.tint }}>
                 <Icons.cube />
               </span>
-              <span>{t.name}</span>
+              <span>{STARTER_KEYS[tp.name] ? t(STARTER_KEYS[tp.name]) : tp.name}</span>
             </button>
           ))}
           {EXAMPLES.map((x) => (
-            <button key={x.name} className="welcome-starter" onClick={() => onExample(x.name, x.data)} title={x.about}>
+            <button key={x.name} className="welcome-starter" onClick={() => onExample(x.name, x.data)} title={STARTER_KEYS[x.name] ? t(`${STARTER_KEYS[x.name]}.about`) : x.about}>
               <span className="welcome-starter-art">
                 <img src={x.thumb} alt="" />
               </span>
-              <span>{x.name}</span>
+              <span>{STARTER_KEYS[x.name] ? t(STARTER_KEYS[x.name]) : x.name}</span>
             </button>
           ))}
         </div>
 
-        <h3>Recent files</h3>
+        <h3>{t("welcome.recentTitle")}</h3>
         {recent.length ? (
           <ul className="welcome-recent">
             {recent.map((r) => (
@@ -193,13 +202,13 @@ export function Welcome({
                 <button onClick={() => onRecent(r.path)} title={r.path}>
                   <b>{r.path.split(/[\\/]/).pop()}</b>
                   <span className="muted small">{r.path.replace(/[\\/][^\\/]*$/, "")}</span>
-                  <span className="muted small">{ago(r.at)}</span>
+                  <span className="muted small">{ago(t, r.at)}</span>
                 </button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="muted small">Models you open or save show up here.</p>
+          <p className="muted small">{t("welcome.recentEmpty")}</p>
         )}
       </div>
     </Sheet>

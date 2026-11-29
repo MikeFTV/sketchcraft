@@ -50,7 +50,7 @@ type Tr = (id: string) => string;
 export function jointSummary(r: Record<string, unknown>, t: Tr): string {
   const mm3 = typeof r.removed_volume === "number" ? Math.round(r.removed_volume * 1e9) : 0;
   const kind = String(r.joint ?? "");
-  return t(`joint.done.${kind}`).replace("{cm3}", (mm3 / 1000).toFixed(1));
+  return t(`joint.done.${kind}`).replace("{cm3}", () => String((mm3 / 1000).toFixed(1)));
 }
 
 /** The tool diameter the form starts with: 6 mm, or 1/4 inch for an imperial model. */

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { type Reply, type Scene } from "./engine";
 import { prepareImage } from "./textures";
 import { Sheet, SheetHead } from "./sheet";
+import { useLocale } from "./locale";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 type Plane = "front" | "side" | "top";
@@ -29,6 +30,7 @@ function quarterTurn(data: string, w: number, h: number): Promise<string> {
 }
 
 export function RefImageDialog({ scene, run, onClose, onToast }: { scene: Scene; run: Run; onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
+  const { t } = useLocale();
   const [file, setFile] = useState<File | null>(null);
   const [plane, setPlane] = useState<Plane>("side");
   const [width, setWidth] = useState("5");
@@ -36,7 +38,7 @@ export function RefImageDialog({ scene, run, onClose, onToast }: { scene: Scene;
   const place = async () => {
     if (!file) return;
     const w = Number(width);
-    if (!(w > 0)) return onToast("Give the image's width in meters", true);
+    if (!(w > 0)) return onToast(t("refimage.needWidth"), true);
     setBusy(true);
     try {
       const img = await prepareImage(file, 2048);
@@ -79,7 +81,7 @@ export function RefImageDialog({ scene, run, onClose, onToast }: { scene: Scene;
       await run({ cmd: "tag", ids: [g], tag: "References" });
       await run({ cmd: "tag_visible", tag: "References", visible: true });
       await run({ cmd: "lock", ids: [g] });
-      onToast(`${name}: locked and see-through. Its tag hides all your references at once.`);
+      onToast(t("refimage.placed").replace("{name}", () => String(name)));
       onClose();
     } catch (e) {
       onToast(String(e), true);
@@ -88,33 +90,33 @@ export function RefImageDialog({ scene, run, onClose, onToast }: { scene: Scene;
     }
   };
   return (
-    <Sheet onClose={onClose} label="Add a reference image" width={520}>
-      <SheetHead title="Reference image" note="A photo or drawing to model over: see-through and locked." />
+    <Sheet onClose={onClose} label={t("refimage.add")} width={520}>
+      <SheetHead title={t("refimage.title")} note={t("refimage.note")} />
       <label className="field">
-        <span>Image</span>
+        <span>{t("refimage.image")}</span>
         <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </label>
       <div className="field">
-        <span>Which view</span>
+        <span>{t("refimage.which")}</span>
         <div className="seg" role="radiogroup">
           {(["front", "side", "top"] as Plane[]).map((p) => (
             <button key={p} className={plane === p ? "on" : ""} onClick={() => setPlane(p)} aria-pressed={plane === p}>
-              {p === "front" ? "Front" : p === "side" ? "Side" : "Top"}
+              {p === "front" ? t("menu.view.front") : p === "side" ? t("refimage.side") : t("menu.view.top")}
             </button>
           ))}
         </div>
       </div>
       <label className="field">
-        <span>Width (meters): how wide the picture is in real life</span>
+        <span>{t("refimage.width")}</span>
         <input className="num" value={width} onChange={(e) => setWidth(e.target.value)} />
       </label>
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small" disabled={!file || busy} onClick={place}>
-          {busy ? "Placing…" : "Place it"}
+          {busy ? t("refimage.placing") : t("refimage.place")}
         </button>
         <span style={{ flex: 1 }} />
         <button className="btn small ghost" onClick={onClose}>
-          Cancel
+          {t("dialog.cancel")}
         </button>
       </div>
     </Sheet>

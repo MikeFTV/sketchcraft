@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { exec, type Reply, type Scene } from "../engine";
 import type { Ir } from "./draw";
+import { useLocale } from "../locale";
 import { inOrder, newPageName, reorderCommand, type SheetInfo } from "./pages";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
@@ -38,6 +39,7 @@ export interface LayoutState {
 }
 
 export function useLayout({ active, scene, run, say }: { active: boolean; scene: Scene | null; run: Run; say: (t: string, bad?: boolean, undo?: boolean) => void }): LayoutState {
+  const { t: tr } = useLocale();
   const [sheets, setSheets] = useState<SheetInfo[]>([]);
   const [ready, setReady] = useState(false);
   const [pageId, setPageId] = useState<number | null>(null);
@@ -103,7 +105,7 @@ export function useLayout({ active, scene, run, say }: { active: boolean; scene:
       if (r.ok) {
         setIr(r as unknown as Ir);
         setIrError("");
-      } else setIrError(r.error ?? "This page couldn't be drawn");
+      } else setIrError(r.error ?? tr("paper.ed.drawFail"));
     }, 120);
     return () => window.clearTimeout(t);
   }, [active, pid, scene]);
@@ -131,7 +133,7 @@ export function useLayout({ active, scene, run, say }: { active: boolean; scene:
   const remove = async (id: number) => {
     const s = ordered.find((x) => x.id === id);
     const r = await run({ cmd: "sheet_delete", sheet: id });
-    if (r.ok) say(`Deleted "${s?.name ?? "page"}"`, false, true);
+    if (r.ok) say(tr("paper.ed.deleted").replace("{name}", () => String(s?.name ?? tr("paper.ed.pageWord"))), false, true);
   };
   const rename = async (id: number, name: string) => {
     const n = name.trim();

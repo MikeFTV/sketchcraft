@@ -51,18 +51,23 @@ export function parseReport(r: Reply): ImportReport | null {
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** What came across, one line per kind that has something (a kind with none is left out). */
-export function importedLines(rep: ImportReport): { key: string; text: string }[] {
+export function importedLines(rep: ImportReport, t?: (id: string) => string): { key: string; text: string }[] {
   const n = (k: string) => rep.imported[k] ?? 0;
   const out: { key: string; text: string }[] = [];
-  if (n("faces")) out.push({ key: "faces", text: `Geometry: ${plural(n("faces"), "face")}` });
-  if (n("components")) out.push({ key: "components", text: `Components: ${plural(n("components"), "definition")}, ${n("placed")} placed in the model` });
+  // `t` (the UI language) is optional: without it the lines are English
+  const L = (id: string, en: string, vars: Record<string, string | number>) =>
+    Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, () => String(v)), t ? t(id) : en);
+  const cnt = (k: string) => n(k).toLocaleString();
+  const labels = () => L(n("labels") === 1 ? "importrep.labelOne" : "importrep.labelMany", plural(n("labels"), "label"), { n: cnt("labels") });
+  if (n("faces")) out.push({ key: "faces", text: L(n("faces") === 1 ? "importrep.geometryOne" : "importrep.geometryMany", `Geometry: ${plural(n("faces"), "face")}`, { n: cnt("faces") }) });
+  if (n("components")) out.push({ key: "components", text: L(n("components") === 1 ? "importrep.componentsOne" : "importrep.componentsMany", `Components: ${plural(n("components"), "definition")}, ${n("placed")} placed in the model`, { n: cnt("components"), placed: n("placed") }) });
   if (n("materials")) {
     const textured = n("textured_materials");
     const pics = n("textures");
-    out.push({ key: "materials", text: `Materials: ${n("materials").toLocaleString()}${textured ? `, ${pics} of ${textured} textured with their picture` : ""}` });
+    out.push({ key: "materials", text: textured ? L("importrep.materialsTextured", `Materials: ${cnt("materials")}, ${pics} of ${textured} textured with their picture`, { n: cnt("materials"), pics, textured }) : L("importrep.materials", `Materials: ${cnt("materials")}`, { n: cnt("materials") }) });
   }
-  if (n("dimensions")) out.push({ key: "dimensions", text: `Dimensions: ${n("dimensions")}${n("labels") ? ` (${plural(n("labels"), "label")})` : ""}` });
-  else if (n("labels")) out.push({ key: "labels", text: `Labels: ${n("labels")}` });
+  if (n("dimensions")) out.push({ key: "dimensions", text: n("labels") ? L("importrep.dimensionsLabels", `Dimensions: ${n("dimensions")} (${plural(n("labels"), "label")})`, { n: n("dimensions"), labels: labels() }) : L("importrep.dimensions", `Dimensions: ${n("dimensions")}`, { n: n("dimensions") }) });
+  else if (n("labels")) out.push({ key: "labels", text: L("importrep.labels", `Labels: ${n("labels")}`, { n: n("labels") }) });
   return out;
 }
 

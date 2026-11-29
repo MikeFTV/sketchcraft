@@ -9,19 +9,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exec, type CamSpec, type Clip, type Reply, type Scene, type TimelineFrame } from "./engine";
 import { pickSave } from "./files";
 import type { Tool, ViewportApi } from "./Viewport";
+import { useLocale } from "./locale";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 
 const FPS = 30;
-const KIND_NAME: Record<Clip["kind"], string> = { turntable: "Turntable", walk: "Walkthrough", scenes: "Scenes", sun: "Sun study" };
+type T = (id: string) => string;
+const kindName = (t: T, k: Clip["kind"]) => t(`timeline.kind.${k}`);
+const SIZE_KEYS: Record<string, string> = { Square: "timeline.size.square", Vertical: "timeline.size.vertical" };
 const SIZES: Record<string, [number, number]> = { "720p": [1280, 720], "1080p": [1920, 1080], "Square": [1080, 1080], "Vertical": [1080, 1920] };
 
-function clipLabel(c: Clip): string {
+function clipLabel(c: Clip, t: T): string {
   if (c.name) return c.name;
-  if (c.kind === "scenes") return c.views.length ? c.views.join(" → ") : "Scenes";
-  if (c.kind === "sun") return `Sun ${c.from ?? "07:00"}–${c.to ?? "19:00"}`;
-  if (c.kind === "turntable") return (c.turns ?? 1) === 1 ? "Turntable" : `Turntable ×${c.turns}`;
-  return "Walkthrough";
+  if (c.kind === "scenes") return c.views.length ? c.views.join(" → ") : t("timeline.kind.scenes");
+  if (c.kind === "sun") return t("timeline.clip.sun").replace("{from}", () => String(c.from ?? "07:00")).replace("{to}", () => String(c.to ?? "19:00"));
+  if (c.kind === "turntable") return (c.turns ?? 1) === 1 ? t("timeline.kind.turntable") : t("timeline.clip.turns").replace("{n}", () => String(String(c.turns)));
+  return t("timeline.kind.walk");
 }
 
 /** today in local time (toISOString is UTC: the evening would be tomorrow) */
@@ -45,6 +48,7 @@ export function TimelinePanel({
   onToast: (t: string, bad?: boolean) => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const clips = useMemo(() => scene.timeline?.clips ?? [], [scene.timeline]);
   const total = clips.reduce((s, c) => s + c.seconds, 0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -142,7 +146,7 @@ export function TimelinePanel({
     const c = camNow();
     setRecording({ start: performance.now(), keys: c ? [c] : [] });
     const high = (c?.eye[2] ?? 0) > 6;
-    onToast(high ? "Recording from up here: for a walk at eye height, Stop, use Position Camera (click where to stand), then record." : "Recording: walk with the arrow keys or WASD (or drag). Press Stop when you're done.");
+    onToast(high ? t("timeline.walk.high") : t("timeline.walk.recording"));
   };
   const stopWalk = async () => {
     if (!recording) return;
@@ -155,9 +159,9 @@ export function TimelinePanel({
     while (s < e && !moved(keys[s], keys[s + 1])) s++;
     while (e > s && !moved(keys[e - 1], keys[e])) e--;
     const kept = keys.slice(s, e + 1);
-    if (kept.length < 2) return onToast("Nothing recorded: walk around while recording", true);
+    if (kept.length < 2) return onToast(t("timeline.walk.nothing"), true);
     await add({ kind: "walk", seconds, keys: kept });
-    onToast(`Walkthrough: ${seconds}s. Drag its length to speed it up or slow it down.`);
+    onToast(t("timeline.walk.done").replace("{s}", () => String(String(seconds))));
   };
 
   const exportVideo = async () => {
@@ -172,7 +176,7 @@ export function TimelinePanel({
     try {
       for (let i = 0; i < frames.length; i++) {
         if (cancel.current) {
-          onToast("Export stopped");
+          onToast(t("timeline.export.stopped"));
           return;
         }
         const f = frames[i];
@@ -185,7 +189,7 @@ export function TimelinePanel({
       }
       setExporting({ done: frames.length, of: frames.length });
       const r = await exec({ cmd: "video_finish", session, path, fps: FPS });
-      if (r.ok) onToast(`Exported ${frames.length} frames (${total.toFixed(1)}s) to ${path.split("/").pop()}`);
+      if (r.ok) onToast(t("timeline.export.done").replace("{n}", () => String(String(frames.length))).replace("{s}", () => String(total.toFixed(1))).replace("{file}", () => String(String(path.split("/").pop()))));
       else onToast(String(r.error), true);
     } finally {
       setExporting(null);
@@ -203,50 +207,50 @@ export function TimelinePanel({
   };
 
   return (
-    <div className="timeline" role="region" aria-label="Timeline">
+    <div className="timeline" role="region" aria-label={t("timeline.aria")}>
       <div className="tl-head">
-        <button className="tl-play" onClick={() => (time >= total - 0.01 ? (setTime(0), setPlaying(true)) : setPlaying(!playing))} disabled={!frames.length || !!recording} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"}>
+        <button className="tl-play" onClick={() => (time >= total - 0.01 ? (setTime(0), setPlaying(true)) : setPlaying(!playing))} disabled={!frames.length || !!recording} aria-label={playing ? t("timeline.pause") : t("timeline.play")} title={playing ? t("timeline.pause") : t("timeline.play")}>
           {playing ? "❚❚" : "▶"}
         </button>
         <span className="tl-time">
           {time.toFixed(1)}s / {total.toFixed(1)}s
         </span>
         <span className="sep" />
-        <span className="lbl">Add</span>
-        <button onClick={() => add({ kind: "turntable", seconds: 8, turns: 1, from: camNow() })} title="Circle the model from this view">
-          Turntable
+        <span className="lbl">{t("timeline.add")}</span>
+        <button onClick={() => add({ kind: "turntable", seconds: 8, turns: 1, from: camNow() })} title={t("timeline.turntable.tip")}>
+          {t("timeline.kind.turntable")}
         </button>
         {recording ? (
           <button className="tl-rec on" onClick={stopWalk}>
-            ● Stop recording
+            {t("timeline.stopRec")}
           </button>
         ) : (
-          <button onClick={startWalk} title="Walk through the model with the arrow keys; it's recorded as you go">
-            Walkthrough
+          <button onClick={startWalk} title={t("timeline.walk.tip")}>
+            {t("timeline.kind.walk")}
           </button>
         )}
-        <button onClick={() => add({ kind: "scenes", seconds: Math.max(4, scene.views.length * 3), views: scene.views.map((v) => v.name), hold: 1 })} disabled={scene.views.length < 1} title={scene.views.length ? "Glide through your saved scenes" : "Save a scene first (+ Scene)"}>
-          Scenes
+        <button onClick={() => add({ kind: "scenes", seconds: Math.max(4, scene.views.length * 3), views: scene.views.map((v) => v.name), hold: 1 })} disabled={scene.views.length < 1} title={scene.views.length ? t("timeline.scenes.tip") : t("timeline.scenes.none")}>
+          {t("timeline.kind.scenes")}
         </button>
-        <button onClick={() => add({ kind: "sun", seconds: 8, date: today(), from: "07:00", to: "19:00", camera: camNow() })} title="Hold this view while the sun crosses the sky">
-          Sun study
+        <button onClick={() => add({ kind: "sun", seconds: 8, date: today(), from: "07:00", to: "19:00", camera: camNow() })} title={t("timeline.sun.tip")}>
+          {t("timeline.kind.sun")}
         </button>
         <span style={{ flex: 1 }} />
-        <select value={size} onChange={(e) => setSize(e.target.value)} aria-label="Video size">
+        <select value={size} onChange={(e) => setSize(e.target.value)} aria-label={t("timeline.videoSize")}>
           {Object.keys(SIZES).map((k) => (
-            <option key={k}>{k}</option>
+            <option key={k} value={k}>{SIZE_KEYS[k] ? t(SIZE_KEYS[k]) : k}</option>
           ))}
         </select>
         {exporting ? (
           <button onClick={() => (cancel.current = true)}>
-            Stop ({Math.round((exporting.done / exporting.of) * 100)}%)
+            {t("timeline.stop").replace("{pct}", () => String(String(Math.round((exporting.done / exporting.of) * 100))))}
           </button>
         ) : (
           <button className="on" onClick={exportVideo} disabled={!frames.length || !!recording}>
-            Export video…
+            {t("timeline.export")}
           </button>
         )}
-        <button className="tl-close" onClick={onClose} aria-label="Close the timeline" title="Close">
+        <button className="tl-close" onClick={onClose} aria-label={t("timeline.closeAria")} title={t("cut.close")}>
           ×
         </button>
       </div>
@@ -256,8 +260,8 @@ export function TimelinePanel({
         className="tl-ruler"
         onPointerDown={(e) => total > 0 && (e.currentTarget.setPointerCapture(e.pointerId), scrub(e))}
         onPointerMove={(e) => e.buttons & 1 && total > 0 && scrub(e)}
-        title="Drag to scrub"
-        aria-label="Time: drag to scrub"
+        title={t("timeline.scrub")}
+        aria-label={t("timeline.scrubAria")}
       >
         {total > 0 &&
           Array.from({ length: Math.floor(total) + 1 }, (_, s) => s)
@@ -269,7 +273,7 @@ export function TimelinePanel({
             ))}
       </div>
       <div className="tl-track">
-        {clips.length === 0 && <span className="tl-empty">Add a clip: a turntable, a walk you record, a glide through scenes, or a sun study.</span>}
+        {clips.length === 0 && <span className="tl-empty">{t("timeline.empty")}</span>}
         {clips.map((c, i) => (
           <button
             key={i}
@@ -282,11 +286,11 @@ export function TimelinePanel({
               setTime(start);
               show(start);
             }}
-            title={`${KIND_NAME[c.kind]}: ${c.seconds}s`}
+            title={t("timeline.clipTitle").replace("{kind}", () => String(kindName(t, c.kind))).replace("{s}", () => String(String(c.seconds)))}
           >
-            <b>{KIND_NAME[c.kind]}</b>
+            <b>{kindName(t, c.kind)}</b>
             <span>
-              {clipLabel(c)} · {c.seconds}s
+              {clipLabel(c, t)} · {c.seconds}s
             </span>
           </button>
         ))}
@@ -296,19 +300,19 @@ export function TimelinePanel({
 
       {sel && selected != null && (
         <div className="tl-inspect">
-          <b>{KIND_NAME[sel.kind]}</b>
+          <b>{kindName(t, sel.kind)}</b>
           <label>
-            Seconds
+            {t("timeline.seconds")}
             <input className="num" type="number" min={0.5} step={0.5} value={sel.seconds} onChange={(e) => Number(e.target.value) > 0 && update(selected, { seconds: Number(e.target.value) })} />
           </label>
           {sel.kind === "turntable" && (
             <>
               <label>
-                Turns
+                {t("timeline.turns")}
                 <input className="num" type="number" step={0.25} value={sel.turns ?? 1} onChange={(e) => update(selected, { turns: Number(e.target.value) })} />
               </label>
-              <button onClick={() => update(selected, { from: camNow() })} title="Start the turn from where you're looking now">
-                Start from this view
+              <button onClick={() => update(selected, { from: camNow() })} title={t("timeline.startView.tip")}>
+                {t("timeline.startView")}
               </button>
             </>
           )}
@@ -330,7 +334,7 @@ export function TimelinePanel({
                 ))}
               </span>
               <label>
-                Hold
+                {t("timeline.hold")}
                 <input className="num" type="number" min={0} step={0.5} value={sel.hold ?? 1} onChange={(e) => update(selected, { hold: Number(e.target.value) })} />
               </label>
             </>
@@ -338,30 +342,30 @@ export function TimelinePanel({
           {sel.kind === "sun" && (
             <>
               <label>
-                Date
+                {t("timeline.date")}
                 <input type="date" value={sel.date ?? today()} onChange={(e) => e.target.value && update(selected, { date: e.target.value })} />
               </label>
               <label>
-                From
+                {t("timeline.from")}
                 <input type="time" value={sel.from ?? "07:00"} onChange={(e) => e.target.value && update(selected, { from: e.target.value })} />
               </label>
               <label>
-                To
+                {t("timeline.to")}
                 <input type="time" value={sel.to ?? "19:00"} onChange={(e) => e.target.value && update(selected, { to: e.target.value })} />
               </label>
-              <button onClick={() => update(selected, { camera: camNow() })}>Use this view</button>
-              <span className="muted small">{scene.location ? "At your model's location" : "No location set: File › Add location… for real sun angles"}</span>
+              <button onClick={() => update(selected, { camera: camNow() })}>{t("timeline.useView")}</button>
+              <span className="muted small">{scene.location ? t("timeline.loc") : t("timeline.noLoc")}</span>
             </>
           )}
-          {sel.kind === "walk" && <span className="muted small">{sel.keys?.length ? `${sel.keys.length} recorded steps, played at a steady pace` : `${sel.path?.length ?? 0} path points`}</span>}
+          {sel.kind === "walk" && <span className="muted small">{sel.keys?.length ? t("timeline.walk.steps").replace("{n}", () => String(String(sel.keys!.length))) : t("timeline.walk.path").replace("{n}", () => String(String(sel.path?.length ?? 0)))}</span>}
           <span style={{ flex: 1 }} />
-          <button onClick={() => shift(selected, -1)} disabled={selected === 0} aria-label="Move earlier" title="Move earlier">
+          <button onClick={() => shift(selected, -1)} disabled={selected === 0} aria-label={t("timeline.earlier")} title={t("timeline.earlier")}>
             ←
           </button>
-          <button onClick={() => shift(selected, 1)} disabled={selected === clips.length - 1} aria-label="Move later" title="Move later">
+          <button onClick={() => shift(selected, 1)} disabled={selected === clips.length - 1} aria-label={t("timeline.later")} title={t("timeline.later")}>
             →
           </button>
-          <button onClick={() => remove(selected)}>Delete</button>
+          <button onClick={() => remove(selected)}>{t("menu.delete")}</button>
         </div>
       )}
     </div>

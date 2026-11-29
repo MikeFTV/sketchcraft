@@ -8,6 +8,8 @@ import { COMMANDS, PRESETS, assign, comboFromEvent, commandDef, formatCombo, hol
 import { importSketchUp, readSketchUpShortcuts, type SketchUpEntry } from "./sketchupkeys";
 import type { KeymapState } from "./keymap";
 import { keymap, useKeymap } from "./keymapstore";
+import { useLocale } from "./locale";
+import { commandLabel, reasonText, whyText } from "./keylabels";
 
 const GROUPS: CommandGroup[] = ["Tools", "Camera", "Edit", "File", "View", "Window", "Plugins"];
 const MAX_FILE = 2_000_000;
@@ -25,9 +27,12 @@ interface Report {
   bad?: boolean;
 }
 
-const nameOf = (id: string) => commandDef(id)?.label ?? keymap.extra().find((d) => d.id === id)?.label ?? id;
+/** a message with {key} / {name} slots filled by elements */
+const fill = (tpl: string, parts: Record<string, React.ReactNode>) => tpl.split(/(\{\w+\})/).map((s, i) => (s.startsWith("{") && s.slice(1, -1) in parts ? <span key={i}>{parts[s.slice(1, -1)]}</span> : s));
 
 export function ShortcutEditor({ onClose }: { onClose: () => void }) {
+  const { t } = useLocale();
+  const nameOf = (id: string) => { const d = commandDef(id) ?? keymap.extra().find((x) => x.id === id); return d ? commandLabel(d, t) : id; };
   const res = useKeymap();
   const state = keymap.state();
   const [q, setQ] = useState("");
@@ -73,7 +78,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
       const combo = comboFromEvent(e);
       if (!combo) return; // only a modifier so far
       const why = reservedReason(combo, rec);
-      if (why) return setProblem(why);
+      if (why) return setProblem(reasonText(why, t));
       setRec(null);
       give(rec, combo);
     };
@@ -84,36 +89,36 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
 
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (d: CommandDef) => {
-    const hay = `${d.label} ${d.group} ${formatCombo(res.bindings[d.id] ?? "")} ${res.bindings[d.id] ?? ""}`.toLowerCase();
+    const hay = `${commandLabel(d, t)} ${d.group} ${formatCombo(res.bindings[d.id] ?? "")} ${res.bindings[d.id] ?? ""}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   };
 
   const applyText = (raw: string) => {
-    if (raw.length > MAX_FILE) return setReport({ title: "That file is too big to be a shortcuts file.", unmapped: [], skipped: [], bad: true });
+    if (raw.length > MAX_FILE) return setReport({ title: t("keys.tooBig"), unmapped: [], skipped: [], bad: true });
     setClash(null);
     const ours = importKeymap(raw);
     if (ours) {
       setUndo(keymap.state());
       keymap.set(ours.state);
-      return setReport({ title: `Imported ${ours.applied} shortcuts from a SketchCraft file.`, unmapped: [], skipped: ours.skipped });
+      return setReport({ title: t("keys.imported").replace("{n}", () => String(String(ours.applied))), unmapped: [], skipped: ours.skipped });
     }
     const read = readSketchUpShortcuts(raw);
-    if (read.format === "none" || (!read.entries.length && !read.unreadable.length)) return setReport({ title: "That doesn't look like a SketchCraft or SketchUp shortcuts file. Nothing was changed.", unmapped: [], skipped: [], bad: true });
+    if (read.format === "none" || (!read.entries.length && !read.unreadable.length)) return setReport({ title: t("keys.notFile"), unmapped: [], skipped: [], bad: true });
     const imp = importSketchUp(read);
-    if (!imp.applied.length) return setReport({ title: "Nothing in that file matched a SketchCraft command. Nothing was changed.", unmapped: imp.unmapped, skipped: imp.skipped, bad: true });
+    if (!imp.applied.length) return setReport({ title: t("keys.noMatch"), unmapped: imp.unmapped, skipped: imp.skipped, bad: true });
     setUndo(keymap.state());
     keymap.set(imp.state);
-    setReport({ title: `Imported ${imp.applied.length} of SketchUp's shortcuts (${read.format === "plist" ? "a Mac property list" : read.format === "settings" ? "SketchUp's settings file" : "a list of commands and keys"}).`, unmapped: imp.unmapped, skipped: imp.skipped });
+    setReport({ title: t("keys.importedSU").replace("{n}", () => String(String(imp.applied.length))).replace("{format}", () => String(t(read.format === "plist" ? "keys.fmt.plist" : read.format === "settings" ? "keys.fmt.settings" : "keys.fmt.list"))), unmapped: imp.unmapped, skipped: imp.skipped });
   };
   const readFile = async (f: File | undefined) => {
     if (!f) return;
-    if (f.size > MAX_FILE) return setReport({ title: "That file is too big to be a shortcuts file.", unmapped: [], skipped: [], bad: true });
+    if (f.size > MAX_FILE) return setReport({ title: t("keys.tooBig"), unmapped: [], skipped: [], bad: true });
     const buf = new Uint8Array(await f.arrayBuffer());
     // UTF-16 (a Windows export) or plain text
     const utf16 = (buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff);
-    const t = new TextDecoder(utf16 ? (buf[0] === 0xff ? "utf-16le" : "utf-16be") : "utf-8").decode(buf);
-    setText(t.slice(0, 20000));
-    applyText(t);
+    const decoded = new TextDecoder(utf16 ? (buf[0] === 0xff ? "utf-16le" : "utf-16be") : "utf-8").decode(buf);
+    setText(decoded.slice(0, 20000));
+    applyText(decoded);
   };
   const doExport = () => setText(exportKeymap(keymap.resolved(), keymap.state().preset));
   const download = () => {
@@ -134,55 +139,55 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
   const preset = PRESETS.find((p) => p.id === state.preset)!;
 
   return (
-    <Sheet onClose={onClose} label="Customize shortcuts" className="key-editor" width={760}>
+    <Sheet onClose={onClose} label={t("keys.editorLabel")} className="key-editor" width={760}>
       <div className="sheet-head">
-        <b>Shortcuts</b>
-        <span className="muted">Click a key, then press the one you want. Esc cancels, Backspace takes it away.</span>
+        <b>{t("keys.title")}</b>
+        <span className="muted">{t("keys.hint")}</span>
         <button className="btn small ghost" onClick={onClose}>
-          Close
+          {t("cut.close")}
         </button>
       </div>
       <div className="key-bar">
-        <div className="seg" role="group" aria-label="Preset">
+        <div className="seg" role="group" aria-label={t("keys.presetAria")}>
           {PRESETS.map((p) => (
-            <button key={p.id} className={state.preset === p.id ? "on" : ""} aria-pressed={state.preset === p.id} title={p.blurb} onClick={() => (setClash(null), setReport(null), keymap.set(withPreset(p.id)))}>
+            <button key={p.id} className={state.preset === p.id ? "on" : ""} aria-pressed={state.preset === p.id} title={t(`keys.preset.${p.id}.blurb`)} onClick={() => (setClash(null), setReport(null), keymap.set(withPreset(p.id)))}>
               {p.name}
             </button>
           ))}
         </div>
-        <input className="key-search" type="search" placeholder="Search a command or key" aria-label="Search shortcuts" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn small" disabled={!changed} onClick={() => (setClash(null), keymap.set(withPreset(state.preset)))} title={`Back to ${preset.name}'s keys`}>
-          Reset all{changed ? ` (${changed})` : ""}
+        <input className="key-search" type="search" placeholder={t("keys.searchPlaceholder")} aria-label={t("keys.searchLabel")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="btn small" disabled={!changed} onClick={() => (setClash(null), keymap.set(withPreset(state.preset)))} title={t("keys.resetAllTip").replace("{name}", () => String(preset.name))}>
+          {t("keys.resetAll")}{changed ? ` (${changed})` : ""}
         </button>
         <button className="btn small" aria-expanded={tools} onClick={() => setTools((v) => !v)}>
-          Import / export
+          {t("keys.importExport")}
         </button>
       </div>
-      <p className="muted small key-blurb">{preset.blurb} Choosing a preset replaces your changes.</p>
+      <p className="muted small key-blurb">{t(`keys.preset.${preset.id}.blurb`)} {t("keys.presetNote")}</p>
 
       {tools && (
         <div className="key-tools">
           <p className="small">
-            Import a SketchUp shortcuts file (Preferences › Shortcuts › Export; the .dat, or its settings file or Shortcuts.plist) or one of ours. Pick the file, or paste its text.
+            {t("keys.importHelp")}
           </p>
-          <textarea aria-label="Shortcuts file text" value={text} onChange={(e) => setText(e.target.value)} rows={6} spellCheck={false} placeholder="Paste a shortcuts file here, or press Export to see yours" />
+          <textarea aria-label={t("keys.textLabel")} value={text} onChange={(e) => setText(e.target.value)} rows={6} spellCheck={false} placeholder={t("keys.pastePlaceholder")} />
           <div className="row gap">
             <button className="btn small" onClick={() => fileInput.current?.click()}>
-              Choose file…
+              {t("keys.chooseFile")}
             </button>
             <input ref={fileInput} type="file" accept=".dat,.txt,.json,.plist,.reg,text/*,application/json" hidden onChange={(e) => (void readFile(e.target.files?.[0]), (e.target.value = ""))} />
             <button className="btn small primary" disabled={!text.trim()} onClick={() => applyText(text)}>
-              Import
+              {t("keys.import")}
             </button>
             <span className="grow" />
             <button className="btn small" onClick={doExport}>
-              Export
+              {t("menu.export")}
             </button>
             <button className="btn small" onClick={copy}>
-              Copy
+              {t("menu.copy")}
             </button>
             <button className="btn small" onClick={download}>
-              Download .json
+              {t("keys.download")}
             </button>
           </div>
           <div className={`key-report ${report?.bad ? "bad" : ""}`} role="status">
@@ -190,13 +195,13 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
               <>
               <b>{report.title}</b>
               {undo && !report.bad && (
-                <button className="btn small" onClick={() => (keymap.set(undo), setUndo(null), setReport({ title: "Import undone: your keys are back as they were.", unmapped: [], skipped: [] }))}>
-                  Undo import
+                <button className="btn small" onClick={() => (keymap.set(undo), setUndo(null), setReport({ title: t("keys.importUndone"), unmapped: [], skipped: [] }))}>
+                  {t("keys.undoImport")}
                 </button>
               )}
               {report.unmapped.length > 0 && (
                 <details open>
-                  <summary>{report.unmapped.length} SketchUp command{report.unmapped.length === 1 ? " has" : "s have"} no match here</summary>
+                  <summary>{t(report.unmapped.length === 1 ? "keys.unmapped.one" : "keys.unmapped.many").replace("{n}", () => String(String(report.unmapped.length)))}</summary>
                   <ul>
                     {report.unmapped.slice(0, 60).map((u, i) => (
                       <li key={i}>
@@ -208,11 +213,11 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
               )}
               {report.skipped.length > 0 && (
                 <details open>
-                  <summary>{report.skipped.length} left out</summary>
+                  <summary>{t("keys.leftOut").replace("{n}", () => String(String(report.skipped.length)))}</summary>
                   <ul>
                     {report.skipped.slice(0, 60).map((u, i) => (
                       <li key={i}>
-                        {u.name}: {u.why}
+                        {u.name}: {whyText(u.why, t, all)}
                       </li>
                     ))}
                   </ul>
@@ -229,21 +234,19 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
           {problem && <span>{problem}</span>}
           {clash && (
             <>
-              <span>
-                <kbd>{formatCombo(clash.combo)}</kbd> is already <b>{nameOf(clash.holder)}</b>.
-              </span>
-              <button className="btn small" onClick={() => (set(clash.id, clash.combo, "swap"), setClash(null))} title={`${nameOf(clash.holder)} gets ${res.bindings[clash.id] ? formatCombo(res.bindings[clash.id]) : "no key"}`}>
-                Swap
+              <span>{fill(t("keys.clashIs"), { key: <kbd>{formatCombo(clash.combo)}</kbd>, name: <b>{nameOf(clash.holder)}</b> })}</span>
+              <button className="btn small" onClick={() => (set(clash.id, clash.combo, "swap"), setClash(null))} title={t("keys.swapTip").replace("{name}", () => String(nameOf(clash.holder))).replace("{key}", () => String(res.bindings[clash.id] ? formatCombo(res.bindings[clash.id]) : t("keys.noKey")))}>
+                {t("keys.swap")}
               </button>
               <button className="btn small" onClick={() => (set(clash.id, clash.combo, "clear"), setClash(null))}>
-                Clear {nameOf(clash.holder)}'s key
+                {t("keys.clearHolder").replace("{name}", () => String(nameOf(clash.holder)))}
               </button>
               <button className="btn small ghost" onClick={() => setClash(null)}>
-                Cancel
+                {t("dialog.cancel")}
               </button>
             </>
           )}
-          {!problem && !clash && res.dropped.length > 0 && <span>{res.dropped.map(nameOf).join(", ")} lost a key that another command had; set it again below.</span>}
+          {!problem && !clash && res.dropped.length > 0 && <span>{t("keys.dropped").replace("{names}", () => String(res.dropped.map(nameOf).join(", ")))}</span>}
         </div>
       )}
 
@@ -253,27 +256,27 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
           if (!rows.length) return null;
           return (
             <section key={g}>
-              <div className="section-title">{g}</div>
+              <div className="section-title">{t(`keys.group.${g}`)}</div>
               {rows.map((d) => {
                 const k = res.bindings[d.id] ?? "";
                 const isRec = rec === d.id;
                 const differs = k !== defaultOf(d.id);
                 return (
                   <div key={d.id} className={`key-row ${clash && (clash.id === d.id || clash.holder === d.id) ? "clash" : ""}`} data-cmd={d.id}>
-                    <span className="key-name">{d.label}</span>
+                    <span className="key-name">{commandLabel(d, t)}</span>
                     <button
                       className={`key-btn ${isRec ? "rec" : ""} ${k ? "" : "none"}`}
-                      aria-label={isRec ? `${d.label}: press the new key, Esc to cancel, Backspace to clear` : `${d.label} shortcut: ${k ? formatCombo(k) : "none"}. Click to change.`}
+                      aria-label={isRec ? t("keys.pressNew").replace("{label}", () => String(commandLabel(d, t))) : t("keys.keyAria").replace("{label}", () => String(commandLabel(d, t))).replace("{key}", () => String(k ? formatCombo(k) : t("keys.none")))}
                       aria-pressed={isRec}
                       onClick={() => (setClash(null), setProblem(""), setRec(isRec ? null : d.id))}
                     >
-                      {isRec ? "Press a key…" : k ? <kbd>{formatCombo(k)}</kbd> : "none"}
+                      {isRec ? t("keys.pressKey") : k ? <kbd>{formatCombo(k)}</kbd> : t("keys.none")}
                     </button>
-                    <button className="btn small ghost" disabled={!differs} onClick={() => (setClash(null), defaultOf(d.id) && holderOf(res, defaultOf(d.id), d.id) ? give(d.id, defaultOf(d.id)) : keymap.set(resetOne(keymap.state(), d.id)))} title={differs ? `Back to ${defaultOf(d.id) ? formatCombo(defaultOf(d.id)) : "no key"}` : "Already the preset's key"} aria-label={`Reset ${d.label}`}>
-                      Reset
+                    <button className="btn small ghost" disabled={!differs} onClick={() => (setClash(null), defaultOf(d.id) && holderOf(res, defaultOf(d.id), d.id) ? give(d.id, defaultOf(d.id)) : keymap.set(resetOne(keymap.state(), d.id)))} title={differs ? t("keys.resetTip").replace("{key}", () => String(defaultOf(d.id) ? formatCombo(defaultOf(d.id)) : t("keys.noKey"))) : t("keys.alreadyPreset")} aria-label={t("keys.resetAria").replace("{label}", () => String(commandLabel(d, t)))}>
+                      {t("uv.reset")}
                     </button>
-                    <button className="btn small ghost" disabled={!k} onClick={() => (setClash(null), set(d.id, ""))} aria-label={`Clear ${d.label}'s key`} title="Take the key away">
-                      Clear
+                    <button className="btn small ghost" disabled={!k} onClick={() => (setClash(null), set(d.id, ""))} aria-label={t("keys.clearAria").replace("{label}", () => String(commandLabel(d, t)))} title={t("keys.clearTip")}>
+                      {t("keys.clear")}
                     </button>
                   </div>
                 );
@@ -281,7 +284,7 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
             </section>
           );
         })}
-        {!all.some(shown) && <p className="muted">Nothing matches “{q}”.</p>}
+        {!all.some(shown) && <p className="muted">{t("learn.nothing").replace("{q}", () => String(q))}</p>}
       </div>
     </Sheet>
   );

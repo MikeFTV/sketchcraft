@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { ask } from "./ask";
+import { useLocale } from "./locale";
 import { exec, type Reply, type Scene } from "./engine";
 import { contextItems } from "./contextmenu";
 import { ENVIRONMENTS } from "./environments";
@@ -44,14 +45,15 @@ export function WorkspaceStrip(p: Props) {
 
 /** Pick the setting around the model, right from the strip. */
 function SettingPicker({ scene, run }: { scene: Scene; run: Props["run"] }) {
+  const { t } = useLocale();
   return (
-    <label className="strip-select" title="A ready-made setting around your model">
-      <span className="lbl">Setting</span>
+    <label className="strip-select" title={t("wsstrip.settingTip")}>
+      <span className="lbl">{t("wsstrip.setting")}</span>
       <select value={scene.environment ?? ""} onChange={(e) => run({ cmd: "environment", kind: e.target.value || "none" })}>
-        <option value="">None</option>
+        <option value="">{t("wsstrip.none")}</option>
         {ENVIRONMENTS.map((x) => (
           <option key={x.id} value={x.id}>
-            {x.name}
+            {t(`env.${x.id}`)}
           </option>
         ))}
       </select>
@@ -59,32 +61,33 @@ function SettingPicker({ scene, run }: { scene: Scene; run: Props["run"] }) {
   );
 }
 
-const FLOOR_NAMES = ["Main", "Upper", "Third", "Fourth", "Fifth"];
+const FLOOR_NAMES = ["wsstrip.floor.1", "wsstrip.floor.2", "wsstrip.floor.3", "wsstrip.floor.4", "wsstrip.floor.5"];
 
 function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
+  const { t } = useLocale();
   const [levels, setLevels] = useState<number[]>([]);
   const [at, setAt] = useState<number | null>(null);
   // floors come from the model; recount when it changes
   useEffect(() => {
     let live = true;
-    const t = setTimeout(() => exec({ cmd: "levels" }).then((r) => live && r.ok && setLevels(r.levels as number[])), 300);
+    const timer = setTimeout(() => exec({ cmd: "levels" }).then((r) => live && r.ok && setLevels(r.levels as number[])), 300);
     return () => {
       live = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [scene]);
   useEffect(() => {
     if (!section) setAt(null);
   }, [section]);
   return (
-    <div className="ws-strip" role="toolbar" aria-label="Arch">
-      <span className="lbl">Floors</span>
-      {levels.length === 0 && <span className="hint">Draw walls and a floor to see plans by floor</span>}
+    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.ws.arch")}>
+      <span className="lbl">{t("wsstrip.floors")}</span>
+      {levels.length === 0 && <span className="hint">{t("wsstrip.noFloors")}</span>}
       {levels.map((z, i) => (
         <button
           key={i}
           className={at === i ? "on" : ""}
-          title={`Floor plan: cut 4 ft above this floor and look down`}
+          title={t("wsstrip.floorPlanTip")}
           onClick={() => {
             api.current?.planCut(z + 1.22);
             api.current?.view("top");
@@ -92,33 +95,33 @@ function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
             setAt(i);
           }}
         >
-          {FLOOR_NAMES[i] ?? `Floor ${i + 1}`}
+          {FLOOR_NAMES[i] ? t(FLOOR_NAMES[i]) : t("wsstrip.floorN").replace("{n}", () => String(String(i + 1)))}
         </button>
       ))}
       <button
         className={section ? "" : "on"}
-        title="The whole building in 3D"
+        title={t("wsstrip.whole3dTip")}
         onClick={() => {
           api.current?.clearSection();
           setSection(false);
           api.current?.view("iso");
         }}
       >
-        3D
+        {t("wsstrip.floorN3d")}
       </button>
       <span className="sep" />
-      <span className="lbl">Drawings</span>
-      <button onClick={actions.blueprint} title="Every floor plan and four elevations, on blueprint sheets">
-        Blueprint…
+      <span className="lbl">{t("wsstrip.drawings")}</span>
+      <button onClick={actions.blueprint} title={t("wsstrip.blueprintTip")}>
+        {t("wsstrip.blueprint")}
       </button>
-      <button onClick={actions.layout} title="Open in Layout: saved pages of plans, elevations and views, to scale">
-        Layout
+      <button onClick={actions.layout} title={t("wsstrip.layoutTip")}>
+        {t("wsstrip.layout")}
       </button>
-      <button onClick={actions.sheets} title="A quick PDF of sheets: pick views, print">
-        Sheets…
+      <button onClick={actions.sheets} title={t("wsstrip.sheetsTip")}>
+        {t("wsstrip.sheets")}
       </button>
-      <button onClick={actions.location} title="Real terrain and map around the site; drives the real sun">
-        Site…
+      <button onClick={actions.location} title={t("wsstrip.siteTip")}>
+        {t("wsstrip.site")}
       </button>
       <span className="sep" />
       <SettingPicker scene={scene} run={run} />
@@ -129,16 +132,17 @@ function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
 const DESIGN_ACTIONS = /^(Solid: |Bevel|Round|Divide|Slice|Intersect Faces|Flip Along)/;
 
 function DesignStrip({ scene, sel, setSel, run, api }: Props) {
-  const items = contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane() ?? undefined).filter((i) => i.label && DESIGN_ACTIONS.test(i.label));
+  const { t } = useLocale();
+  const items = contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane() ?? undefined, undefined, undefined, undefined, undefined, t).filter((i) => i.label && DESIGN_ACTIONS.test(i.label));
   const solids = sel.groups.length + sel.instances.length;
-  const hint = sel.edges.length ? "" : solids === 1 ? "Select a second solid to combine them, or edges on it to bevel or round" : "Select two solids to combine them, or edges to bevel or round";
+  const hint = sel.edges.length ? "" : solids === 1 ? t("wsstrip.hint.second") : t("wsstrip.hint.two");
   return (
-    <div className="ws-strip" role="toolbar" aria-label="Design">
-      <span className="lbl">Shape</span>
+    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.ws.design")}>
+      <span className="lbl">{t("wsstrip.shape")}</span>
       {items.length === 0 && <span className="hint">{hint}</span>}
       {items.map((i) => (
-        <button key={i.label} onClick={() => i.run?.()} title={i.label}>
-          {i.label!.replace(/^Solid: /, "").replace(/ \(first cuts second(, kept)?\)/, "")}
+        <button key={i.label} onClick={() => i.run?.()} title={i.labelId ? t(i.labelId) : i.label}>
+          {i.short ? t(i.short) : i.labelId ? t(i.labelId) : i.label!.replace(/^Solid: /, "").replace(/ \(first cuts second(, kept)?\)/, "")}
         </button>
       ))}
     </div>
@@ -146,11 +150,12 @@ function DesignStrip({ scene, sel, setSel, run, api }: Props) {
 }
 
 function PrevizStrip({ scene, run, api, actions }: Props) {
+  const { t } = useLocale();
   const [on, setOn] = useState<string | null>(null);
   return (
-    <div className="ws-strip" role="toolbar" aria-label="Previz">
-      <span className="lbl">Scenes</span>
-      {scene.views.length === 0 && <span className="hint">Frame a shot, then add it as a scene</span>}
+    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.ws.previz")}>
+      <span className="lbl">{t("wsstrip.scenes")}</span>
+      {scene.views.length === 0 && <span className="hint">{t("wsstrip.noScenes")}</span>}
       {scene.views.map((v) => (
         <button
           key={v.name}
@@ -164,25 +169,25 @@ function PrevizStrip({ scene, run, api, actions }: Props) {
         </button>
       ))}
       <button
-        title="Save the current camera as a scene"
+        title={t("wsstrip.saveSceneTip")}
         onClick={async () => {
-          const name = await ask("Name this scene", `Scene ${scene.views.length + 1}`);
+          const name = await ask(t("wsstrip.nameScene"), t("wsstrip.sceneDefault").replace("{n}", () => String(String(scene.views.length + 1))));
           if (name && api.current) {
             const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...actions.sceneProps() });
             if (r.ok) setOn(name);
           }
         }}
       >
-        + Scene
+        {t("wsstrip.addScene")}
       </button>
       <span className="sep" />
       <SettingPicker scene={scene} run={run} />
       <span className="sep" />
-      <button onClick={actions.animation} title="Turntables, walkthroughs, scene glides and sun studies, exported as video">
-        Timeline
+      <button onClick={actions.animation} title={t("wsstrip.timelineTip")}>
+        {t("wsstrip.timeline")}
       </button>
-      <button className="on" onClick={actions.render} title="Photoreal: sun, sky, soft shadows, reflections">
-        Render…
+      <button className="on" onClick={actions.render} title={t("wsstrip.renderTip")}>
+        {t("menu.render")}
       </button>
     </div>
   );

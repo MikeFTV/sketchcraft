@@ -7,6 +7,7 @@ import french from "./locale-fr";
 import spanish from "./locale-es";
 import german from "./locale-de";
 import portuguese from "./locale-pt";
+import japanese from "./locale-ja";
 
 type Catalog = Readonly<Record<string, string | null>>;
 
@@ -16,6 +17,7 @@ export const LANGUAGE_TABLE = {
   es: { name: "Español", tag: "es", catalog: spanish as Catalog },
   fr: { name: "Français", tag: "fr", catalog: french as Catalog },
   it: { name: "Italiano", tag: "it", catalog: italian as Catalog },
+  ja: { name: "日本語", tag: "ja", catalog: japanese as Catalog },
   pt: { name: "Português", tag: "pt-BR", catalog: portuguese as Catalog },
   zh: { name: "简体中文", tag: "zh-Hans", catalog: chinese as Catalog },
 } as const;

@@ -6,6 +6,7 @@
 // ("file.save", "tool:line", "view.xray"), so the key shown beside the item is whatever the person has set.
 
 import { WORKSPACES } from "./workspace";
+import { WHEEL_MODES } from "./viewport/wheel";
 import { LANGUAGE_IDS, LANGUAGE_TABLE } from "./languages";
 
 /** one item of a menu */
@@ -118,7 +119,7 @@ export const MENUS: Menu[] = [
     id: "view",
     label: "menu.view",
     items: [
-      { label: "menu.workspaces", items: [...WORKSPACES.map((w): MenuItem => ({ id: `ws.${w.id}`, text: w.name, kind: "radio" }))] },
+      { label: "menu.workspaces", items: [...WORKSPACES.map((w): MenuItem => ({ id: `ws.${w.id}`, label: `app.ws.${w.id}.name`, kind: "radio" }))] },
       { label: "menu.faceStyle", items: FACE_STYLES.map((f) => act(`view.face.${f}`, `menu.face.${f}`, "radio")) },
       { label: "menu.background", items: BACKGROUNDS.map((b) => act(`view.bg.${b}`, `menu.bg.${b}`, "radio")) },
       SEP,
@@ -143,6 +144,7 @@ export const MENUS: Menu[] = [
       act("view.panel.left", "menu.leftPanel", "check"),
       act("view.panel.right", "menu.rightPanel", "check"),
       { label: "menu.toolbarLayout", items: LAYOUTS.map((l) => act(`view.layout.${l}`, `menu.layout.${l}`, "radio")) },
+      { label: "menu.scrollWheel", items: WHEEL_MODES.map((m) => act(`view.wheel.${m}`, `menu.wheel.${m}`, "radio")) },
       act("view.customize", "menu.customizeWs"),
       SEP,
       act("win.themes", "menu.themes"),
@@ -229,6 +231,8 @@ export const MENUS: Menu[] = [
       act("tools.printcheck", "menu.printCheck"),
       act("tools.cutplan", "menu.cutPlan"),
       { label: "menu.joinery", items: [act("tools.dado", "menu.dado"), act("tools.rabbet", "menu.rabbet"), act("tools.tenon", "menu.tenon")] },
+      // Solid Tools (SketchUp's Tools menu): with two solids picked it runs on them; otherwise click one, then the other
+      { label: "menu.solidTools", items: [act("tools.solid.outer_shell", "menu.solid.outerShell"), act("tools.solid.union", "menu.solid.union"), act("tools.solid.intersect", "menu.solid.intersect"), act("tools.solid.subtract", "menu.solid.subtract"), act("tools.solid.trim", "menu.solid.trim"), act("tools.solid.split", "menu.solid.split")] },
       SEP,
       act("tools.makefaces", "menu.makeFaces"),
       act("tools.flatten", "menu.flatten"),

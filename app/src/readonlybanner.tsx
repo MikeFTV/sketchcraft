@@ -2,6 +2,7 @@
 // core/src/format.rs). This bar says so for as long as it stays that way: a toast would be gone in seconds.
 import { useEffect, useState } from "react";
 import { exec } from "./engine";
+import { staticT } from "./boundary";
 
 export const READ_ONLY_NOTICE = "Saved by a newer SketchCraft — update to edit. You can look, but changes won't be saved here.";
 
@@ -27,7 +28,7 @@ export function ReadOnlyBanner() {
   if (!why) return null;
   return (
     <div className="readonly-bar" role="status" data-testid="read-only-notice" title={why.join("; ")}>
-      {READ_ONLY_NOTICE}
+      {staticT("readonly.notice")}
     </div>
   );
 }

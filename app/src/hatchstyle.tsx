@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { exec, type Reply } from "./engine";
 import { hatchLabel, importName, patOnly, swatchPath, type HatchPatternInfo, type HatchUseInfo } from "./hatchswatch";
 import { PEN_WEIGHTS, penLabel } from "./linestyle";
+import { useLocale } from "./locale";
 
 /** A pattern drawn over a small box, or a tint when it's too fine to draw that small. */
 export function HatchSwatch({ pattern, hatch, w, h, pxPerMm }: { pattern?: HatchPatternInfo; hatch?: HatchUseInfo | null; w: number; h: number; pxPerMm: number }) {
@@ -32,6 +33,7 @@ async function loadPatterns(): Promise<HatchPatternInfo[]> {
  * plain dark fill). `run` sends a command and refreshes the scene.
  */
 export function HatchControls({ tag, value, run }: { tag: string; value: HatchUseInfo | null | undefined; run: (c: Record<string, unknown>) => Promise<Reply> }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [patterns, setPatterns] = useState<HatchPatternInfo[]>(cache ?? []);
   const [note, setNote] = useState("");
@@ -47,7 +49,7 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
   const pat = patterns.find((p) => p.name.toLowerCase() === value?.pattern?.toLowerCase());
   const set = async (h: Record<string, unknown>) => {
     const r = await run({ cmd: "tag_style", tag, hatch: h });
-    setNote(r.ok ? "" : String(r.error ?? "That didn't work"));
+    setNote(r.ok ? "" : String(r.error ?? t("panel.didntwork")));
   };
   const importPat = async (f: File) => {
     const text = await f.text();
@@ -55,7 +57,7 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
     const found = (peek.patterns as HatchPatternInfo[] | undefined) ?? [];
     const warnings = (peek.warnings as string[] | undefined) ?? [];
     if (!found.length) {
-      setNote(`No pattern could be read from ${f.name}${warnings.length ? `: ${warnings[0]}` : ""}`);
+      setNote(warnings.length ? t("hatch.err.none.warn").replace("{file}", () => String(f.name)).replace("{warning}", () => String(warnings[0])) : t("hatch.err.none").replace("{file}", () => String(f.name)));
       return;
     }
     const builtins = patterns.filter((p) => p.builtin).map((p) => p.name);
@@ -68,42 +70,44 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
     }
     setPatterns(await loadPatterns());
     if (kept.length && !value) await set({ pattern: kept[0] });
-    setNote(kept.length ? `Imported ${kept.length} pattern${kept.length > 1 ? "s" : ""} from ${f.name}: ${kept.slice(0, 6).join(", ")}${kept.length > 6 ? "…" : ""}${warnings.length ? ` (${warnings.length} line${warnings.length > 1 ? "s" : ""} skipped)` : ""}` : `Nothing from ${f.name} could be kept`);
+    const names = `${kept.slice(0, 6).join(", ")}${kept.length > 6 ? "…" : ""}`;
+    const skipped = warnings.length ? ` ${t(warnings.length > 1 ? "hatch.skipped.many" : "hatch.skipped.one").replace("{n}", () => String(String(warnings.length)))}` : "";
+    setNote(kept.length ? t(kept.length > 1 ? "hatch.imported.many" : "hatch.imported.one").replace("{n}", () => String(String(kept.length))).replace("{file}", () => String(f.name)).replace("{names}", () => String(names)) + skipped : t("hatch.nothing").replace("{file}", () => String(f.name)));
   };
   const id = `hatch-${tag.replace(/[^a-z0-9]/gi, "_")}`;
   return (
     <span className="hatchstyle">
       <button
         className="rowbtn hatch-btn"
-        aria-label={`Hatch of tag ${tag}`}
+        aria-label={t("hatch.aria").replace("{tag}", () => String(tag))}
         aria-expanded={open}
         aria-controls={id}
-        title={`Hatch: how ${tag}'s cut walls are filled in plans and sections. Now: ${hatchLabel(value)}`}
+        title={t("hatch.tip").replace("{tag}", () => String(tag)).replace("{now}", () => String(hatchLabel(value, t)))}
         onClick={() => setOpen(!open)}
       >
-        {value ? <HatchSwatch pattern={pat} hatch={value} w={26} h={14} pxPerMm={2} /> : <span className="hatch-none">Hatch</span>}
+        {value ? <HatchSwatch pattern={pat} hatch={value} w={26} h={14} pxPerMm={2} /> : <span className="hatch-none">{t("hatch.btn")}</span>}
       </button>
       {open && (
-        <div className="hatch-editor" id={id} role="group" aria-label={`Hatch of ${tag}`}>
-          <p className="hint">Fills {tag}'s cut walls in plans and sections, on screen and on sheets. Sizes are paper mm at scale 1.</p>
+        <div className="hatch-editor" id={id} role="group" aria-label={t("hatch.group").replace("{tag}", () => String(tag))}>
+          <p className="hint">{t("hatch.hint").replace("{tag}", () => String(tag))}</p>
           <div className="hatch-row">
             <HatchSwatch pattern={pat} hatch={value ?? undefined} w={96} h={56} pxPerMm={3} />
-            <select className="units-select" aria-label={`Hatch pattern of tag ${tag}`} title="Pattern" value={value?.pattern ?? ""} onChange={(e) => void set({ pattern: e.target.value })}>
-              <option value="">None (solid fill)</option>
+            <select className="units-select" aria-label={t("hatch.pattern.aria").replace("{tag}", () => String(tag))} title={t("hatch.pattern.tip")} value={value?.pattern ?? ""} onChange={(e) => void set({ pattern: e.target.value })}>
+              <option value="">{t("hatch.pattern.none")}</option>
               {patterns.map((p) => (
                 <option key={p.name} value={p.name} title={p.desc}>
-                  {p.builtin ? p.name : `${p.name} (imported)`}
+                  {p.builtin ? p.name : t("hatch.pattern.imported").replace("{name}", () => String(p.name))}
                 </option>
               ))}
             </select>
           </div>
           {value && (
             <div className="hatch-row">
-              <label className="swatch-in" title="Hatch colour">
+              <label className="swatch-in" title={t("hatch.color.tip")}>
                 <span style={{ background: value.color }} />
-                <input type="color" aria-label={`Hatch colour of tag ${tag}`} value={value.color} onChange={(e) => void set({ color: e.target.value })} />
+                <input type="color" aria-label={t("hatch.color.aria").replace("{tag}", () => String(tag))} value={value.color} onChange={(e) => void set({ color: e.target.value })} />
               </label>
-              <select className="units-select" aria-label={`Hatch line weight of tag ${tag}`} title="Hatch line weight: pen width on paper" value={String(value.weight_mm)} onChange={(e) => void set({ weight_mm: Number(e.target.value) })}>
+              <select className="units-select" aria-label={t("hatch.weight.aria").replace("{tag}", () => String(tag))} title={t("hatch.weight.tip")} value={String(value.weight_mm)} onChange={(e) => void set({ weight_mm: Number(e.target.value) })}>
                 {!PEN_WEIGHTS.includes(value.weight_mm) && <option value={String(value.weight_mm)}>{penLabel(value.weight_mm)}</option>}
                 {PEN_WEIGHTS.map((p) => (
                   <option key={p} value={String(p)}>
@@ -111,27 +115,27 @@ export function HatchControls({ tag, value, run }: { tag: string; value: HatchUs
                   </option>
                 ))}
               </select>
-              <NumberBox label={`Hatch scale of tag ${tag}`} title="Scale: 2 makes the pattern twice as big" value={value.scale} min={0.01} max={1000} step={0.25} onCommit={(v) => void set({ scale: v })} />
-              <NumberBox label={`Hatch angle of tag ${tag}`} title="Angle in degrees, counter-clockwise" value={value.angle} min={-360} max={360} step={15} suffix="°" onCommit={(v) => void set({ angle: v })} />
-              <select className="units-select" aria-label={`Hatch scale mode of tag ${tag}`} title="Paper: the pattern is the same size on every drawing. Model: it is real size (a 1:100 drawing shows it half as big as 1:50)" value={value.scale_mode} onChange={(e) => void set({ scale_mode: e.target.value })}>
-                <option value="paper">Paper size</option>
-                <option value="model">Model size</option>
+              <NumberBox label={t("hatch.scale.aria").replace("{tag}", () => String(tag))} title={t("hatch.scale.tip")} value={value.scale} min={0.01} max={1000} step={0.25} onCommit={(v) => void set({ scale: v })} />
+              <NumberBox label={t("hatch.angle.aria").replace("{tag}", () => String(tag))} title={t("hatch.angle.tip")} value={value.angle} min={-360} max={360} step={15} suffix="°" onCommit={(v) => void set({ angle: v })} />
+              <select className="units-select" aria-label={t("hatch.mode.aria").replace("{tag}", () => String(tag))} title={t("hatch.mode.tip")} value={value.scale_mode} onChange={(e) => void set({ scale_mode: e.target.value })}>
+                <option value="paper">{t("hatch.mode.paper")}</option>
+                <option value="model">{t("hatch.mode.model")}</option>
               </select>
             </div>
           )}
           <div className="hatch-row">
-            <button className="btn small ghost" onClick={() => file.current?.click()} title="Load patterns from an AutoCAD .pat file; they are kept in this model">
-              Import .pat…
+            <button className="btn small ghost" onClick={() => file.current?.click()} title={t("hatch.import.tip")}>
+              {t("hatch.import")}
             </button>
-            <select className="units-select" aria-label="Units of the .pat file" title="What a .pat file's numbers mean when it doesn't say: AutoCAD's acadiso.pat is millimetres, acad.pat is inches" value={units} onChange={(e) => setUnits(e.target.value as "mm" | "inch")}>
-              <option value="mm">File in mm</option>
-              <option value="inch">File in inches</option>
+            <select className="units-select" aria-label={t("hatch.units.aria")} title={t("hatch.units.tip")} value={units} onChange={(e) => setUnits(e.target.value as "mm" | "inch")}>
+              <option value="mm">{t("hatch.units.mm")}</option>
+              <option value="inch">{t("hatch.units.inch")}</option>
             </select>
             <input
               ref={file}
               type="file"
               accept=".pat,text/plain"
-              aria-label="Import a .pat file"
+              aria-label={t("hatch.file.aria")}
               hidden
               onChange={(e) => {
                 const f = e.target.files?.[0];
