@@ -11,16 +11,101 @@ use anyhow::{bail, Result};
 use glam::DVec3;
 use std::collections::{BTreeSet, HashMap};
 
+/// Edges by their ends, and the faces using each side and each corner, kept true while one command edits many parts of
+/// a model (each edit through here keeps them up to date), so it doesn't go over the whole model for each part.
+struct Mesh {
+    ends: HashMap<(Id, Id), Id>,
+    sides: HashMap<(Id, Id), Vec<Id>>,
+    corners: HashMap<Id, u32>,
+}
+
+impl Mesh {
+    fn of(m: &Model) -> Mesh {
+        let mut ends = HashMap::new();
+        for (&id, e) in &m.edges {
+            ends.entry(key(e.a, e.b)).or_insert(id);
+        }
+        let mut mesh = Mesh { ends, sides: HashMap::new(), corners: HashMap::new() };
+        for (&id, f) in &m.faces {
+            mesh.add_face(id, f);
+        }
+        mesh
+    }
+
+    fn add_face(&mut self, id: Id, f: &crate::model::Face) {
+        let mut seen: std::collections::HashSet<Id> = Default::default();
+        for l in f.loops() {
+            for (a, b) in crate::model::pairs(l) {
+                let users = self.sides.entry(key(a, b)).or_default();
+                if !users.contains(&id) {
+                    users.push(id);
+                }
+                if seen.insert(a) {
+                    *self.corners.entry(a).or_default() += 1;
+                }
+            }
+        }
+    }
+
+    fn remove_face(&mut self, id: Id, f: &crate::model::Face) {
+        let mut seen: std::collections::HashSet<Id> = Default::default();
+        for l in f.loops() {
+            for (a, b) in crate::model::pairs(l) {
+                if let Some(users) = self.sides.get_mut(&key(a, b)) {
+                    users.retain(|&u| u != id);
+                }
+                if seen.insert(a) {
+                    if let Some(c) = self.corners.get_mut(&a) {
+                        *c = c.saturating_sub(1);
+                    }
+                }
+            }
+        }
+    }
+
+    fn users(&self, a: Id, b: Id) -> usize {
+        self.sides.get(&key(a, b)).map_or(0, |u| u.len())
+    }
+
+    /// `Model::edge`: the edge between `a` and `b`, made if there is none.
+    fn edge(&mut self, m: &mut Model, a: Id, b: Id) -> Id {
+        if let Some(&id) = self.ends.get(&key(a, b)) {
+            return id;
+        }
+        let id = m.new_id();
+        let group = m.vertices[&a].group;
+        m.edges.insert(id, crate::model::Edge { a, b, group, ..Default::default() });
+        self.ends.insert(key(a, b), id);
+        id
+    }
+
+    /// `Model::insert_face`.
+    fn insert_face(&mut self, m: &mut Model, face: crate::model::Face) -> Id {
+        for l in face.loops().cloned().collect::<Vec<_>>() {
+            for (a, b) in crate::model::pairs(&l) {
+                self.edge(m, a, b);
+            }
+        }
+        let id = m.new_id();
+        self.add_face(id, &face);
+        m.faces.insert(id, face);
+        id
+    }
+}
+
 /// Most loops one `insert_loop` makes.
 pub const MAX_LOOPS: usize = 64;
 
 /// The strip of quads across `edge`: the ring's edges, each as (from, to) so that the cuts at the same fraction line up,
 /// and whether it closes on itself.
-fn strip(m: &Model, edge: Id) -> Result<(Vec<(Id, Id)>, bool)> {
+fn strip(m: &Model, edge: Id) -> Result<(Vec<(Id, Id)>, bool, Vec<Id>)> {
     let Some(e) = m.edges.get(&edge) else { bail!("{edge} isn't an edge: pick an edge to insert a loop across") };
     let t = Topo::of(m, e.group);
     let first = (e.a, e.b);
     let mut sides: [Vec<(Id, Id)>; 2] = [vec![], vec![]];
+    // the quad between each side and the one before it (the first: between it and `first`)
+    let mut quads: [Vec<Id>; 2] = [vec![], vec![]];
+    let mut closing = None;
     let mut closed = false;
     for (side, &f0) in t.faces_of(edge).iter().enumerate().take(2) {
         let (mut cur, mut f) = (first, f0);
@@ -36,12 +121,14 @@ fn strip(m: &Model, edge: Id) -> Result<(Vec<(Id, Id)>, bool)> {
             let Some(&next_id) = t.by_ends.get(&key(next.0, next.1)) else { break };
             if next_id == edge {
                 closed = true;
+                closing = Some(f);
                 break;
             }
             if sides.iter().flatten().any(|s| key(s.0, s.1) == key(next.0, next.1)) {
                 break;
             }
             sides[side].push(next);
+            quads[side].push(f);
             let fs = t.faces_of(next_id);
             let Some(&nf) = fs.iter().find(|&&x| x != f) else { break };
             if fs.len() != 2 {
@@ -55,13 +142,18 @@ fn strip(m: &Model, edge: Id) -> Result<(Vec<(Id, Id)>, bool)> {
         }
     }
     let [after, before] = sides;
+    let [qa, qb] = quads;
     let mut ring: Vec<(Id, Id)> = before.into_iter().rev().collect();
     ring.push(first);
     ring.extend(after);
+    // quad k lies between ring[k] and ring[k + 1] (the last, when closed, between the last and the first)
+    let mut faces: Vec<Id> = qb.into_iter().rev().collect();
+    faces.extend(qa);
+    faces.extend(closing);
     if ring.len() < 2 {
         bail!("no strip of four-sided faces runs across edge {edge}: Insert Loop cuts across quads (a cylinder's sides, a box's sides, a grid)");
     }
-    Ok((ring, closed))
+    Ok((ring, closed, faces))
 }
 
 impl Model {
@@ -81,35 +173,143 @@ impl Model {
             Some(_) => bail!("give either t (one loop at that fraction) or count (that many evenly spaced), not both"),
             None => (1..=count).map(|k| k as f64 / (count + 1) as f64).collect(),
         };
-        let (ring, closed) = strip(self, edge)?;
+        let (ring, closed, quads) = strip(self, edge)?;
         let group = self.edges[&edge].group;
         // where each cut crosses each edge, worked out before anything moves
         let pts: Vec<Vec<DVec3>> = ring.iter().map(|&(a, b)| {
             let (pa, pb) = (self.p(a), self.p(b));
             ts.iter().map(|&t| pa + (pb - pa) * t).collect()
         }).collect();
+        let n = ring.len();
+        let spans = if closed { n } else { n - 1 };
+        if quads.len() != spans {
+            bail!("the strip of faces across edge {edge} isn't a clean run of quads, so no loop was inserted");
+        }
         let was = self.active_group;
         self.active_group = group;
         let r = self.keep_closed(|m| {
-            for row in &pts {
-                for &p in row {
-                    m.vertex_on(p);
+            let mut mesh = Mesh::of(m);
+            let mut look = crate::model::Lookup::default();
+            // the new points: each splits its ring edge (the piece still running on to the far end)
+            let mut at: Vec<Vec<Id>> = Vec::with_capacity(n);
+            for (i, &(a, b)) in ring.iter().enumerate() {
+                m.check_deadline()?;
+                let mut row = Vec::with_capacity(ts.len());
+                let mut from = a;
+                for &p in &pts[i] {
+                    let v = match look.vertex(m, p, group)? {
+                        Some(v) => v,
+                        None => {
+                            let v = m.new_id();
+                            m.vertices.insert(v, crate::model::Vertex { p, group });
+                            m.split_edge_at(&mut mesh, from, b, v);
+                            v
+                        }
+                    };
+                    row.push(v);
+                    from = v;
                 }
+                at.push(row);
             }
+            // the cuts: across each quad of the strip, between the new points on its two sides
             let mut made = vec![];
-            let n = ring.len();
-            let spans = if closed { n } else { n - 1 };
             for i in 0..spans {
+                m.check_deadline()?;
                 let j = (i + 1) % n;
+                let mut parts = vec![quads[i]];
                 for k in 0..ts.len() {
-                    let r = m.draw_line(pts[i][k], pts[j][k])?;
-                    made.extend(r.edges);
+                    let (u, w) = (at[i][k], at[j][k]);
+                    if u == w {
+                        continue;
+                    }
+                    let Some((pi, ia, ib)) = parts.iter().enumerate().find_map(|(pi, f)| {
+                        let o = &m.faces.get(f)?.outer;
+                        Some((pi, o.iter().position(|&v| v == u)?, o.iter().position(|&v| v == w)?))
+                    }) else {
+                        bail!("a loop couldn't be cut across face {} cleanly, so none was inserted", quads[i]);
+                    };
+                    let len = m.faces[&parts[pi]].outer.len();
+                    if (ia + 1) % len == ib || (ib + 1) % len == ia {
+                        bail!("a loop couldn't be cut across face {} cleanly, so none was inserted", quads[i]);
+                    }
+                    made.push(mesh.edge(m, u, w));
+                    let (f1, f2) = m.split_face_at(&mut mesh, parts[pi], ia, ib);
+                    parts[pi] = f1;
+                    parts.push(f2);
                 }
             }
             Ok(made)
         });
         self.active_group = was;
         r
+    }
+}
+
+impl Model {
+    /// `split_edge` for the edge from `a` to `b`, at the new point `v` (already in `vertices`), and in the faces that
+    /// use it, found through `mesh`.
+    fn split_edge_at(&mut self, mesh: &mut Mesh, a: Id, b: Id, v: Id) {
+        let Some(eid) = mesh.ends.remove(&key(a, b)) else { return };
+        let Some(e) = self.edges.remove(&eid) else { return };
+        if !self.sheet_items.is_empty() {
+            let (pa, pb) = (self.p(e.a), self.p(e.b));
+            let ab = pb - pa;
+            let t = if ab.length_squared() > 0.0 { (self.p(v) - pa).dot(ab) / ab.length_squared() } else { 0.5 };
+            self.note_remap(false, || crate::anchors::Remap::Split { a: e.a, b: e.b, v, t });
+        }
+        for (x, y) in [(e.a, v), (v, e.b)] {
+            let id = mesh.edge(self, x, y);
+            let ne = self.edges.get_mut(&id).unwrap();
+            ne.soft = e.soft;
+            ne.hidden = e.hidden;
+        }
+        let users = mesh.sides.remove(&key(a, b)).unwrap_or_default();
+        for f in users {
+            let Some(face) = self.faces.get_mut(&f) else { continue };
+            for l in std::iter::once(&mut face.outer).chain(face.holes.iter_mut()) {
+                let n = l.len();
+                if let Some(i) = (0..n).find(|&i| key(l[i], l[(i + 1) % n]) == key(a, b)) {
+                    l.insert(i + 1, v);
+                }
+            }
+            for s in [key(a, v), key(v, b)] {
+                mesh.sides.entry(s).or_default().push(f);
+            }
+            *mesh.corners.entry(v).or_default() += 1;
+        }
+    }
+
+    /// `split_face` along the chord between outer-loop positions `ia` and `ib`, keeping `mesh` true.
+    fn split_face_at(&mut self, mesh: &mut Mesh, fid: Id, ia: usize, ib: usize) -> (Id, Id) {
+        let f = self.faces[&fid].clone();
+        let n = f.outer.len();
+        let walk = |from: usize, to: usize| -> Vec<Id> {
+            let mut l = vec![];
+            let mut i = from;
+            loop {
+                l.push(f.outer[i]);
+                if i == to {
+                    break;
+                }
+                i = (i + 1) % n;
+            }
+            l
+        };
+        let (l1, l2) = (walk(ia, ib), walk(ib, ia));
+        let normal = self.normal(fid);
+        let (u, v) = crate::geom::basis(normal);
+        let poly1 = crate::geom::to2d(&self.pts(&l1), u, v);
+        let (mut h1, mut h2) = (vec![], vec![]);
+        for h in &f.holes {
+            let q = crate::geom::to2d(&[self.p(h[0])], u, v)[0];
+            if crate::geom::inside(q, &poly1) { h1.push(h.clone()) } else { h2.push(h.clone()) }
+        }
+        mesh.remove_face(fid, &f);
+        let first = crate::model::Face { outer: l1, holes: h1, uv: None, uv2: None, ..f.clone() };
+        mesh.add_face(fid, &first);
+        self.faces.insert(fid, first);
+        let other = mesh.insert_face(self, crate::model::Face { outer: l2, holes: h2, uv: None, uv2: None, ..f });
+        (fid, other)
     }
 }
 
@@ -147,21 +347,18 @@ impl Model {
         let regions: Vec<Vec<Id>> = if individual { uniq.iter().map(|&f| vec![f]).collect() } else { vec![uniq.clone()] };
         self.keep_closed(|m| {
             let mut borders = vec![];
+            let mut mesh = Mesh::of(m);
             for r in &regions {
-                borders.extend(m.inset_region(r, distance, depth)?);
+                borders.extend(m.lift_region(&mut mesh, r, distance, depth, None)?);
             }
             Ok((uniq.clone(), borders))
         })
     }
 
-    /// Inset one region of faces lying in one plane (see `inset`). Returns the border faces.
-    fn inset_region(&mut self, region: &[Id], d: f64, depth: f64) -> Result<Vec<Id>> {
-        self.lift_region(region, d, depth, None)
-    }
-
     /// Move a region of faces by `depth` (inset first by `d` in their plane, when `along` is None; else straight along
     /// `along` with no inset, for extruding), with a wall of new faces on each edge of its outline. Returns the walls.
-    fn lift_region(&mut self, region: &[Id], d: f64, depth: f64, along: Option<DVec3>) -> Result<Vec<Id>> {
+    fn lift_region(&mut self, mesh: &mut Mesh, region: &[Id], d: f64, depth: f64, along: Option<DVec3>) -> Result<Vec<Id>> {
+        self.check_deadline()?;
         let n = along.unwrap_or_else(|| self.normal(region[0]));
         if n.length_squared() < 0.5 {
             bail!("face {} has no area to inset", region[0]);
@@ -236,7 +433,14 @@ impl Model {
         let inner: BTreeSet<Id> = region.iter().flat_map(|f| self.faces[f].loops().flatten().copied().collect::<Vec<_>>()).filter(|v| !moved.contains_key(v)).collect();
         if depth != 0.0 {
             // points inside the region ride along with it; they must belong to it alone
-            let outside = self.faces.iter().filter(|(k, _)| !region.contains(k)).any(|(_, f)| f.loops().flatten().any(|v| inner.contains(v)));
+            let mut mine: HashMap<Id, u32> = HashMap::new();
+            for f in region {
+                let own: std::collections::HashSet<Id> = self.faces[f].loops().flatten().copied().filter(|v| inner.contains(v)).collect();
+                for v in own {
+                    *mine.entry(v).or_default() += 1;
+                }
+            }
+            let outside = mine.iter().any(|(v, &c)| mesh.corners.get(v).copied().unwrap_or(0) > c);
             if outside {
                 bail!("a point inside these faces is also used by other faces, so they can't move by a depth: inset without a depth, or pick the faces around it too");
             }
@@ -261,6 +465,7 @@ impl Model {
         // the region's faces now run through the inner points
         for &f in region {
             let face = self.faces.get_mut(&f).unwrap();
+            mesh.remove_face(f, face);
             for l in std::iter::once(&mut face.outer).chain(face.holes.iter_mut()) {
                 for v in l.iter_mut() {
                     if let Some(&x) = w.get(v) {
@@ -272,16 +477,18 @@ impl Model {
             face.uv2 = None;
             face.vcol = None;
             let loops: Vec<Vec<Id>> = face.loops().cloned().collect();
+            mesh.add_face(f, face);
             for l in loops {
                 for (a, b) in crate::model::pairs(&l) {
-                    self.edge(a, b);
+                    mesh.edge(self, a, b);
                 }
             }
         }
         for (a, b) in inner_edges {
-            if let Some(e) = self.find_edge(a, b) {
-                if self.faces_using_edge(a, b).is_empty() {
+            if let Some(&e) = mesh.ends.get(&key(a, b)) {
+                if mesh.users(a, b) == 0 {
                     self.edges.remove(&e);
+                    mesh.ends.remove(&key(a, b));
                 }
             }
         }
@@ -293,7 +500,7 @@ impl Model {
                 let (a, b) = (lp[i], lp[(i + 1) % k]);
                 let src = &self.faces[&owner[&(a, b)]];
                 let face = crate::model::Face { outer: vec![a, b, w[&b], w[&a]], material: src.material.clone(), group, tex: src.tex.clone(), ..Default::default() };
-                made.push(self.insert_face(face));
+                made.push(mesh.insert_face(self, face));
             }
         }
         Ok(made)
@@ -371,8 +578,9 @@ impl Model {
         }
         self.keep_closed(|m| {
             let mut walls = vec![];
+            let mut mesh = Mesh::of(m);
             for (r, d) in regions.iter().zip(&dirs) {
-                walls.extend(m.lift_region(r, 0.0, distance, Some(d.normalize()))?);
+                walls.extend(m.lift_region(&mut mesh, r, 0.0, distance, Some(d.normalize()))?);
             }
             Ok(walls)
         })
@@ -399,7 +607,11 @@ impl Model {
     /// The points named by `ids` (points themselves, or the ends of edges), in the order given, each once.
     fn points_of(&self, ids: &[Id]) -> Result<Vec<Id>> {
         let mut out: Vec<Id> = vec![];
-        for &id in ids {
+        let mut seen: std::collections::HashSet<Id> = Default::default();
+        for (i, &id) in ids.iter().enumerate() {
+            if i % 1024 == 0 {
+                self.check_deadline()?;
+            }
             let add: Vec<Id> = if self.vertices.contains_key(&id) {
                 vec![id]
             } else if let Some(e) = self.edges.get(&id) {
@@ -410,7 +622,7 @@ impl Model {
                 bail!("{id} isn't a point, edge or face");
             };
             for v in add {
-                if !out.contains(&v) {
+                if seen.insert(v) {
                     out.push(v);
                 }
             }
@@ -604,18 +816,23 @@ impl Model {
         self.check_unlocked(ids)?;
         self.keep_sound(false, |m| {
             let (mut done, mut left) = (0, 0);
+            // which faces use each side: worked out once and kept true by `delete_with`, not looked up per edge
+            let mut users: Option<HashMap<(Id, Id), Vec<Id>>> = None;
             for &id in ids {
-                // an agent's or plugin's clock: each pick can cost a pass over every edge
+                // an agent's or plugin's clock
                 m.check_deadline()?;
                 if let Some(e) = m.edges.get(&id).cloned() {
-                    let fs = m.faces_using_edge(e.a, e.b);
+                    let ix = users.get_or_insert_with(|| m.side_users());
+                    let mut fs: Vec<Id> = ix.get(&(e.a.min(e.b), e.a.max(e.b))).into_iter().flatten().copied().filter(|f| m.faces.contains_key(f)).collect();
+                    fs.sort_unstable();
+                    fs.dedup();
                     let flat = fs.len() == 2 && m.normal(fs[0]).dot(m.normal(fs[1])) > 1.0 - 1e-9 && {
                         let n = m.normal(fs[0]);
                         let p0 = m.p(m.faces[&fs[0]].outer[0]);
                         m.faces[&fs[1]].outer.iter().all(|&v| (m.p(v) - p0).dot(n).abs() < 1e-6)
                     };
                     if flat {
-                        m.delete(&[id])?;
+                        m.delete_with(&[id], &mut users, false)?;
                         done += 1;
                     } else {
                         left += 1;
@@ -633,6 +850,8 @@ impl Model {
                         let nb = if e.a == id { e.b } else { e.a };
                         let to = m.p(nb);
                         m.merge_clusters(&[(vec![nb, id], to)]);
+                        // corners were renamed in the faces: the index of sides no longer matches
+                        users = None;
                         done += 1;
                     } else {
                         left += 1;
@@ -641,6 +860,7 @@ impl Model {
                     bail!("{id} isn't an edge or a point");
                 }
             }
+            m.gc();
             Ok((done, left))
         })
     }
@@ -651,9 +871,11 @@ pub const MAX_KNIFE_POINTS: usize = 1000;
 
 impl Model {
     /// The faces (in the open group) that `p` lies on, edges and corners included.
-    fn faces_at(&self, p: DVec3) -> Vec<Id> {
+    fn faces_at(&self, p: DVec3, look: &mut crate::model::Lookup) -> Vec<Id> {
         let g = self.active_group;
-        self.faces.iter().filter(|(_, f)| f.group == g && !f.hidden).filter_map(|(&k, f)| {
+        // only the faces whose boxes reach the point (the index keeps the model from being gone over for each point)
+        let near = look.faces_near(self, p, p).unwrap_or_else(|| self.faces.keys().copied().collect());
+        near.iter().filter_map(|k| self.faces.get_key_value(k)).filter(|(_, f)| f.group == g && !f.hidden).filter_map(|(&k, f)| {
             let outer = self.pts(&f.outer);
             let n = crate::geom::newell(&outer);
             if n.length_squared() < 0.5 || (p - outer[0]).dot(n).abs() > 1e-6 {
@@ -683,10 +905,10 @@ impl Model {
         }
         // each point's faces, worked out before anything is cut
         let mut on: Vec<Vec<Id>> = Vec::with_capacity(points.len());
+        let mut look = crate::model::Lookup::with_faces();
         for &p in points {
-            // each point is a look at every face: stop at the clock
             self.check_deadline()?;
-            on.push(self.faces_at(p));
+            on.push(self.faces_at(p, &mut look));
         }
         for (i, f) in on.iter().enumerate() {
             if f.is_empty() {
@@ -740,7 +962,7 @@ impl Model {
                     if k % 256 == 0 {
                         self.check_deadline()?;
                     }
-                    for (s, t) in self.sweep_cut(f, p, n.normalize(), u, along.length()) {
+                    for (s, t) in self.sweep_cut(f, p, n.normalize(), u, along.length(), &mut look) {
                         if !path.iter().any(|&(a, b)| (a.distance(s) < 1e-7 && b.distance(t) < 1e-7) || (a.distance(t) < 1e-7 && b.distance(s) < 1e-7)) {
                             extra.push((s, t));
                         }
@@ -761,7 +983,7 @@ impl Model {
 
     /// Where the plane through `p` with normal `n` cuts face `f` from one side of it to the other, within the band
     /// `0 < (x - p)·u < len`. Pieces that end inside the face (where the band stops) are left out.
-    fn sweep_cut(&self, f: Id, p: DVec3, n: DVec3, u: DVec3, len: f64) -> Vec<(DVec3, DVec3)> {
+    fn sweep_cut(&self, f: Id, p: DVec3, n: DVec3, u: DVec3, len: f64, look: &mut crate::model::Lookup) -> Vec<(DVec3, DVec3)> {
         let face = &self.faces[&f];
         let fn_ = self.normal(f);
         let line = fn_.cross(n);
@@ -797,7 +1019,7 @@ impl Model {
                 let (ka, kb) = ((a - p).dot(u), (b - p).dot(u));
                 let inside = |k: f64| k > -1e-7 && k < len + 1e-7;
                 // wholly within the band, with some length across it, and really inside the face
-                if inside(ka) && inside(kb) && (a - b).length() > 1e-7 && (ka - kb).abs() > 1e-7 && self.faces_at(mid).contains(&f) {
+                if inside(ka) && inside(kb) && (a - b).length() > 1e-7 && (ka - kb).abs() > 1e-7 && self.faces_at(mid, look).contains(&f) {
                     out.push((a, b));
                 }
             }

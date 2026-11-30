@@ -642,23 +642,35 @@ pub(crate) struct Lookup {
 }
 
 /// Faces by the cells their bounding boxes touch, so a new face is compared with the faces near it, not every face.
-#[derive(Default)]
+/// The cells start 4 m across and halve (down to 1 cm) when many faces crowd into one, so a part of tiny faces or a
+/// stack of thin ones is told apart too.
 struct FaceCells {
     to: Option<Id>,
+    cell: f64,
     cells: HashMap<[i64; 3], Vec<Id>>,
     /// faces too big to list in every cell they touch: always candidates
     big: Vec<Id>,
 }
 
+impl Default for FaceCells {
+    fn default() -> Self {
+        FaceCells { to: None, cell: Self::CELL, cells: HashMap::new(), big: Vec::new() }
+    }
+}
+
 impl FaceCells {
     const CELL: f64 = 4.0;
+    /// The smallest the cells get.
+    const MIN_CELL: f64 = 0.01;
+    /// How many faces one cell may list before the cells are halved.
+    const CROWDED: usize = 48;
     /// Most cells one face is listed in.
     const MAX_CELLS: i64 = 64;
     const PAD: f64 = 0.05;
 
-    fn range(lo: DVec3, hi: DVec3) -> ([i64; 3], [i64; 3]) {
-        let f = |p: DVec3| ((p - DVec3::splat(Self::PAD)) / Self::CELL).floor().to_array().map(|x| x as i64);
-        let g = |p: DVec3| ((p + DVec3::splat(Self::PAD)) / Self::CELL).floor().to_array().map(|x| x as i64);
+    fn range(&self, lo: DVec3, hi: DVec3) -> ([i64; 3], [i64; 3]) {
+        let f = |p: DVec3| ((p - DVec3::splat(Self::PAD)) / self.cell).floor().to_array().map(|x| x as i64);
+        let g = |p: DVec3| ((p + DVec3::splat(Self::PAD)) / self.cell).floor().to_array().map(|x| x as i64);
         (f(lo), g(hi))
     }
 
@@ -670,22 +682,36 @@ impl FaceCells {
 
     fn take_in(&mut self, m: &Model) {
         use std::ops::Bound::*;
-        for (&id, f) in m.faces.range((self.to.map_or(Unbounded, Excluded), Unbounded)) {
-            self.to = Some(id);
-            let Some((lo, hi)) = Self::bounds(m, f) else { continue };
-            let (a, b) = Self::range(lo, hi);
-            let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
-            if count > Self::MAX_CELLS {
-                self.big.push(id);
-                continue;
-            }
-            for x in a[0]..=b[0] {
-                for y in a[1]..=b[1] {
-                    for z in a[2]..=b[2] {
-                        self.cells.entry([x, y, z]).or_default().push(id);
+        loop {
+            let mut crowded = false;
+            for (&id, f) in m.faces.range((self.to.map_or(Unbounded, Excluded), Unbounded)) {
+                self.to = Some(id);
+                let Some((lo, hi)) = Self::bounds(m, f) else { continue };
+                let (a, b) = self.range(lo, hi);
+                let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
+                if count > Self::MAX_CELLS {
+                    self.big.push(id);
+                    continue;
+                }
+                for x in a[0]..=b[0] {
+                    for y in a[1]..=b[1] {
+                        for z in a[2]..=b[2] {
+                            let list = self.cells.entry([x, y, z]).or_default();
+                            list.push(id);
+                            crowded |= list.len() > Self::CROWDED;
+                        }
                     }
                 }
             }
+            // faces crowd into cells much bigger than they are: smaller cells, and everything listed again
+            if crowded && self.cell > Self::MIN_CELL {
+                self.cell = (self.cell / 2.0).max(Self::MIN_CELL);
+                self.to = None;
+                self.cells.clear();
+                self.big.clear();
+                continue;
+            }
+            return;
         }
     }
 }
@@ -707,7 +733,7 @@ impl Lookup {
     /// weld distance, so one search looks at a handful; this leaves room for millions of searches through dense spots.
     const LOOKS: u64 = 1 << 26;
 
-    fn vertex(&mut self, m: &Model, p: DVec3, group: Option<Id>) -> Result<Option<Id>> {
+    pub(crate) fn vertex(&mut self, m: &Model, p: DVec3, group: Option<Id>) -> Result<Option<Id>> {
         for (&id, v) in m.vertices.range(Self::after(self.vertices_to)) {
             self.cells.entry((v.group, Self::cell(v.p))).or_default().push((id, v.p));
             self.vertices_to = Some(id);
@@ -747,10 +773,10 @@ impl Lookup {
     }
 
     /// The faces whose boxes touch the box `lo`..`hi`, in id order (None when this Lookup doesn't index faces).
-    fn faces_near(&mut self, m: &Model, lo: DVec3, hi: DVec3) -> Option<Vec<Id>> {
+    pub(crate) fn faces_near(&mut self, m: &Model, lo: DVec3, hi: DVec3) -> Option<Vec<Id>> {
         let cells = self.faces.as_mut()?;
         cells.take_in(m);
-        let (a, b) = FaceCells::range(lo, hi);
+        let (a, b) = cells.range(lo, hi);
         let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
         let mut out: Vec<Id> = cells.big.clone();
         if count > FaceCells::MAX_CELLS {
@@ -2115,9 +2141,29 @@ impl Model {
     }
 
     pub fn delete(&mut self, ids: &[Id]) -> Result<()> {
+        self.delete_with(ids, &mut None, true)
+    }
+
+    /// The faces using each side (as (lower, higher) corner ids), for `delete_with`. Ids of faces since removed may
+    /// linger in a kept one; check them against `faces`.
+    pub(crate) fn side_users(&self) -> HashMap<(Id, Id), Vec<Id>> {
+        let mut ix: HashMap<(Id, Id), Vec<Id>> = HashMap::new();
+        for (&k, f) in &self.faces {
+            for l in f.loops() {
+                for (a, b) in pairs(l) {
+                    ix.entry((a.min(b), a.max(b))).or_default().push(k);
+                }
+            }
+        }
+        ix
+    }
+
+    /// `delete`, with the faces-by-side index in `by_edge` kept by the caller between calls (built when None and an edge
+    /// is deleted) so a command deleting one edge after another doesn't go over the model each time, and with `gc`
+    /// off to leave dropping unused points to the caller.
+    pub(crate) fn delete_with(&mut self, ids: &[Id], by_edge: &mut Option<HashMap<(Id, Id), Vec<Id>>>, gc: bool) -> Result<()> {
         self.check_unlocked(ids)?;
         // which faces use a line, found once when the first line is deleted (searching every face for each line made deleting many lines quadratic)
-        let mut by_edge: Option<HashMap<(Id, Id), Vec<Id>>> = None;
         let mut gone_groups: Vec<Id> = Vec::new();
         for (n, id) in ids.iter().enumerate() {
             if n % 256 == 0 {
@@ -2128,17 +2174,7 @@ impl Model {
             } else if let Some(e) = self.edges.remove(id) {
                 // deleting the edge between two faces lying flat together heals them into one, as in SketchUp;
                 // any other edge takes the faces that need it with it
-                let index = by_edge.get_or_insert_with(|| {
-                    let mut ix: HashMap<(Id, Id), Vec<Id>> = HashMap::new();
-                    for (&k, f) in &self.faces {
-                        for l in f.loops() {
-                            for (a, b) in pairs(l) {
-                                ix.entry((a.min(b), a.max(b))).or_default().push(k);
-                            }
-                        }
-                    }
-                    ix
-                });
+                let index = by_edge.get_or_insert_with(|| self.side_users());
                 let key = (e.a.min(e.b), e.a.max(e.b));
                 let users: Vec<Id> = index.get(&key).into_iter().flatten().copied().filter(|f| self.faces.contains_key(f)).collect();
                 let healed = if let [a, b] = users[..] { self.heal(a, b, key) } else { None };
@@ -2188,7 +2224,9 @@ impl Model {
             }
         }
         self.check_deadline()?;
-        self.gc();
+        if gc {
+            self.gc();
+        }
         Ok(())
     }
 
