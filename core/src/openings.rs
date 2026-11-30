@@ -30,6 +30,53 @@ fn along_rim(a: DVec3, b: DVec3, rim: &[DVec3]) -> bool {
     near(a) && near(b) && near((a + b) * 0.5)
 }
 
+/// The open ring at a component's base, in its own coordinates: a hole's mouth (SketchUp's bench dog hole, a socket).
+/// The edges lying on the component's z = 0 plane that only one of its faces uses, joined into one closed loop, with
+/// no face of the component on that plane. None if there's no such ring (a solid part has none), or more than one.
+pub fn open_rim(def: &Model) -> Option<Vec<DVec3>> {
+    use std::collections::HashMap;
+    let on = |v: Id| def.p(v).z.abs() < 1e-6;
+    if def.faces.values().any(|f| !f.outer.is_empty() && f.outer.iter().all(|&v| on(v))) {
+        return None;
+    }
+    let key = |a: Id, b: Id| if a < b { (a, b) } else { (b, a) };
+    let mut uses: HashMap<(Id, Id), usize> = HashMap::new();
+    for f in def.faces.values() {
+        for l in f.loops() {
+            for (a, b) in crate::model::pairs(l) {
+                *uses.entry(key(a, b)).or_default() += 1;
+            }
+        }
+    }
+    let rim: Vec<(Id, Id)> = def.edges.values().filter(|e| on(e.a) && on(e.b) && uses.get(&key(e.a, e.b)) == Some(&1)).map(|e| (e.a, e.b)).collect();
+    if rim.len() < 3 {
+        return None;
+    }
+    let mut next: HashMap<Id, Vec<Id>> = HashMap::new();
+    for &(a, b) in &rim {
+        next.entry(a).or_default().push(b);
+        next.entry(b).or_default().push(a);
+    }
+    // one loop: every corner has two rim edges, and walking round visits them all
+    if next.values().any(|v| v.len() != 2) {
+        return None;
+    }
+    let start = rim[0].0;
+    let (mut prev, mut at) = (start, rim[0].1);
+    let mut ring = vec![start];
+    while at != start {
+        if ring.len() > rim.len() {
+            return None;
+        }
+        ring.push(at);
+        let n = &next[&at];
+        let go = if n[0] == prev { n[1] } else { n[0] };
+        prev = at;
+        at = go;
+    }
+    (ring.len() == rim.len()).then(|| ring.iter().map(|&v| def.p(v)).collect())
+}
+
 /// The back outline of a component's geometry, in its own coordinates.
 pub fn back_outline(def: &Model) -> Option<Vec<DVec3>> {
     let mut best: Option<(f64, Vec<DVec3>)> = None;

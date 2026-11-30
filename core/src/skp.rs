@@ -341,15 +341,21 @@ impl<'a> Reader<'a> {
                 for v in &mut m {
                     *v = self.f64()?;
                 }
-                for _ in 0..2 {
+                let mut pins = vec![];
+                for side in 0..2 {
                     let n = self.u32()? as usize;
                     if n > 4096 {
                         return Err(Fail);
                     }
-                    self.skip(n * 32)?;
+                    for _ in 0..n {
+                        let pin = [self.f64()?, self.f64()?, self.f64()?, self.f64()?];
+                        if side == 0 {
+                            pins.push(pin);
+                        }
+                    }
                 }
                 self.skip(8)?;
-                self.tex = m.iter().all(|v| v.is_finite() && v.abs() < 1e9).then(|| Box::new(TexRec { m }));
+                self.tex = m.iter().all(|v| v.is_finite() && v.abs() < 1e9).then(|| Box::new(TexRec { m, pins }));
                 continue;
             }
             // a named set: its name, [key, type, value]... up to an empty key, a u32
@@ -841,14 +847,16 @@ pub struct SkpDim {
     pub layer: u32,
 }
 
-/// Where a face's picture sits (the face's CAttributeTexCoords). The first 9 doubles map a point of the face's
-/// plane, (a, b) in inches along SketchUp's axes for that plane (`texture_axes`), to the picture, in inches:
-/// [u, v, w] = a * m[0..3] + b * m[3..6] + m[6..9], u and v divided by w. (The rest of the record: the back's mapping,
+/// Where a face's picture sits (the face's CAttributeTexCoords). The first 9 doubles map a point of the picture, in
+/// inches, to the face's plane, (a, b) in inches along SketchUp's axes for that plane (`texture_axes`):
+/// [a, b, w] = u * m[0..3] + v * m[3..6] + m[6..9], a and b divided by w (`texture_map` goes back the other way). (The rest of the record: the back's mapping,
 /// and Position Texture's pins, the corners of one tile, which the mapping already holds.) Worked out from SketchUp 6
 /// and 8 furniture (#201): with these axes a plank's grain runs along the board on 89 of 98 of them.
 #[derive(Debug, Clone)]
 pub struct TexRec {
     pub m: [f64; 24],
+    /// the front's pins (Position Texture's): each [x, y, z, ?] in inches, in the face's definition
+    pub pins: Vec<[f64; 4]>,
 }
 
 #[derive(Debug, Clone)]
@@ -860,6 +868,8 @@ pub struct SkpFace {
     pub normal: DVec3,
     /// where the picture sits on the front (the file's 2D mapping; None: SketchUp's default place). See `texture_map`.
     pub map: Option<[f64; 9]>,
+    /// the file's whole texture record (mapping and pins), when it has one
+    pub tex: Option<Box<TexRec>>,
     /// its tag, by map index (0: the default)
     pub layer: u32,
 }
@@ -879,6 +889,35 @@ pub struct SkpFile {
     /// the tags drawing elements name, by map index: (name, hidden in SketchUp). Empty when the reader couldn't number
     /// them; the default tag (Layer0) isn't in it.
     pub layers: HashMap<u32, (String, bool)>,
+    /// where SketchUp's view stood when the file was saved (`camera`)
+    pub camera: Option<SkpCamera>,
+}
+
+/// SketchUp's camera as the file keeps it (inches): the view it opens on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkpCamera {
+    pub eye: DVec3,
+    pub target: DVec3,
+    pub up: DVec3,
+    /// the field of view, degrees (SketchUp's, up and down the view)
+    pub fov: f64,
+    pub perspective: bool,
+}
+
+/// The file's camera: the first CCamera after its class header (the model's own view; scenes keep theirs later).
+/// Its body is the eye, the target and the up direction (9 doubles, inches), two doubles, a perspective flag (a byte)
+/// and the field of view (a double), read from SketchUp 6, 7 and 8 and 2017 files (#343).
+fn camera(d: &[u8]) -> Option<SkpCamera> {
+    let at = class_headers(d).into_iter().find(|(_, n)| n == "CCamera")?.0;
+    let body = at + 6 + "CCamera".len();
+    let f = |k: usize| -> Option<f64> { Some(f64::from_le_bytes(d.get(body + k..body + k + 8)?.try_into().ok()?)) };
+    let v = |k: usize| -> Option<DVec3> { Some(DVec3::new(f(k)?, f(k + 8)?, f(k + 16)?)) };
+    let (eye, target, up) = (v(0)?, v(24)?, v(48)?);
+    let fov = f(89)?;
+    let perspective = *d.get(body + 88)? == 1;
+    let sane = |p: DVec3| p.is_finite() && p.abs().max_element() < 1e7;
+    let ok = sane(eye) && sane(target) && eye.distance(target) > 1e-6 && up.is_finite() && (up.length() - 1.0).abs() < 1e-3 && (1.0..=170.0).contains(&fov);
+    ok.then_some(SkpCamera { eye, target, up, fov, perspective })
 }
 
 /// A placement's transform as the file stores it: the basis as three rows (checked on a 2016 file: read as columns, a
@@ -950,7 +989,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                         m.copy_from_slice(&t.m[..9]);
                         m
                     });
-                    out.faces.push(SkpFace { outer, holes: rings, material: *material, layer: *layer, normal: *normal, map });
+                    out.faces.push(SkpFace { outer, holes: rings, material: *material, layer: *layer, normal: *normal, map, tex: tex.clone() });
                 }
             }
             Some(Obj::Text { screen, text, anchor, path, leader }) => {
@@ -1470,7 +1509,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
     if String::from_utf16_lossy(&head) != "SketchUp Model" {
         bail!("not a SketchUp file");
     }
-    let mut file = SkpFile::default();
+    let mut file = SkpFile { camera: camera(d), ..Default::default() };
     let mut r = Reader { d, p: 0x20, counter: 0, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf: false, old: false, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
     file.version = r.cstring().unwrap_or_default();
     let major: u32 = file.version.trim_start_matches('{').split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -1895,12 +1934,71 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
             summary.labels += 1;
         }
     }
+    summary.openings_cut = cut_glued_openings(m);
+    summary.camera = file.camera.map(|c| ((at + c.eye * INCH).to_array(), (at + c.target * INCH).to_array(), c.fov));
     summary.report = build_report(&file, &summary, dims_skipped, texts);
     // drop definitions nothing uses (SketchUp keeps unused ones in the file)
     summary.components = m.definitions.len();
     summary.placed = placed;
     summary.group = gid;
     Ok(summary)
+}
+
+/// SketchUp's "cut opening" components glued to a face (a bench dog hole, a socket): SketchUp shows the face with the
+/// component's outline cut out of it, so the hole can be seen into (#344). A component whose base is an open ring (see
+/// `openings::open_rim`) sitting flat on a face in the same group or component has that ring cut out of the face, as
+/// the Line tool would: the face keeps its paint and texture, and the component brings the hole's sides. Returns how
+/// many openings were cut. (The file's own "cuts opening" flag isn't read: the ring and the face say the same.)
+fn cut_glued_openings(m: &mut Model) -> usize {
+    let rims: HashMap<Id, Vec<DVec3>> = m.definitions.iter().filter_map(|(&id, d)| crate::openings::open_rim(&d.model).map(|r| (id, r))).collect();
+    if rims.is_empty() {
+        return 0;
+    }
+    let mut cut = cut_rims_in(m, &rims);
+    let inside: Vec<Id> = m.definitions.iter().filter(|(_, d)| d.model.instances.values().any(|i| rims.contains_key(&i.def))).map(|(&id, _)| id).collect();
+    for id in inside {
+        let mut inner: Model = (*m.definitions[&id].model).clone();
+        let n = cut_rims_in(&mut inner, &rims);
+        if n > 0 {
+            cut += n;
+            if let Some(d) = m.definitions.get_mut(&id) {
+                d.model = std::sync::Arc::new(inner);
+            }
+        }
+    }
+    cut
+}
+
+/// `cut_glued_openings` in one model (the import's, or a component's own).
+fn cut_rims_in(m: &mut Model, rims: &HashMap<Id, Vec<DVec3>>) -> usize {
+    let jobs: Vec<(Vec<DVec3>, Option<Id>)> = m.instances.values().filter_map(|i| rims.get(&i.def).map(|r| (r.iter().map(|p| i.transform.transform_point3(*p)).collect(), i.parent))).collect();
+    let mut cut = 0;
+    for (ring, group) in jobs {
+        let n = geom::newell(&ring).normalize_or_zero();
+        if n == DVec3::ZERO {
+            continue;
+        }
+        let w = n.dot(ring[0]);
+        if ring.iter().any(|p| (n.dot(*p) - w).abs() > 1e-5) {
+            continue;
+        }
+        let mid = geom::centroid(&ring);
+        // the face it sits on: in the same group, in the ring's plane, holding the ring's middle
+        let host = m.faces.iter().find(|(&id, f)| f.group == group && !f.outer.is_empty() && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() < 1e-5 && m.contains(id, mid)).map(|(&id, _)| id);
+        let Some(host) = host else { continue };
+        // drawn as a face inside the host, the ring cuts a hole in it; the piece inside goes (its edges stay, the hole's)
+        let keep = m.active_group;
+        m.active_group = group;
+        let made = m.add_polygon(&ring);
+        m.active_group = keep;
+        if let Ok(inner) = made {
+            if inner != host && m.faces.get(&host).is_some_and(|f| !f.holes.is_empty()) {
+                m.faces.remove(&inner);
+                cut += 1;
+            }
+        }
+    }
+    cut
 }
 
 /// The most faces an import may make in groups and component copies (a group SketchUp copied many times is a copy of
@@ -2110,6 +2208,10 @@ pub struct ImportSummary {
     pub hidden_dimensions: usize,
     /// placed parts left out past the most one import makes (`MAX_PLACEMENTS`)
     pub parts_left_out: usize,
+    /// openings cut where a hole-shaped component sits on a face (`cut_glued_openings`)
+    pub openings_cut: usize,
+    /// the view the file was saved with, placed like the model (metres): eye, target, field of view (degrees)
+    pub camera: Option<([f64; 3], [f64; 3], f64)>,
     /// the words of the text labels left out (the first `MAX_LISTED_LABELS`), so they can be added by hand
     pub skipped_labels: Vec<String>,
     /// what came across and what did not, for the person to read (the app's report after an import)
@@ -2256,9 +2358,19 @@ pub fn texture_axes(n: DVec3) -> (DVec3, DVec3) {
 
 /// Where a point (metres, in the face's own definition) lands on the picture, in tiles: SketchUp's axes for the face's
 /// plane, then its mapping when the file gives one (in inches; see `TexRec`), over the tile's size (metres).
+///
+/// The file's mapping takes a point of the picture to the face, so a point of the face goes back through its inverse
+/// (#343). Read the other way, the picture sat shifted: on the Rustic Pine Bed 96 of 101 mapped faces crossed a tile's
+/// edge (and its white seam), inverted 18, as SketchUp shows them.
 pub fn texture_map(normal: DVec3, map: Option<[f64; 9]>, tile: (f64, f64)) -> impl Fn(DVec3) -> [f32; 2] {
     let (u_ax, v_ax) = texture_axes(normal);
-    let m = map.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    let m = map
+        .and_then(|m| {
+            let a = glam::DMat3::from_cols_array(&m);
+            let d = a.determinant();
+            (d.is_finite() && d.abs() > 1e-12).then(|| a.inverse().to_cols_array())
+        })
+        .unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
     let (w, h) = (tile.0.max(1e-9), tile.1.max(1e-9));
     move |p: DVec3| {
         let (a, b) = (p.dot(u_ax) / INCH, p.dot(v_ax) / INCH);

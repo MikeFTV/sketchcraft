@@ -75,6 +75,15 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Push/Pull from straight above**: a typed distance goes toward you (up for a face on the ground) every time;
   seen square on, a tiny mouse wobble had sent it into the face half the time. (#350)
 - **Insert Loop**: a count typed first is used by the next click without Enter, as the tool's hint says. (#352)
+- **SketchUp files open on SketchUp's view.** File › Open of a .skp starts from the camera SketchUp saved with it
+  (where it stood, where it looked, its field of view), so a model looks as it did in SketchUp; File › Import keeps
+  your view. (#343)
+- **SketchUp pictures sit where SketchUp puts them.** A face's texture placement was read the wrong way round, so the
+  picture sat shifted: on the Rustic Pine Bed a pine picture's white tile edge ran down the posts and across the
+  planks. Read the right way, each board sits inside its tile as in SketchUp. (#343)
+- **SketchUp's "cut opening" components cut their face.** A component shaped like a hole (a bench dog hole, a socket)
+  glued to a face shows the face with its outline cut out, as in SketchUp, so the hole can be seen into; before, the
+  face's wood covered it. (#344)
 - **Submenus show again in the desktop app.** In 0.3.12 the View menu grew taller than a laptop-height window, so it
   scrolls, and the Mac app's web view (WebKit, as in Safari) didn't draw a submenu opened from a scrolled menu. Every
   View submenu stayed invisible, so **View › Language** couldn't be changed, nor Workspaces, Face style, Background,
