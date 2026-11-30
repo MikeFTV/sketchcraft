@@ -22,6 +22,8 @@ const open = async (storage = {}) => {
   const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
   await ctx.addInitScript((s) => {
     try {
+      // the Model workspace opens without a left panel now; View > Left panel remembers it in these edits
+      localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } }));
       for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
     } catch {}
   }, storage);

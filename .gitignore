@@ -24,3 +24,5 @@ security-reports/
 # tombstone runs (tools/tombstones)
 .tombstones/
 tomb-hits.log
+target-wasm/
+app/dist-web/

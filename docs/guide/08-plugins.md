@@ -16,6 +16,17 @@ name in **Shift+S**.
   there: see [Cut plan](#cut-plan).
 - **Shelf unit:** a bookcase from a few sizes, every board its own group, ready
   for the cut list.
+- **Stud wall:** click where a wall starts and ends; plates and studs at your
+  spacing, every board its own group, ready for the cut list.
+- **Map region:** a real place from OpenStreetMap. Drag the map so the square
+  sits over the place you want (or paste a latitude and longitude from any map
+  app), size the square (50 m to 1 km) and pick what to bring in: buildings pushed up to their height
+  (from OpenStreetMap's height or number of floors, else a guess), roads, paths,
+  water and green areas, each on its own tag. If the model has a location
+  (**Model › Add location**), it starts there and everything sits on that terrain,
+  lined up with its map. It downloads from overpass-api.de only, and you can turn
+  that off in **Manage plugins…**. Map data © OpenStreetMap contributors (ODbL):
+  the model gets a note saying so, and work you share from it should too.
 
 ## Cut plan
 
@@ -85,6 +96,14 @@ which is the length to cut.
 Boards that don't touch, that overlap, or where a board lies flat instead of
 standing on an edge or an end, are refused with a message, and nothing changes.
 
+## Examples to load
+
+**Library › Examples** has a **Townhouse**, a **Dresser** and a **Car model**. Click one to load it (it loads when you
+pick it, so it doesn't slow the app's start). The Dresser is a rustic pine chest of seven drawers modeled from photos of a
+real piece: every board is a named part, grouped as the Case and seven Drawers, so a drawer pulls out as one and the
+[Cut plan](#cut-plan) and part labels come straight from it. The Car is a four-door sedan made of smooth (SubD) panels
+with real gaps between them: open a panel to reshape its cage.
+
 ## Adding and managing plugins
 
 **File › Plugins ▸ Manage plugins…** lists them all. Turn each on or off,
@@ -104,8 +123,16 @@ yet; they stop with a message saying what's missing.
 
 ## Are plugins safe?
 
-They run in a sandbox: no internet, no access to your files, no way to run other programs, and a minute at
-most. SketchUp Ruby scripts run in the same sandbox. They can change your model, and **⌘Z** undoes that like anything else.
+They run in a sandbox: no access to your files, no way to run other programs, and a minute at most. SketchUp Ruby
+scripts run in the same sandbox. They can change your model, and **⌘Z** undoes that like anything else.
+
+Two things can come in, and you decide both:
+
+- **A file you pick.** A plugin that needs one (a picture, an animation) shows a form with a **Choose file** button.
+  It gets that file's contents only: never where it is, never any other file.
+- **Downloads from sites it names.** A plugin that needs data from the web (map data, say) lists the sites when you
+  install it ("Downloads from: overpass-api.de"). It can reach those and nothing else, and **Manage plugins…** has a
+  switch beside it to turn its network off. Plugins that list no sites can't download at all.
 
 ## Write your own
 

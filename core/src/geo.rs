@@ -18,18 +18,36 @@ pub fn fetch(url: &str) -> Result<Vec<u8>> {
     let key: String = url.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     let dir = crate::safety::cache_dir("tiles");
     std::fs::create_dir_all(&dir).ok();
+    crate::plugnet::prune_once(&dir);
     let file = dir.join(key);
     if let Ok(b) = std::fs::read(&file) {
         return Ok(b);
     }
     let mut c = std::process::Command::new("curl");
-    c.args(["-sSfL", "--max-time", "20", "-A", "SketchCraft/0.2 (3D modeling app)", url]);
-    let out = crate::helper::run(c, crate::helper::DOWNLOAD).map_err(|e| anyhow::anyhow!("downloading needs curl ({})", crate::helper::why(&e)))?;
-    if !out.status.success() {
-        bail!("couldn't download {url}: {}", String::from_utf8_lossy(&out.stderr).trim());
+    c.args(tile_curl_args(url));
+    // the whole body or an error, never a cut copy; a failed status or an empty answer is not cached
+    let body = crate::plugnet::run_capped(c)?;
+    std::fs::write(&file, &body).ok();
+    crate::plugnet::note_written(&dir, body.len() as u64);
+    Ok(body)
+}
+
+/// What curl is run with for a tile: no ~/.curlrc, https only (also across redirects), addresses never expanded, a
+/// time and size cap, and the status code written after the body.
+fn tile_curl_args(url: &str) -> Vec<String> {
+    let mut a: Vec<String> = ["-q", "-sSfL", "-g", "--proto", "=https", "--proto-redir", "=https", "--max-time", "20", "--max-filesize"].map(String::from).into();
+    a.push(crate::plugnet::MAX_BYTES.to_string());
+    a.extend(["-w", "%{http_code}", "-A", "SketchCraft/0.2 (3D modeling app)", "--", url].map(String::from));
+    a
+}
+
+/// One OpenStreetMap map tile (PNG bytes), for the app's own map pickers (cached like every tile here). The person's
+/// command only (`map_tile`): plugins and agents can't reach the web through it.
+pub fn map_tile(z: u32, x: u32, y: u32) -> Result<Vec<u8>> {
+    if z > 19 || x >= (1 << z) || y >= (1 << z) {
+        bail!("no tile {z}/{x}/{y}");
     }
-    std::fs::write(&file, &out.stdout).ok();
-    Ok(out.stdout)
+    fetch(&format!("{MAP}/{z}/{x}/{y}.png"))
 }
 
 /// Fractional tile coordinates of a point at a zoom.
@@ -151,4 +169,33 @@ pub fn add_location(m: &mut Model, lat: f64, lon: f64, size: f64, cells: usize, 
     }
     m.location = Some(Location { lat, lon, elevation: h0 });
     Ok(Placed { group: gid, elevation: h0, zoom: z })
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiles_are_downloaded_whole_and_checked_like_plugin_downloads() {
+        let a = tile_curl_args("https://tile.example.org/1/2/3.png");
+        let after = |flag: &str| a.iter().position(|x| x == flag).and_then(|i| a.get(i + 1)).cloned();
+        // a size cap, the status written after the body (read by the same checker as a plugin's download), no config file
+        assert_eq!(after("--max-filesize"), Some(crate::plugnet::MAX_BYTES.to_string()));
+        assert_eq!(after("-w").as_deref(), Some("%{http_code}"));
+        assert_eq!(a[0], "-q");
+        assert_eq!(&a[a.len() - 2..], ["--", "https://tile.example.org/1/2/3.png"]);
+    }
+
+    #[test]
+    fn a_tile_that_failed_or_came_back_empty_is_an_error_not_a_cached_copy() {
+        // `fetch` reads curl's output with the plugin downloads' checker and only caches what it returns
+        for bad in [&b"not found404"[..], b"500", b"<html>moved</html>302", b"200"] {
+            assert!(crate::plugnet::body_of(bad.to_vec()).is_err(), "{:?}", String::from_utf8_lossy(bad));
+        }
+        assert_eq!(crate::plugnet::body_of(b"tile200".to_vec()).unwrap(), b"tile");
+        // a body past the limit is never taken for a whole one
+        let mut big = vec![0u8; crate::plugnet::MAX_BYTES + 1];
+        big.extend(b"200");
+        assert!(crate::plugnet::body_of(big).is_err());
+    }
 }

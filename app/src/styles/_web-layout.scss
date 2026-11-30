@@ -11,7 +11,6 @@ $status: 32px;
 $card-shadow: 2px 2px 5px rgba(0, 0, 0, 0.2);
 
 .app.web-layout {
-  --web-stripe: var(--accent);
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: $bar minmax(0, 1fr);
   position: relative;
@@ -161,8 +160,6 @@ $card-shadow: 2px 2px 5px rgba(0, 0, 0, 0.2);
     &.on {
       background: var(--accent-soft);
       color: var(--accent-ink);
-      border-left: 4px solid var(--web-stripe);
-      border-radius: 0 8px 8px 0;
     }
 
     &.more {
@@ -348,7 +345,3 @@ $card-shadow: 2px 2px 5px rgba(0, 0, 0, 0.2);
   }
 }
 
-/* Harbor's stripe is a brighter blue than its buttons, as on SketchUp for Web */
-[data-skin="harbor"] .app.web-layout {
-  --web-stripe: #009ad9;
-}

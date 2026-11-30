@@ -92,7 +92,7 @@ pub fn animate_cams(m: &Model, path: &str, cams: &[CameraSpec], fps: f64, base: 
     let failed = std::sync::Mutex::new(None::<String>);
     let lim = crate::deadline::current();
     let no_follow = crate::safety::no_follow();
-    std::thread::scope(|s| {
+    crate::par::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
                 crate::deadline::in_worker(lim, || loop {

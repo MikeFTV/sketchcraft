@@ -3,10 +3,11 @@
 // SketchCraft command at a time). What the plugins show (results, forms, a tool's hint) is
 // held here for App to draw.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "./locale";
 import { execPlugin, type Reply, type Scene } from "./engine";
 import { modelForRuby, runRuby } from "./ruby";
 import { cleanLabel, displayAllowed } from "./pluginclean";
-import { RUBY_REPLAY_MS, announceChange, batcher, cleanForm, cleanResult, loadPlugins, MAX_COMMANDS, runPlugin, startPluginTool, type Plugin, type PluginCommand, type PluginForm, type PluginList, type PluginResult, type ToolSession } from "./plugins";
+import { RUBY_REPLAY_MS, announceChange, batcher, cleanForm, cleanResult, loadPlugins, MAX_COMMANDS, runPlugin, startPluginTool, type Plugin, type PluginCommand, type PluginForm, type PluginList, type PluginResult, type RunHandle, type ToolSession } from "./plugins";
 import type { Sel } from "./selection";
 import type { Tool } from "./Viewport";
 
@@ -34,7 +35,10 @@ export function usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin
   // a plugin's tool in use: its session, and what it shows
   const toolSession = useRef<ToolSession | null>(null);
   const [pluginTool, setPluginTool] = useState<{ name: string; hint: string; preview: [number, number, number][][]; anchor: [number, number, number] | null } | null>(null);
-  const [pluginForm, setPluginForm] = useState<{ form: PluginForm; plugin: Plugin; done: (a: Record<string, unknown> | null) => void } | null>(null);
+  const { t: tr } = useLocale();
+  const [pluginForm, setPluginForm] = useState<{ form: PluginForm; plugin: Plugin; done: (a: Record<string, unknown> | null) => void; stop?: () => void } | null>(null);
+  // plugin runs in progress, each with a way to stop it (the window shows them)
+  const [runningPlugins, setRunningPlugins] = useState<RunHandle[]>([]);
   const reloadPlugins = () => loadPlugins().then(setPlugins, () => {});
   // a SketchUp Ruby plugin's commands are the menu items it adds when it loads
   const [rubyMenus, setRubyMenus] = useState<Record<string, string[] | { error: string }>>({});
@@ -84,7 +88,8 @@ export function usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin
       run: (cmd) => runForPlugin(cmd, plugin),
       show: (result, pl) => setPluginShown({ result, plugin: pl }),
       toast: (t, bad, undo) => sayAs(plugin, t, bad, undo),
-      ask: (form, pl) => new Promise((resolve) => setPluginForm({ form, plugin: pl, done: (a) => (setPluginForm(null), resolve(a)) })),
+      ask: (form, pl, stop) => new Promise((resolve) => setPluginForm({ form, plugin: pl, stop, done: (a) => (setPluginForm(null), resolve(a)) })),
+      t: tr,
       preview: (lines) => setPluginTool((p) => (p ? { ...p, preview: lines } : p)),
       hint: (text) => setPluginTool((p) => (p ? { ...p, hint: plugin.builtin ? cleanLabel(text, 300) : `Plugin: ${cleanLabel(text, 300)}` } : p)),
       anchor: (pt) => setPluginTool((p) => (p ? { ...p, anchor: pt } : p)),
@@ -195,11 +200,14 @@ export function usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin
       run: (cmd) => runForPlugin(cmd, plugin),
       show: (result, pl) => setPluginShown({ result, plugin: pl }),
       toast: (t, bad, undo) => sayAs(plugin, t, bad, undo),
-      ask: (form, pl) =>
+      t: tr,
+      running: (r, on) => setRunningPlugins((l) => (on ? [...l, r] : l.filter((x) => x !== r))),
+      ask: (form, pl, stop) =>
         new Promise((resolve) =>
           setPluginForm({
             form,
             plugin: pl,
+            stop,
             done: (a) => {
               setPluginForm(null);
               resolve(a);
@@ -210,5 +218,5 @@ export function usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin
   };
 
   runPluginCommandRef.current = runPluginCommand;
-  return { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, setPluginRuns, toolSession, pluginTool, setPluginTool, pluginForm, setPluginForm, reloadPlugins, rubyMenus, setRubyMenus, livePlugins, pluginButtons, runPluginCommandRef, startTool, runRubyCommand, runPluginCommand };
+  return { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, setPluginRuns, toolSession, pluginTool, setPluginTool, pluginForm, setPluginForm, runningPlugins, reloadPlugins, rubyMenus, setRubyMenus, livePlugins, pluginButtons, runPluginCommandRef, startTool, runRubyCommand, runPluginCommand };
 }

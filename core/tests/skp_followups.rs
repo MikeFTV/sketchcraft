@@ -31,10 +31,12 @@ fn a_face_mapping_turns_and_shifts_the_picture_in_inches_then_tiles() {
     let plain = texture_map(DVec3::Z, None, tile);
     let uv = plain(DVec3::new(10.0 * INCH, 20.0 * INCH, 0.0));
     assert!((uv[0] - 1.0).abs() < 1e-5 && (uv[1] - 1.0).abs() < 1e-5, "{uv:?}");
-    // turned a quarter (a -> v, b -> -u) and shifted 5 inches along the picture's width
+    // the file's mapping takes the picture to the face (#343): here the picture's u runs along the face's b, its v
+    // against a, and its corner sits 5 inches along a. The face's point (0, 10") is the picture's (10", 5"): one tile
+    // across, a quarter of one up
     let turned = texture_map(DVec3::Z, Some([0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 5.0, 0.0, 1.0]), tile);
     let uv = turned(DVec3::new(0.0, 10.0 * INCH, 0.0));
-    assert!((uv[0] - (-10.0 + 5.0) / 10.0).abs() < 1e-5 && uv[1].abs() < 1e-5, "{uv:?}");
+    assert!((uv[0] - 1.0).abs() < 1e-5 && (uv[1] - 0.25).abs() < 1e-5, "{uv:?}");
 }
 
 fn issue_file(name: &str) -> Option<Vec<u8>> {
@@ -184,4 +186,55 @@ fn a_file_too_big_to_draw_is_refused_quickly() {
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
     assert_eq!(r["ok"], false, "{r}");
     assert!(r["error"].as_str().is_some_and(|t| t.contains("million")), "{r}");
+}
+
+#[test]
+fn the_pine_beds_pictures_sit_where_sketchup_puts_them_between_the_seams() {
+    // The pine picture has a white seam at its tile's edges, and the bed was laid out so each board sits inside one
+    // tile. Read the right way round (the file maps the picture to the face, #343), only the faces bigger than a tile
+    // cross an edge; read the other way, nearly all of them did, and a seam ran down the head posts.
+    let Some(d) = issue_file("Rustic Pine Bed.skp") else { return };
+    let f = sketchcraft::skp::parse(&d).expect("reads");
+    let (mut mapped, mut crossing) = (0, 0);
+    for face in f.definitions.values().flat_map(|(_, e)| e.faces.iter()) {
+        let (Some(m), Some(t)) = (face.map, f.textures.get(&face.material)) else { continue };
+        let to = texture_map(face.normal, Some(m), (t.tile, t.tile * t.aspect));
+        let uv: Vec<[f32; 2]> = face.outer.iter().map(|p| to(*p * INCH)).collect();
+        let over = |k: usize| {
+            let (lo, hi) = uv.iter().fold((f32::MAX, f32::MIN), |(l, h), u| (l.min(u[k]), h.max(u[k])));
+            (lo + 1e-4).ceil() < hi - 1e-4
+        };
+        mapped += 1;
+        crossing += (over(0) || over(1)) as usize;
+    }
+    assert!(mapped > 90 && crossing <= 20, "{crossing} of {mapped} mapped faces cross a tile's edge");
+}
+
+#[test]
+fn the_workbench_dog_holes_cut_the_front_edge_they_are_glued_to() {
+    // 17 "benchdog hole" components sit on the bench's front edge; SketchUp cuts their outline out of it, so the holes
+    // can be seen into (#344)
+    let Some(d) = issue_file("Tim's Workbench.skp") else { return };
+    let (m, s) = import(&d);
+    assert_eq!(s.openings_cut, 17);
+    let edge = m.definitions.values().find(|d| d.name == "Component 6").expect("the front edge");
+    let holes: usize = edge.model.faces.values().map(|f| f.holes.len()).sum();
+    assert_eq!(holes, 17);
+    // the face keeps its wood
+    assert!(edge.model.faces.values().filter(|f| !f.holes.is_empty()).all(|f| f.material.as_deref() == Some("skp:Wood_OSB")));
+}
+
+#[test]
+fn a_sketchup_file_opens_on_the_view_it_was_saved_with() {
+    // SketchUp keeps its camera in the file (#343): the bed's General View, 35 degrees, from the front right above it
+    let Some(d) = issue_file("Rustic Pine Bed.skp") else { return };
+    let (_, s) = import(&d);
+    let (eye, target, fov) = s.camera.expect("the bed's camera");
+    assert!((fov - 35.0).abs() < 1e-9, "{fov}");
+    let (eye, target) = (DVec3::from(eye), DVec3::from(target));
+    assert!((eye - DVec3::new(144.426, 157.287, 85.262) * INCH).length() < 1e-3, "{eye}");
+    // it looks down at the bed: from above, toward the origin's side
+    assert!(eye.z > target.z && (target - eye).normalize().dot(DVec3::new(-1.0, -1.0, 0.0).normalize()) > 0.7);
+    let Some(d) = issue_file("Tim's Workbench.skp") else { return };
+    assert!((import(&d).1.camera.expect("the bench's camera").2 - 30.0).abs() < 1e-9);
 }

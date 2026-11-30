@@ -359,7 +359,7 @@ impl Drawings {
         let me = self.clone();
         let mut w = self.worker.lock().unwrap_or_else(|e| e.into_inner());
         let before = w.take();
-        *w = Some(std::thread::spawn(move || {
+        *w = crate::par::background(move || {
             if let Some(b) = before {
                 let _ = b.join();
             }
@@ -369,7 +369,7 @@ impl Drawings {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
             }
             me.lock().busy -= 1;
-        }));
+        });
     }
 
     /// Wait for the background worker to finish.

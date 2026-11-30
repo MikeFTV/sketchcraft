@@ -40,6 +40,7 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { FrameWatch } from "./viewport/framewatch";
+import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR,MAX_PERSPECTIVE_NEAR, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
 import { styledEdges, averagedNormals, smoothNormals } from "./viewport/edges";
@@ -200,7 +201,9 @@ export default function Viewport(props: Props) {
     fitted: boolean;
     fitNext: boolean;
     section: THREE.Plane | null;
-    segs: { circle: number; polygon: number; spline: number };
+    segs: { circle: number; polygon: number; spline: number; loop: number; loopT: number | null };
+    /** Insert Loop: the strip under the cursor (its ring of edges, in order) */
+    loopRing: { edge: number; ring: number[]; closed: boolean } | null;
     rightDown: { x: number; y: number; t: number; held: boolean } | null;
     /** when our context menu last opened, and when a right-drag pan last ended (performance.now) */
     menuAt: number;
@@ -214,14 +217,21 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS }, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
+  /** Four Views: each pane's own camera and target (the active pane's live in t.camera and t.controls while it's active) */
+  const quad = useRef<{ on: boolean; active: number; panes: { name: PaneName; cam: THREE.PerspectiveCamera | THREE.OrthographicCamera; target: THREE.Vector3 }[] }>({ on: false, active: 1, panes: [] });
+  const [quadActive, setQuadActive] = useState(1);
+  /** the camera move in progress (goTo): finished at once when Four Views changes pane */
+  const camMove = useRef<(() => void) | null>(null);
+  /** each pane's name, from where its camera looks (Top, Front, Perspective...): it follows the view, not the pane */
+  const [paneNames, setPaneNames] = useState<string[]>(["menu.view.top", "menu.perspective", "menu.view.front", "menu.view.right"]);
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
   // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current });
+  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live });
 
   // ---------------------------------------------------------------- setup
   useEffect(() => {
@@ -250,6 +260,22 @@ export default function Viewport(props: Props) {
     controls.zoomToCursor = true;
     controls.minDistance = FIT_RADIUS_FLOOR;
     controls.enableZoom = false; // our own wheel handler: trackpads orbit, pinch zooms
+    // Four Views: OrbitControls measures a drag against the whole canvas, and a pane is half as wide and high, so the
+    // model would slide at half the pointer's speed
+    const orbitPan = controls as unknown as { _pan: (dx: number, dy: number) => void };
+    const panWhole = orbitPan._pan.bind(controls);
+    orbitPan._pan = (dx, dy) => (quad.current.on ? panWhole(dx * 2, dy * 2) : panWhole(dx, dy));
+    // Four Views: a click (any button) in a pane makes it the one the tools and the camera work in, as in Maya; a
+    // scroll zooms the pane it's over. Not on hover: the way up to the view bar crosses the top panes, and the view
+    // you then picked went to whichever one the pointer passed last
+    const paneUnder = (e: PointerEvent | WheelEvent) => {
+      if (!quad.current.on) return;
+      // mid-operation (a line started in Top), the pane under the pointer follows it, so it can be finished in Front
+      if (e.type === "pointermove" && !(st.current.op && !(e as PointerEvent).buttons)) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      activatePane(paneAt(e.clientX - r.left, e.clientY - r.top, r.width, r.height));
+    };
+    for (const k of ["pointerdown", "pointermove", "wheel"] as const) el.addEventListener(k, paneUnder, { capture: true, passive: true });
 
     // Orbit about the surface point under the cursor when an orbit starts (SketchUp's way); off with sketchcraft.orbitPivot=off.
     // Nothing under the cursor: the view's centre, as before. The camera's eye never moves at the start, so the view does not jump.
@@ -321,7 +347,7 @@ export default function Viewport(props: Props) {
         // zoom toward what's under the cursor
         const f = Math.exp(pinch ? e.deltaY * 0.012 : notch(e) * 0.12);
         const rc = new THREE.Raycaster();
-        const rect = renderer.domElement.getBoundingClientRect();
+        const rect = viewRect();
         rc.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), cam);
         const focus = rc.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()).negate(), target), new THREE.Vector3()) ?? target.clone();
         if (cam === T.ortho) {
@@ -441,12 +467,23 @@ export default function Viewport(props: Props) {
       persp.aspect = w / Math.max(h, 1);
       persp.updateProjectionMatrix();
       syncOrtho(false);
+      // Four Views: the panes waiting their turn take the new shape too
+      for (const p of quad.current.panes) {
+        const c = p.cam;
+        if (c instanceof THREE.PerspectiveCamera) c.aspect = persp.aspect;
+        else {
+          c.left = -c.top * persp.aspect;
+          c.right = c.top * persp.aspect;
+        }
+        c.updateProjectionMatrix();
+      }
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
 
     let raf = 0;
+    let paneNamesNow: string[] = [];
     const loop = () => {
       // put away under the Layout workspace: nothing moves, nothing is drawn, until it shows again
       if (live.current.paused) {
@@ -458,7 +495,7 @@ export default function Viewport(props: Props) {
       const cam = t.current!.camera;
       // orbited away from a standard view that turned Parallel on: back to perspective
       const ap = autoParallel.current;
-      if (ap && cam.getWorldDirection(new THREE.Vector3()).dot(ap) < Math.cos(THREE.MathUtils.degToRad(1))) {
+      if (ap && !quad.current.on && cam.getWorldDirection(new THREE.Vector3()).dot(ap) < Math.cos(THREE.MathUtils.degToRad(1))) {
         autoParallel.current = null;
         live.current.onParallel?.(false);
       }
@@ -485,10 +522,44 @@ export default function Viewport(props: Props) {
       }
       turnFigures();
       // render on demand: a frame only when the picture would change (see viewport/framewatch.ts)
-      const extra = [live.current.styles.ao ? 1 : 0];
+      const q = quad.current;
+      if (q.on) {
+        // name each pane from where it looks; Top, Front, Right... stay square to their axis (pan and zoom only), as in
+        // Maya and Blender, and any other view orbits
+        const look = (c: THREE.Camera) => c.getWorldDirection(new THREE.Vector3()).toArray() as [number, number, number];
+        const flat = (c: THREE.Camera) => (c as THREE.OrthographicCamera).isOrthographicCamera === true;
+        const names = q.panes.map((p, i) => {
+          const c = i === q.active ? cam : p.cam;
+          return paneLabel(look(c), flat(c));
+        });
+        controls.enableRotate = !isFlatView(names[q.active], flat(cam));
+        if (names.join() !== paneNamesNow.join()) {
+          paneNamesNow = names;
+          setPaneNames(names);
+        }
+      }
+      const extra = [live.current.styles.ao ? 1 : 0, q.on ? q.active + 1 : 0];
       const draw = frames.shouldDraw(performance.now(), renderer, world, cam, extra);
       if (!draw) {
         // nothing to draw
+      } else if (q.on) {
+        // Four Views: each pane with its own camera (the active one's is the live camera); no ambient occlusion here
+        const size = renderer.getSize(new THREE.Vector2());
+        renderer.setScissorTest(true);
+        for (let i = 0; i < 4; i++) {
+          const b = paneBox(i, size.x, size.y);
+          const y = size.y - b.y - b.h; // WebGL counts from the bottom
+          renderer.setViewport(b.x, y, b.w, b.h);
+          renderer.setScissor(b.x, y, b.w, b.h);
+          const c = i === q.active ? cam : q.panes[i].cam;
+          if (sky.visible) {
+            sky.position.copy(c.position);
+            sky.scale.setScalar(Math.max(c.near * 10, Math.min(c.far * 0.5, 5000)));
+          }
+          renderer.render(world, c);
+        }
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, size.x, size.y);
       } else if (live.current.styles.ao) {
         // ambient occlusion: render through a post-processing chain (built on first use)
         if (ao.current && ao.current.composer.renderer !== renderer) {
@@ -523,6 +594,7 @@ export default function Viewport(props: Props) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.removeEventListener("change", syncControlsNear);
+      for (const k of ["pointerdown", "pointermove", "wheel"] as const) el.removeEventListener(k, paneUnder, { capture: true });
       unwatchGlide();
       controls.dispose();
       // the AO chain draws with this renderer: it goes with it (kept, the next view drew AO into a dead canvas)
@@ -555,6 +627,7 @@ export default function Viewport(props: Props) {
   }
 
   // ---------------------------------------------------------------- styles
+  // Parallel on or off: only the camera changes (the model isn't rebuilt; Four Views switches it on every pane change)
   useEffect(() => {
     const T = t.current;
     if (!T) return;
@@ -572,12 +645,24 @@ export default function Viewport(props: Props) {
       T.controls.object = want;
       T.controls.update();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styles.parallel]);
+
+  useEffect(() => {
+    const T = t.current;
+    if (!T) return;
     T.renderer.shadowMap.enabled = styles.shadows;
     T.sun.castShadow = styles.shadows;
     T.catcher.visible = styles.shadows;
     buildModel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [styles.xray, styles.shadows, styles.edges, styles.parallel, styles.backEdges, styles.face, styles.profiles, styles.vertexColors, styles.checker, styles.sketchy, styles.extensions, styles.background, styles.byTag, styles.notes, styles.hideRest, styles.lineWeights, styles.showHidden]);
+  }, [styles.xray, styles.shadows, styles.edges, styles.backEdges, styles.face, styles.profiles, styles.vertexColors, styles.checker, styles.sketchy, styles.extensions, styles.background, styles.byTag, styles.notes, styles.hideRest, styles.lineWeights, styles.showHidden]);
+
+  useEffect(() => {
+    if (props.quad) enterQuad();
+    else if (quad.current.on) leaveQuad();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.quad]);
 
   // ---------------------------------------------------------------- labels
   /** Keep one DOM label per spec; positions are updated every frame. */
@@ -625,16 +710,17 @@ export default function Viewport(props: Props) {
   function placeLabels() {
     const T = t.current;
     if (!T || !st.current.labelEls.size) return;
-    const r = T.renderer.domElement;
-    const w = r.clientWidth;
-    const h = r.clientHeight;
+    const { x: ox, y: oy } = paneOffset();
+    const r = viewRect();
+    const w = r.width;
+    const h = r.height;
     for (const spec of [...st.current.labels, ...st.current.liveLabels]) {
       const el = st.current.labelEls.get(spec.key);
       if (!el) continue;
       const q = spec.p.clone().project(T.camera);
       const hidden = q.z > 1 || (st.current.section != null && !spec.live && st.current.section.distanceToPoint(spec.p) < -0.01);
       el.style.display = hidden ? "none" : "";
-      el.style.transform = `translate(${(q.x * 0.5 + 0.5) * w}px, ${(-q.y * 0.5 + 0.5) * h}px) translate(-50%, -50%)`;
+      el.style.transform = `translate(${ox + (q.x * 0.5 + 0.5) * w}px, ${oy + (-q.y * 0.5 + 0.5) * h}px) translate(-50%, -50%)`;
     }
   }
 
@@ -1249,7 +1335,10 @@ export default function Viewport(props: Props) {
     if (!st.current.fitted || st.current.fitNext) {
       st.current.fitted = true;
       st.current.fitNext = false;
-      if (scene.positions.length) fit();
+      if (scene.positions.length) {
+        fit();
+        frameFlatPanes(); // Four Views: Top, Front and Right on the new model too, not where the empty one was
+      }
     }
     drawOverlay();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1333,7 +1422,104 @@ export default function Viewport(props: Props) {
   const groupOfFace = (id: number) => faceById(id)?.group ?? null;
 
   function rect() {
-    return t.current!.renderer.domElement.getBoundingClientRect();
+    return viewRect();
+  }
+
+  /** Where the view the tools work in is on screen: the whole canvas, or with Four Views the active pane. */
+  function viewRect(): DOMRect {
+    const r = t.current!.renderer.domElement.getBoundingClientRect();
+    const q = quad.current;
+    if (!q.on) return r;
+    const b = paneBox(q.active, r.width, r.height);
+    return new DOMRect(r.left + b.x, r.top + b.y, b.w, b.h);
+  }
+
+  /** Is the pointer over the Four Views pane that's active? */
+  function inActivePane(e: { clientX: number; clientY: number }) {
+    const r = viewRect();
+    return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+  }
+
+  /** The active pane's corner from the view's own corner (snap hints and the selection box are placed in the pane). */
+  function paneOffset(): { x: number; y: number } {
+    const el = host.current;
+    if (!quad.current.on || !el) return { x: 0, y: 0 };
+    const b = paneBox(quad.current.active, el.clientWidth, el.clientHeight);
+    return { x: b.x, y: b.y };
+  }
+
+  /** Four Views: keep the active pane's camera, then make pane `i` the one the tools and the camera controls work in. */
+  function activatePane(i: number) {
+    const T = t.current;
+    const q = quad.current;
+    if (!T || !q.on || i === q.active || !q.panes[i]) return;
+    camMove.current?.();
+    const was = q.panes[q.active];
+    was.cam = T.camera.clone();
+    was.target.copy(T.controls.target);
+    const p = q.panes[i];
+    const flat = p.cam instanceof THREE.OrthographicCamera;
+    if (flat) {
+      T.ortho.copy(p.cam as THREE.OrthographicCamera);
+      // the parallel camera is framed from the perspective one (syncOrtho): keep them together
+      T.persp.position.copy(T.ortho.position);
+      T.persp.quaternion.copy(T.ortho.quaternion);
+    } else T.persp.copy(p.cam as THREE.PerspectiveCamera);
+    T.camera = flat ? T.ortho : T.persp;
+    T.controls.object = T.camera;
+    T.controls.target.copy(p.target);
+    T.controls.update();
+    autoParallel.current = null;
+    q.active = i;
+    setQuadActive(i);
+    if (!!live.current.styles.parallel !== flat) live.current.onParallel?.(flat);
+    frameWatch.current?.invalidate();
+  }
+
+  /** Four Views on: Top, Front and Right framed on the whole model; the view as it was becomes the Perspective pane. */
+  function enterQuad() {
+    const T = t.current;
+    const el = host.current;
+    if (!T || !el) return;
+    const q = quad.current;
+    q.panes = PANES.map((name) => (name === "persp" ? { name, cam: T.camera.clone(), target: T.controls.target.clone() } : flatPane(name)));
+    q.active = 1;
+    q.on = true;
+    setQuadActive(1);
+    T.controls.enableRotate = true;
+    frameWatch.current?.invalidate();
+  }
+
+  /** A flat pane (Top, Front, Right) square to its axis, framed on the whole model. */
+  function flatPane(name: Exclude<PaneName, "persp">) {
+    const el = host.current!;
+    const b = modelBox();
+    const c = b.getCenter(new THREE.Vector3());
+    const dist = fitDistance(fitRadius(b.getSize(new THREE.Vector3())), 40);
+    const h = Math.max(dist, FIT_RADIUS_FLOOR) * Math.tan(THREE.MathUtils.degToRad(20));
+    const aspect = el.clientWidth / Math.max(el.clientHeight, 1);
+    const o = new THREE.OrthographicCamera(-h * aspect, h * aspect, h, -h, -10000, 10000);
+    o.up.set(0, 0, 1);
+    o.position.copy(c).addScaledVector(V(PANE_DIRS[name]).normalize(), dist);
+    o.lookAt(c);
+    o.updateProjectionMatrix();
+    return { name, cam: o as THREE.PerspectiveCamera | THREE.OrthographicCamera, target: c.clone() };
+  }
+
+  /** Four Views and a model just opened: the waiting Top, Front and Right panes frame it (the active one was just fitted). */
+  function frameFlatPanes() {
+    const q = quad.current;
+    if (!q.on) return;
+    q.panes = q.panes.map((p, i) => (i === q.active || p.name === "persp" ? p : flatPane(p.name as Exclude<PaneName, "persp">)));
+    frameWatch.current?.invalidate();
+  }
+
+  /** Four Views off: the active pane fills the view. */
+  function leaveQuad() {
+    const T = t.current;
+    quad.current.on = false;
+    if (T) T.controls.enableRotate = true;
+    frameWatch.current?.invalidate();
   }
 
   function env(): InferEnv {
@@ -1511,7 +1697,7 @@ export default function Viewport(props: Props) {
     };
     let best: { id: number; d: number } | null = null;
     for (const ed of s.edgeList) {
-      if (ed.soft && !live.current.styles.xray && live.current.tool !== "flipedge") continue;
+      if (ed.soft && !live.current.styles.xray && live.current.tool !== "flipedge" && live.current.tool !== "insertloop") continue;
       // edges inside a closed group belong to the group: the click takes the group.
       // Flip edge is the exception: it works on terrain, which is always a group (like the other Sandbox tools)
       if (live.current.tool !== "flipedge" && selectableGroup(ed.group) != null) continue;
@@ -1636,6 +1822,46 @@ export default function Viewport(props: Props) {
     return l;
   }
 
+  /** Insert Loop: find the strip under the cursor (asks the engine for the edge's ring; read-only) */
+  const loopAsk = useRef(0);
+  function hoverLoop(he: number | null) {
+    const cur = st.current.loopRing;
+    if (he == null) {
+      if (cur) (st.current.loopRing = null), drawOverlay();
+      return;
+    }
+    if (cur?.edge === he) return;
+    const ask = ++loopAsk.current;
+    void exec({ cmd: "select_ring", edge: he }).then((r) => {
+      if (ask !== loopAsk.current || st.current.hoverEdge !== he || live.current.tool !== "insertloop") return;
+      st.current.loopRing = r.ok && Array.isArray(r.edges) && r.edges.length > 1 ? { edge: he, ring: r.edges as number[], closed: !!r.closed } : null;
+      drawOverlay();
+    });
+  }
+
+  /** Insert Loop's preview: the lines it would cut across the strip, at the typed count or fraction */
+  function loopCuts(s: Scene, ring: number[], closed: boolean): number[] {
+    const { loop, loopT } = st.current.segs;
+    const ts = loopT != null ? [loopT] : Array.from({ length: loop }, (_, k) => (k + 1) / (loop + 1));
+    const byId = new Map(s.edgeList.map((e) => [e.id, e]));
+    const ends: [Vec3, Vec3][] = [];
+    const d2 = (p: Vec3, q: Vec3) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+    for (const id of ring) {
+      const e = byId.get(id);
+      if (!e) return [];
+      const prev = ends[ends.length - 1];
+      // the same way round as the edge before it: its start nearer the previous start
+      ends.push(prev && d2(e.b, prev[0]) < d2(e.a, prev[0]) ? [e.b, e.a] : [e.a, e.b]);
+    }
+    const at = ([a, b]: [Vec3, Vec3], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const seg: number[] = [];
+    const n = ends.length;
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      for (const t of ts) seg.push(...at(ends[i], t), ...at(ends[(i + 1) % n], t));
+    }
+    return seg;
+  }
+
   function drawOverlay() {
     const T = t.current;
     const s = live.current.scene;
@@ -1659,19 +1885,24 @@ export default function Viewport(props: Props) {
     const RED = 0xe5484d;
     const h = st.current.hover;
     if (h != null && (!owners.has(h) || tool !== "select")) {
-      const hp = trianglesOf(tool === "push" || tool === "offset" ? new Set([h]) : hoverOwners(h));
+      const hp = trianglesOf(tool === "push" || tool === "offset" || tool === "inset" ? new Set([h]) : hoverOwners(h));
       if (hp.length) {
         if (tool === "erase") T.overlay.add(overlayMesh(hp, 0.35, RED));
         else if (tool === "paint") {
           const c = live.current.color;
           T.overlay.add(overlayMesh(hp, 0.7, new THREE.Color(c[0], c[1], c[2]).getHex()));
-        } else if (tool === "push" || tool === "offset") T.overlay.add(overlayMesh(hp, 0.22));
+        } else if (tool === "push" || tool === "offset" || tool === "inset") T.overlay.add(overlayMesh(hp, 0.22));
         else T.overlay.add(overlayMesh(hp, 0.1));
       }
     }
     // Wall pull: the whole wall under the cursor, both sides, caps, top and bottom
     const wl = st.current.wall;
     if ((tool === "wallpull" || tool === "room") && wl?.plan && wl.scene === s && !st.current.op) T.overlay.add(overlayMesh(wallTriangles(wl.plan), 0.3));
+    const lr = st.current.loopRing;
+    if (tool === "insertloop" && lr && lr.edge === st.current.hoverEdge) {
+      const seg = loopCuts(s, lr.ring, lr.closed);
+      if (seg.length) T.overlay.add(lines(seg, ACCENT, false));
+    }
     const he = st.current.hoverEdge;
     if (he != null) {
       const seg: number[] = [];
@@ -1940,14 +2171,27 @@ export default function Viewport(props: Props) {
 
   // ---------------------------------------------------------------- camera
   function fit(owners?: Set<number>) {
+    fitTo(modelBox(owners));
+  }
+
+  /** What Zoom Extents frames: the model (or the things `owners` names), its loose lines and its scans. */
+  function modelBox(owners?: Set<number>): THREE.Box3 {
     const s = live.current.scene;
     const b = new THREE.Box3();
     const pos = owners ? trianglesOf(owners) : s?.positions ?? [];
     for (let i = 0; i < pos.length; i += 3) b.expandByPoint(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]));
+    // lines count too: a loose line (a Follow Me path, a sketch) with no face near it stayed off-screen
+    const ed = s?.edges ?? [];
+    const ids = s?.edgeIds ?? [];
+    for (let k = 0; k * 6 < ed.length; k++) {
+      if (owners && !owners.has(ids[k])) continue;
+      b.expandByPoint(new THREE.Vector3(ed[k * 6], ed[k * 6 + 1], ed[k * 6 + 2]));
+      b.expandByPoint(new THREE.Vector3(ed[k * 6 + 3], ed[k * 6 + 4], ed[k * 6 + 5]));
+    }
     // scans count too (when not fitting a selection)
     if (!owners) for (const c of s?.clouds ?? []) if (!c.hidden) b.expandByPoint(V(c.lo)).expandByPoint(V(c.hi));
     if (b.isEmpty()) b.set(new THREE.Vector3(-5, -5, 0), new THREE.Vector3(5, 5, 3));
-    fitTo(b);
+    return b;
   }
 
   function fitTo(b: THREE.Box3) {
@@ -1973,7 +2217,7 @@ export default function Viewport(props: Props) {
     const d = V(dirs[name]).normalize();
     const dist = T.camera.position.distanceTo(T.controls.target);
     // leave parallel first (if it was switched on for an earlier view), so the camera below is the one shown
-    if (!flat && autoParallel.current) {
+    if (!flat && (autoParallel.current || (quad.current.on && T.camera === T.ortho))) {
       autoParallel.current = null;
       live.current.onParallel?.(false);
     }
@@ -2072,8 +2316,10 @@ export default function Viewport(props: Props) {
     const from = { e: T.camera.position.clone(), t: T.controls.target.clone() };
     const to = { e: V(c.eye), t: V(c.target) };
     const t0 = performance.now();
-    const step = () => {
-      const k = Math.min(1, (performance.now() - t0) / 450);
+    let done = false;
+    const step = (now = performance.now()) => {
+      if (done) return;
+      const k = Math.min(1, (now - t0) / 450);
       const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       T.camera.position.lerpVectors(from.e, to.e, ease);
       T.controls.target.lerpVectors(from.t, to.t, ease);
@@ -2083,8 +2329,15 @@ export default function Viewport(props: Props) {
         T.ortho.lookAt(T.controls.target);
         syncOrtho(false); // frame the parallel view for the new distance
       }
-      if (k < 1) requestAnimationFrame(step);
+      if (k < 1) requestAnimationFrame(() => step());
+      else {
+        done = true;
+        if (camMove.current === finish) camMove.current = null;
+      }
     };
+    // Four Views: a pane change lands the move first, on the camera it started on (it went on steering the next pane's)
+    const finish = () => step(t0 + 450);
+    camMove.current = finish;
     step();
   }
 
@@ -2303,6 +2556,22 @@ export default function Viewport(props: Props) {
       return void (await commitMove());
     }
 
+    // Insert Loop: "3" cuts three evenly spaced loops on the next click, "0.25" one loop a quarter of the way along
+    if (L.tool === "insertloop") {
+      const n = Number(s);
+      if (Number.isInteger(n) && n >= 1 && n <= 64) {
+        st.current.segs.loop = n;
+        st.current.segs.loopT = null;
+        L.onToast(tl("vp.loopCount").replace("{n}", () => String(n)));
+      } else if (n > 0 && n < 1) {
+        st.current.segs.loop = 1;
+        st.current.segs.loopT = n;
+        L.onToast(tl("vp.loopAt").replace("{t}", () => String(n)));
+      }
+      st.current.loopRing = null;
+      drawOverlay();
+      return;
+    }
     // Curve: how many pieces between two clicked points ("24" or "24s")
     if (L.tool === "spline") {
       const m = /^(\d+)\s*s?$/i.exec(s);
@@ -2430,7 +2699,11 @@ export default function Viewport(props: Props) {
         if (!lens.length) return;
         // no clear drag either way (a face seen square on, from above): toward the viewer, as SketchUp does
         const toEye = t.current ? Math.sign(t.current.camera.position.clone().sub(op.origin).dot(op.n)) || 1 : 1;
-        const way = Math.abs(op.d) > 1e-3 ? Math.sign(op.d) : toEye;
+        // seen nearly along the face's normal (a face on the ground from the Top view), the mouse can't say in or out:
+        // a pixel's wobble reads as a big push either way, so a typed distance went up or down by chance (#350)
+        const look = t.current ? t.current.camera.getWorldDirection(new THREE.Vector3()) : null;
+        const squareOn = !!look && Math.abs(look.dot(op.n)) > Math.cos(THREE.MathUtils.degToRad(12));
+        const way = !squareOn && Math.abs(op.d) > 1e-3 ? Math.sign(op.d) : toEye;
         op.d = way * lens[0];
         return void (await commitPush());
       }
@@ -2438,6 +2711,11 @@ export default function Viewport(props: Props) {
         if (!lens.length) return;
         op.d = (op.d < 0 ? -1 : 1) * lens[0];
         return void (await commitOffset());
+      // "0.1" insets by that much; "0.1, -0.05" also sinks the inset part (a second length: + out, - in)
+      case "inset":
+        if (!lens.length) return;
+        op.d = Math.abs(lens[0]);
+        return void (await commitInset(lens[1] ?? 0));
       case "wallpull":
         if (!lens.length) return;
         op.d = lens[0];
@@ -2504,6 +2782,21 @@ export default function Viewport(props: Props) {
     },
     fit: () => fit(),
     fitSoon: () => void (st.current.fitNext = true),
+    /** the box round what `sel` picks (world metres), or null when it has no geometry: the Model panel's Transform */
+    selectionBox: (sel: Sel) => {
+      const pos = trianglesOf(ownersOf(sel));
+      // picked edges count by their ends (a line, a ring of edges: no faces of their own)
+      if (sel.edges.length) {
+        const s = sceneNow();
+        const want = new Set(sel.edges);
+        const ids = s.edgeIds ?? [];
+        for (let k = 0; k < ids.length; k++) if (want.has(ids[k])) for (let j = 0; j < 6; j++) pos.push(s.edges[k * 6 + j]);
+      }
+      if (!pos.length) return null;
+      const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) (min[k] = Math.min(min[k], pos[i + k])), (max[k] = Math.max(max[k], pos[i + k]));
+      return { min: min as Vec3, max: max as Vec3 };
+    },
     fitBox: (lo, hi) => {
       st.current.fitNext = false;
       st.current.fitted = true;
@@ -2529,7 +2822,7 @@ export default function Viewport(props: Props) {
     editCage: (id: number) => enterCage(id),
     toClient: (p: Vec3) => {
       const T = t.current!;
-      const r = T.renderer.domElement.getBoundingClientRect();
+      const r = rect();
       const q = V(p).project(T.camera);
       return q.z > 1 || !Number.isFinite(q.x) ? null : ([r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height] as [number, number]);
     },
@@ -2770,6 +3063,10 @@ export default function Viewport(props: Props) {
     clearPreview();
     if (Math.abs(op.d) < 1e-3) return;
     const d = r4(op.d);
+    if (op.faces) {
+      await run({ cmd: "extrude_faces", faces: op.faces, distance: d, mode: op.individual ? "individual" : "region" });
+      return;
+    }
     if (op.keep && d > 0) {
       // Option/Ctrl (SketchUp): the starting face stays, as a ring of edges round the sides, and a new face is pulled
       // out from it. One undo step: the pull, then the old outline drawn back where it was.
@@ -2893,6 +3190,25 @@ export default function Viewport(props: Props) {
     const r = await run({ cmd: "insert", asset: kind, at: arr(at), rotate: r4(rot), host: plan.face });
     const op = r.ok ? (r.opening as { error?: string } | null | undefined) : null;
     if (op?.error) live.current.onToast(tl("vp.placedNoOpening").replace("{error}", () => String(op.error)), true);
+  }
+
+  /** Knife: cut along the points clicked; `through` also cuts every face behind, along the view */
+  async function commitKnife(through: boolean) {
+    const op = st.current.op;
+    if (op?.t !== "knife") return;
+    st.current.op = null;
+    clearPreview();
+    if (op.pts.length < 2) return;
+    const dir = t.current ? t.current.camera.getWorldDirection(new THREE.Vector3()) : null;
+    await run({ cmd: "knife", points: op.pts.map(arr), ...(through ? { through: true, ...(dir ? { direction: arr(dir) } : {}) } : {}) });
+  }
+
+  async function commitInset(depth = 0) {
+    const op = st.current.op;
+    if (op?.t !== "inset") return;
+    st.current.op = null;
+    clearPreview();
+    if (op.d >= 1e-4) await run({ cmd: "inset", faces: op.faces, distance: r4(op.d), ...(depth ? { depth: r4(depth) } : {}), ...(op.individual ? { individual: true } : {}) });
   }
 
   async function commitOffset() {
@@ -3090,6 +3406,15 @@ export default function Viewport(props: Props) {
       else showSnap(sn);
       setLive([{ p: last.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(last)) }]);
       L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(last)));
+      return;
+    };
+    const moveKnife = ({ e, L, E, op, lock }: MoveArgs<"knife">) => {
+      const last = op.pts[op.pts.length - 1];
+      const sn = infer(E, e, { anchor: last, lock });
+      op.cur = sn.p;
+      T.preview.add(polyline([...op.pts, op.cur], 0xe0453a));
+      showSnap(sn);
+      L.onMeasure(tl("vp.m.distance"), fmt(last.distanceTo(op.cur)));
       return;
     };
     const moveSpline = ({ e, L, E, op, lock }: MoveArgs<"spline">) => {
@@ -3338,9 +3663,18 @@ export default function Viewport(props: Props) {
       const seg: number[] = [];
       base.forEach((p, i) => seg.push(p.x, p.y, p.z, top[i].x, top[i].y, top[i].z));
       T.preview.add(lines(seg, ACCENT, false));
-      const cap = overlayMesh(trianglesOf(new Set([op.face.id])), 0.2);
-      cap.position.copy(off);
-      T.preview.add(cap);
+      if (op.faces && op.individual) {
+        // each picked face along its own normal
+        for (const f of L.scene.faces.filter((x) => op.faces!.includes(x.id))) {
+          const m = overlayMesh(trianglesOf(new Set([f.id])), 0.2);
+          m.position.copy(V(f.normal).multiplyScalar(op.d));
+          T.preview.add(m);
+        }
+      } else {
+        const cap = overlayMesh(trianglesOf(new Set(op.faces ?? [op.face.id])), 0.2);
+        cap.position.copy(off);
+        T.preview.add(cap);
+      }
       const mid = top.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(top.length);
       setLive([{ p: mid, text: fmt(op.d) }]);
       L.onMeasure(tl("vp.m.distance"), fmt(op.d));
@@ -3399,6 +3733,18 @@ export default function Viewport(props: Props) {
       const c = outer.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(outer.length);
       op.d = q.clone().sub(op.start).dot(c.clone().sub(op.start).normalize());
       T.preview.add(polyline(offsetOutline(outer, n, op.d), ACCENT, true));
+      L.onMeasure(tl("vp.m.distance"), fmt(op.d));
+      return;
+    };
+    const moveInset = ({ e, L, op }: MoveArgs<"inset">) => {
+      const n = V(op.face.normal);
+      const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, op.start), new THREE.Vector3());
+      if (!q) return;
+      const outer = op.face.outer.map(V);
+      const c = outer.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(outer.length);
+      // toward the middle of the face is in; an inset only goes in
+      op.d = Math.max(0, q.clone().sub(op.start).dot(c.clone().sub(op.start).normalize()));
+      if (op.d > 0) T.preview.add(polyline(offsetOutline(outer, n, op.d), ACCENT, true));
       L.onMeasure(tl("vp.m.distance"), fmt(op.d));
       return;
     };
@@ -3507,6 +3853,12 @@ export default function Viewport(props: Props) {
     const move = (e: PointerEvent) => {
       if (gestureEvents.has(e)) return;
       lastPointer.current = { x: e.clientX, y: e.clientY };
+      // Four Views: over a pane you haven't clicked, nothing snaps (it would be worked out through the clicked pane's
+      // camera); a drag in progress keeps going (an orbit or a box that strays over the line)
+      if (quad.current.on && !st.current.op && !e.buttons && !inActivePane(e)) {
+        setHint(null);
+        return;
+      }
       if (st.current.rightDown) st.current.rightDown.held = (e.buttons & 2) !== 0;
       // camera tools
       {
@@ -3591,6 +3943,8 @@ export default function Viewport(props: Props) {
           return moveFree({ e, L: L as Live, E, op, lock });
         case "rect":
           return moveRect({ e, L: L as Live, E, op, lock });
+        case "knife":
+          return moveKnife({ e, L: L as Live, E, op, lock });
         case "circle":
           return moveCircle({ e, L: L as Live, E, op, lock });
         case "arc":
@@ -3599,6 +3953,8 @@ export default function Viewport(props: Props) {
           return movePush({ e, L: L as Live, E, op, lock });
         case "offset":
           return moveOffset({ e, L: L as Live, E, op, lock });
+        case "inset":
+          return moveInset({ e, L: L as Live, E, op, lock });
         case "wallpull":
           return moveWallPull({ e, L: L as Live, E, op, lock });
         case "room":
@@ -3631,8 +3987,9 @@ export default function Viewport(props: Props) {
           setHint({ x: (q.x * 0.5 + 0.5) * r.width, y: (-q.y * 0.5 + 0.5) * r.height, label: translate(localeRef.current, "fixtures.snapHint"), kind: "face" });
         }
       } else setHint(null);
-      if (["select", "erase", "paint", "push", "offset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room"].includes(L.tool)) {
-        const he = ["select", "erase", "move"].includes(L.tool) ? pickEdge(e) : null;
+      if (["select", "erase", "paint", "push", "offset", "inset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
+        const he = ["select", "erase", "move", "insertloop"].includes(L.tool) || st.current.op?.t === "followme" ? pickEdge(e) : null;
+        if (L.tool === "insertloop") hoverLoop(he);
         const h = he == null ? pick(e) : null;
         const id = h ? h.owner : null;
         if (L.tool === "wallpull" || L.tool === "room") lookAtWall(h?.face ? h.owner : null, h?.point);
@@ -3682,6 +4039,12 @@ export default function Viewport(props: Props) {
           await L.run({ cmd: "close" });
           return;
         }
+      }
+      // Option/Alt+click on an edge adds its edge loop, with Shift its ring (as Alt adds anything else to the selection)
+      if (he != null && e.altKey && !e.ctrlKey && !e.metaKey) {
+        const r = await exec(e.shiftKey ? { cmd: "select_ring", edge: he } : { cmd: "select_loop", edge: he });
+        if (r.ok) L.setSel(combine(sel, { ...EMPTY, edges: r.edges as number[] }, "add"));
+        return;
       }
       if (he != null) return L.setSel(combine(sel, { ...EMPTY, edges: curveOf(he) }, selMode(e)));
       if (h) {
@@ -3796,7 +4159,7 @@ export default function Viewport(props: Props) {
       st.current.op = { t: "arc", a: sn.p, b: null, n: sn.face ? V(sn.face.normal) : UP.clone(), bulge: 0, cur: sn.p };
       return;
     };
-    const downPush = async ({ e, op }: DownArgs) => {
+    const downPush = async ({ e, op, sel }: DownArgs) => {
       const again = st.current.last?.t === "push" ? st.current.last : null;
       // double-click: same distance as last time. The first press of it has already started a push (click-move-click),
       // so that one, still untouched, is dropped for the repeat.
@@ -3811,7 +4174,9 @@ export default function Viewport(props: Props) {
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
       if (!h?.face) return;
-      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: e.altKey || e.ctrlKey };
+      // a face among several picked ones: they all go (#315); as one block, or with Shift each along its own normal
+      const several = sel.faces.length > 1 && sel.faces.includes(h.face.id);
+      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: !several && (e.altKey || e.ctrlKey), ...(several ? { faces: [...sel.faces], individual: e.shiftKey } : {}) };
       el.setPointerCapture(e.pointerId);
       return;
     };
@@ -3848,18 +4213,46 @@ export default function Viewport(props: Props) {
       L.onMeasure(tl("build.room"), tl("vp.m.dragSize"));
       return;
     };
+    const downInset = async ({ e, L, op, sel }: DownArgs) => {
+      if (op?.t === "inset") return void (await commitInset());
+      const h = pick(e);
+      if (!h?.face) return L.onToast(tl("vp.clickInsetFace"), true);
+      // the picked faces when the clicked one is among them, else just that face; Option/Alt: each face on its own
+      const faces = sel.faces.includes(h.face.id) ? sel.faces : [h.face.id];
+      st.current.op = { t: "inset", face: h.face, faces, start: h.point.clone(), d: 0, individual: e.altKey };
+      return;
+    };
     const downOffset = async ({ e, op }: DownArgs) => {
       if (op?.t === "offset") return void (await commitOffset());
       const h = pick(e);
       if (h?.face) st.current.op = { t: "offset", face: h.face, start: h.point.clone(), d: 0 };
       return;
     };
-    const downFollowme = async ({ e, L, sel }: DownArgs) => {
+    const downFollowme = async ({ e, L, sel, op }: DownArgs) => {
+      // profile first (#319): the profile was clicked, now the path: a loose line takes every line joined to it, a
+      // curve on a face just that curve; the profile is moved to the path's start, square to it
+      if (op?.t === "followme") {
+        const he = pickEdge(e);
+        if (he == null) return L.onToast(tl("vp.followPath"), true);
+        const on = await exec({ cmd: "connected", id: he });
+        const loose = on.ok && Array.isArray(on.faces) && on.faces.length === 0;
+        const whole = loose ? await exec({ cmd: "connected", id: he, all: true }) : null;
+        const edges = whole?.ok ? (whole.edges as number[]) : curveOf(he);
+        st.current.op = null;
+        clearPreview();
+        await run({ cmd: "follow_me", face: op.face.id, edges, align: true });
+        L.setSel(EMPTY);
+        return;
+      }
       const h = pick(e);
       if (!h?.face) return;
       if (sel.edges.length) await run({ cmd: "follow_me", face: h.face.id, edges: sel.edges });
       else if (sel.faces.length === 1 && sel.faces[0] !== h.face.id) await run({ cmd: "follow_me", face: h.face.id, around: sel.faces[0] });
-      else return L.onToast(tl("vp.selectPath"), true);
+      else {
+        // nothing picked: this is the profile; the path comes next
+        st.current.op = { t: "followme", face: h.face };
+        return L.onToast(tl("vp.followPath"));
+      }
       L.setSel(EMPTY);
       return;
     };
@@ -3973,6 +4366,21 @@ export default function Viewport(props: Props) {
       st.current.op = { t: "wall", pts: [sn.p], cur: sn.p };
       return;
     };
+    const downKnife = async ({ e, L, E, op }: DownArgs) => {
+      if (op?.t === "knife") {
+        // a double-click ends the cut there
+        if (clicks.current >= 2) return void (await commitKnife(e.shiftKey));
+        const last = op.pts[op.pts.length - 1];
+        const sn = infer(E, e, { anchor: last, lock: st.current.lock });
+        if (sn.p.distanceTo(last) > 1e-4) op.pts.push(sn.p);
+        st.current.lock = null;
+        return;
+      }
+      const sn = infer(E, e, {});
+      if (!sn.face && sn.kind !== "endpoint" && sn.kind !== "midpoint" && sn.kind !== "on-edge") return L.onToast(tl("vp.clickKnife"), true);
+      st.current.op = { t: "knife", pts: [sn.p], cur: sn.p };
+      return;
+    };
     const downSpline = async ({ e, E, op }: DownArgs) => {
       if (op?.t === "spline") {
         // a click on the first point closes the curve; a double-click ends it where it is
@@ -4026,6 +4434,20 @@ export default function Viewport(props: Props) {
         if (!sel.edges.length) return L.onToast(tl("vp.selectDrape"), true);
         await run({ cmd: "drape", group, ids: sel.edges });
       }
+      return;
+    };
+    const downInsertLoop = async ({ e, L }: DownArgs) => {
+      const he = pickEdge(e);
+      if (he == null) return L.onToast(tl("vp.clickLoopEdge"), true);
+      // "type a count first": a count typed and not yet entered counts for this click, as SketchUp's box takes it (#352)
+      const draft = L.typedDraft?.trim();
+      if (draft && Number(draft) > 0) {
+        await applyTyped(draft);
+        L.onTypedUsed?.();
+      }
+      const { loop, loopT } = st.current.segs;
+      st.current.loopRing = null;
+      await run(loopT != null ? { cmd: "insert_loop", edge: he, t: loopT } : { cmd: "insert_loop", edge: he, count: loop });
       return;
     };
     const downFlipedge = async ({ e, L }: DownArgs) => {
@@ -4303,6 +4725,8 @@ export default function Viewport(props: Props) {
           return downPush({ e, L: L as Live, E, op, sel });
         case "offset":
           return downOffset({ e, L: L as Live, E, op, sel });
+        case "inset":
+          return downInset({ e, L: L as Live, E, op, sel });
         case "wallpull":
           return downWallPull({ e, L: L as Live, E, op, sel });
         case "room":
@@ -4335,6 +4759,10 @@ export default function Viewport(props: Props) {
           return downSmoove({ e, L: L as Live, E, op, sel });
         case "flipedge":
           return downFlipedge({ e, L: L as Live, E, op, sel });
+        case "insertloop":
+          return downInsertLoop({ e, L: L as Live, E, op, sel });
+        case "knife":
+          return downKnife({ e, L: L as Live, E, op, sel });
         case "column":
           return downColumn({ e, L: L as Live, E, op, sel });
         case "door":
@@ -4569,6 +4997,19 @@ export default function Viewport(props: Props) {
         if (e.key === "Enter") return exitCage();
         if (!e.metaKey && !e.ctrlKey && ed.key(e)) return;
       }
+      // Knife: Enter cuts (Shift+Enter cuts through to the back), Backspace takes the last point back
+      if (e.key === "Enter" && st.current.op?.t === "knife") {
+        e.preventDefault();
+        void commitKnife(e.shiftKey);
+        return;
+      }
+      if (e.key === "Backspace" && st.current.op?.t === "knife") {
+        e.preventDefault();
+        const op = st.current.op;
+        if (op.pts.length > 1) op.pts.pop();
+        else cancel();
+        return;
+      }
       if (e.key === "Enter" && st.current.op?.t === "spline") {
         e.preventDefault();
         void commitSpline(false);
@@ -4710,10 +5151,19 @@ export default function Viewport(props: Props) {
           {(Icons as unknown as Record<string, () => React.ReactNode>)[tool]?.()}
         </div>
       )}
+      {props.quad && (
+        <div className="quad-panes" aria-hidden>
+          {PANES.map((name, i) => (
+            <div key={name} className={`quad-pane${i === quadActive ? " active" : ""}`} data-pane={name}>
+              <span>{tl(paneNames[i] ?? (name === "persp" ? "menu.perspective" : `menu.view.${name}`))}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="labels" ref={labelLayer} />
       {cageUi && cageEd.current && <CageBar ui={cageUi} ed={cageEd.current} onDone={exitCage} />}
       {hint && (
-        <div className="snap" style={{ left: hint.x, top: hint.y }}>
+        <div className="snap" style={{ left: hint.x + paneOffset().x, top: hint.y + paneOffset().y }}>
           <span className={`snap-dot ${hint.kind}`} />
           {hint.label && <span className="snap-label">{snapLabel(hint.label, tl)}</span>}
         </div>
@@ -4721,7 +5171,7 @@ export default function Viewport(props: Props) {
       {box && (
         <div
           className={`select-box ${box.x1 < box.x0 ? "crossing" : ""}`}
-          style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
+          style={{ left: Math.min(box.x0, box.x1) + paneOffset().x, top: Math.min(box.y0, box.y1) + paneOffset().y, width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
       {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " ")))}</div>}

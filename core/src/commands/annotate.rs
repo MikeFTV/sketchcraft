@@ -162,6 +162,8 @@ impl Engine {
                     "views": m.views.iter().map(|v| &v.name).collect::<Vec<_>>(),
                     "bounds": b,
                     "read_only": self.read_only.as_ref().map(|r| r.reasons.clone()),
+                    // where the model is on Earth (Model › Add location): lat, lon, elevation, or null
+                    "location": m.location,
                 })
             }
             Command::ProjectPhoto { view, ids, size } => {

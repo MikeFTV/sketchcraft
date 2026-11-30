@@ -175,6 +175,9 @@ pub fn write_glb(m: &Model, path: &str) -> Result<usize> {
         tex: Option<(&'a str, &'a crate::model::Texture)>,
         /// roughness, metalness
         pbr: (f32, f32),
+        /// clear glass, and how strongly it glows (0: not), as renders see it
+        glass: bool,
+        glow: f32,
         pos: Vec<[f32; 3]>,
         nor: Vec<[f32; 3]>,
         uv: Vec<[f32; 2]>,
@@ -191,11 +194,14 @@ pub fn write_glb(m: &Model, path: &str) -> Result<usize> {
         let c = f.color.unwrap_or([0.95, 0.94, 0.91]);
         let tex = crate::texmap::of_face(m, &f);
         let pbr = f.material.as_deref().and_then(|n| m.find_material(n).map(|mm| mm.pbr(n))).unwrap_or((0.85, 0.0));
+        let (glass, glow) = f.material.as_deref().map(|n| crate::pt::looks(m, n)).unwrap_or((false, 0.0));
+        // glass and lights are their own primitives (other models export exactly as before)
+        let look = if glass { "|glass".to_string() } else if glow > 0.0 { format!("|glow{glow:.2}") } else { String::new() };
         let key = match tex {
-            Some((name, _)) => format!("t:{name}|{:.2},{:.2}", pbr.0, pbr.1),
-            None => format!("{}|{:.2},{:.2}", color_id(c), pbr.0, pbr.1),
+            Some((name, _)) => format!("t:{name}|{:.2},{:.2}{look}", pbr.0, pbr.1),
+            None => format!("{}|{:.2},{:.2}{look}", color_id(c), pbr.0, pbr.1),
         };
-        let e = by_key.entry(key).or_insert(Prim { color: c, tex, pbr, pos: vec![], nor: vec![], uv: vec![], vcol: vec![], any_vcol: false, uv2: vec![], any_uv2: false });
+        let e = by_key.entry(key).or_insert(Prim { color: c, tex, pbr, glass, glow, pos: vec![], nor: vec![], uv: vec![], vcol: vec![], any_vcol: false, uv2: vec![], any_uv2: false });
         let n = f.normal;
         let ny = [n.x as f32, n.z as f32, -n.y as f32];
         let map = tex.map(|(_, t)| crate::texmap::FaceMap::of(t, &f));
@@ -223,6 +229,7 @@ pub fn write_glb(m: &Model, path: &str) -> Result<usize> {
     let mut bin: Vec<u8> = Vec::new();
     let (mut views, mut accessors, mut prims, mut mats) = (vec![], vec![], vec![], vec![]);
     let (mut images, mut textures) = (vec![], vec![]);
+    let mut used: std::collections::BTreeSet<&str> = Default::default();
     for (i, (_, pr)) in by_key.iter().enumerate() {
         let (c, pos, nor) = (&pr.color, &pr.pos, &pr.nor);
         let mut lo = [f32::MAX; 3];
@@ -250,6 +257,19 @@ pub fn write_glb(m: &Model, path: &str) -> Result<usize> {
         }
         let mut attrs = json!({"POSITION": accessors.len() - 2, "NORMAL": accessors.len() - 1});
         let mut mat = json!({"pbrMetallicRoughness": {"baseColorFactor": [c[0], c[1], c[2], 1.0], "metallicFactor": pr.pbr.1, "roughnessFactor": pr.pbr.0}, "doubleSided": false});
+        if pr.glass {
+            // clear glass: Blender, three.js and other glTF readers see through it
+            mat["pbrMetallicRoughness"]["roughnessFactor"] = json!(0.02);
+            mat["pbrMetallicRoughness"]["metallicFactor"] = json!(0.0);
+            mat["extensions"] = json!({"KHR_materials_transmission": {"transmissionFactor": 1.0}, "KHR_materials_ior": {"ior": 1.5}});
+            mat["doubleSided"] = json!(true);
+            used.insert("KHR_materials_transmission");
+            used.insert("KHR_materials_ior");
+        } else if pr.glow > 0.0 {
+            mat["emissiveFactor"] = json!([c[0], c[1], c[2]]);
+            mat["extensions"] = json!({"KHR_materials_emissive_strength": {"emissiveStrength": pr.glow}});
+            used.insert("KHR_materials_emissive_strength");
+        }
         if pr.any_vcol {
             // vertex colours: glTF multiplies COLOR_0 with the material's base colour (and its picture)
             let off = bin.len();
@@ -319,6 +339,9 @@ pub fn write_glb(m: &Model, path: &str) -> Result<usize> {
         "buffers": [{"byteLength": bin.len()}],
     });
     let mut doc = doc;
+    if !used.is_empty() {
+        doc["extensionsUsed"] = json!(used);
+    }
     if !images.is_empty() {
         doc["images"] = json!(images);
         doc["textures"] = json!(textures);

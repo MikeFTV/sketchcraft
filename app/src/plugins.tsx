@@ -8,15 +8,33 @@ import { confirm } from "./ask";
 import { exec } from "./engine";
 import { pickSave } from "./files";
 import { useLocale } from "./locale";
-import { cleanForm, cleanLabel, cleanMenu, cleanResult, cleanText, MAX_MENU_ITEMS, type PluginField, type PluginForm, type PluginResult } from "./pluginclean";
+import { cleanForm, cleanLabel, cleanMenu, hostLabel, installHosts, cleanResult, cleanText, MAX_MENU_ITEMS, MAX_PLUGIN_FILE, type PluginField, type PluginForm, type PluginResult } from "./pluginclean";
 
 export { cleanForm, cleanResult };
 export { cleanLabel, cleanMenu };
-export { allowed, announceChange, batcher, MAX_COMMANDS, RUBY_REPLAY_MS, runPlugin, startPluginTool } from "./pluginhost";
-export type { ToolPoint, ToolSession } from "./pluginhost";
+export { allowed, announceChange, batcher, MAX_COMMANDS, MAX_FETCHES, RUBY_REPLAY_MS, runPlugin, startPluginTool } from "./pluginhost";
+export type { RunHandle, ToolPoint, ToolSession } from "./pluginhost";
 export type { PluginField, PluginForm, PluginResult };
 import { formatLength, parseLength } from "./units";
 import { Sheet, SheetHead, useEscapeToClose } from "./sheet";
+import { RegionPicker, tilesLoadByThemselves, type Region } from "./regionpicker";
+
+/** where the last map region was picked (so the next one starts there) */
+const lastRegion = (): Region | null => {
+  try {
+    const r = JSON.parse(localStorage.getItem("sketchcraft.region") ?? "null");
+    return r && [r.lat, r.lon, r.size].every((v) => typeof v === "number" && Number.isFinite(v)) && Math.abs(r.lat) <= 85 && Math.abs(r.lon) <= 180 ? r : null;
+  } catch {
+    return null;
+  }
+};
+const saveRegion = (r: Region) => {
+  try {
+    localStorage.setItem("sketchcraft.region", JSON.stringify(r));
+  } catch {
+    /* private mode: the next one starts at the default */
+  }
+};
 
 export interface PluginCommand {
   id: string;
@@ -44,6 +62,10 @@ export interface Plugin {
   ruby?: boolean;
   files?: Record<string, string>;
   entry?: string[];
+  /** the hosts it may download from (its plugin.json's "network", as the engine cleaned it) */
+  network?: string[];
+  /** false: the person turned its network off */
+  network_on?: boolean;
 }
 
 export interface PluginList {
@@ -213,11 +235,15 @@ export function PluginsDialog({
     // every text from the plugin's own files is cleaned, one line, and capped before it is shown
     const c = { kind: cleanLabel(look.kind, 40), version: cleanLabel(look.version, 40), author: cleanLabel(look.author, 80), description: cleanLabel(look.description, 300), name: cleanLabel(look.name, 60), oldVersion: cleanLabel(was?.version, 40) };
     const replacing = !!was;
+    // where it may download from, and what a replacement adds to that: shown before anything is installed
+    const { hosts, added } = installHosts(look.network, (was as { network?: unknown[] } | null)?.network, replacing);
     const lines = [
       `${c.kind}${c.version ? ` · ${t("plugins.versionPart").replace("{version}", () => String(c.version))}` : ""}${c.author ? ` · ${t("plugins.byPart").replace("{author}", () => String(c.author))}` : ""}`,
       c.description,
       cmds.length ? t(look.ruby ? "plugins.menuItemsRuby" : "plugins.commands").replace("{list}", () => String(cmds.slice(0, 12).join(", "))) : look.ruby ? t("plugins.noMenuItems") : "",
       look.ruby ? t("plugins.rubyNote") : "",
+      hosts.length ? t("plugins.network").replace("{list}", () => hosts.join(", ")) : t("plugins.noNetwork"),
+      added.length ? t("plugins.networkAdded").replace("{list}", () => added.join(", ")) : "",
       t(files.length === 1 ? "plugins.files.one" : "plugins.files.many").replace("{n}", () => String(String(files.length))).replace("{list}", () => String(`${files.slice(0, 8).map((x) => `${x.name} (${x.bytes} B)`).join(", ")}${files.length > 8 ? ", …" : ""}`)),
       t("plugins.fingerprint").replace("{hash}", () => String(String(look.sha256).slice(0, 16))),
       replacing ? t("plugins.replaces").replace("{version}", () => String(c.oldVersion || t("plugins.unknown"))).replace("{same}", () => String(t(was?.sha256 === look.sha256 ? "plugins.identical" : "plugins.different"))) : "",
@@ -245,6 +271,11 @@ export function PluginsDialog({
     if (!r.ok) return onToast(cleanLabel(r.error, 300) || t("plugins.cantChange"), true);
     await reload();
   };
+  const setNetwork = async (p: Plugin, on: boolean) => {
+    const r = await exec({ cmd: "plugin_network", id: p.id, on });
+    if (!r.ok) return onToast(cleanLabel(r.error, 300) || t("plugins.cantChange"), true);
+    await reload();
+  };
   const remove = async (p: Plugin) => {
     if (!(await confirm(t("plugins.removeQ").replace("{name}", () => String(p.name)), t("plugins.removeHint"), t("plugins.remove")))) return;
     const r = await exec({ cmd: "remove_plugin", id: p.id });
@@ -268,6 +299,12 @@ export function PluginsDialog({
               </span>
               {p.description && <span className="small">{p.description}</span>}
               <span className="muted small">{(commandsOf?.(p) ?? p.commands).map((c) => c.label).join(", ")}</span>
+              {!!p.network?.length && (
+                <label className="small plugin-net" title={t("plugins.networkTip")}>
+                  <input type="checkbox" checked={p.network_on !== false} onChange={(e) => setNetwork(p, e.target.checked)} />
+                  <span>{t("plugins.networkRow").replace("{list}", () => p.network!.map(hostLabel).join(", "))}</span>
+                </label>
+              )}
             </div>
             {!p.builtin && (
               <button className="btn small ghost" onClick={() => remove(p)}>
@@ -310,7 +347,7 @@ export function PluginsDialog({
 const exactLength = (m: number, units: string) => (units === "m" || !units ? `${+m.toFixed(4)} m` : formatLength(m, units));
 
 /** A plugin's form: fields from ctx.ask, answers back (lengths in meters). */
-export function PluginFormDialog({ form, plugin, units, done }: { form: PluginForm; plugin: Plugin; units: string; done: (answers: Record<string, unknown> | null) => void }) {
+export function PluginFormDialog({ form, plugin, units, done, stop }: { form: PluginForm; plugin: Plugin; units: string; done: (answers: Record<string, unknown> | null) => void; stop?: () => void }) {
   const { t } = useLocale();
   const fields = (form.fields ?? []).filter((f) => f && typeof f.id === "string").slice(0, 40);
   const [vals, setVals] = useState<Record<string, string | boolean>>(() =>
@@ -322,11 +359,26 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
     ),
   );
   const [bad, setBad] = useState<string | null>(null);
-  const submit = () => {
+  // a file field's pick: the File itself, read only when the form is sent
+  const [files, setFiles] = useState<Record<string, File | null>>({});
+  const submit = async () => {
     const out: Record<string, unknown> = {};
     for (const f of fields) {
       const v = vals[f.id];
-      if (f.type === "check") out[f.id] = !!v;
+      if (f.type === "region") {
+        const r = regions[f.id];
+        out[f.id] = { lat: r.lat, lon: r.lon, size: r.size };
+        saveRegion(r);
+        continue;
+      }
+      if (f.type === "file") {
+        const file = files[f.id];
+        if (!file) return setBad(t("plugins.pickAFile").replace("{label}", () => String(f.label)));
+        const ext = file.name.toLowerCase().split(".").pop() ?? "";
+        if (f.accept?.length && !f.accept.includes(ext)) return setBad(t("plugins.fileKind").replace("{label}", () => String(f.label)).replace("{kinds}", () => f.accept!.map((a) => `.${a}`).join(", ")));
+        if (file.size > MAX_PLUGIN_FILE) return setBad(t("plugins.fileTooBig").replace("{mb}", () => String(MAX_PLUGIN_FILE >> 20)));
+        out[f.id] = { name: file.name.slice(0, 200), bytes: new Uint8Array(await file.arrayBuffer()) };
+      } else if (f.type === "check") out[f.id] = !!v;
       else if (f.type === "length" || f.type === "number") {
         const n = f.type === "length" ? parseLength(String(v), units) : Number(String(v).trim());
         if (!Number.isFinite(n)) return setBad(t(f.type === "length" ? "plugins.typeLength" : "plugins.typeNumber").replace("{label}", () => String(f.label)));
@@ -337,15 +389,47 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
     }
     done(out);
   };
+  // a region field starts where the plugin says, else where the last one was left, else London Bridge
+  const [regions, setRegions] = useState<Record<string, Region>>(() =>
+    Object.fromEntries(fields.filter((f) => f.type === "region").map((f) => [f.id, f.region ?? lastRegion() ?? { lat: 51.5079, lon: -0.0877, size: 300 }])),
+  );
+  // the fields as shown: each on its own, except check boxes in a row, which share a grid
+  const blocks: ({ checks: PluginField[]; field?: undefined } | { field: PluginField; checks?: undefined })[] = [];
+  for (const f of fields) {
+    const last = blocks[blocks.length - 1];
+    if (f.type === "check" && last?.checks && !f.section) last.checks.push(f);
+    else blocks.push(f.type === "check" ? { checks: [f] } : { field: f });
+  }
+  const fieldInput = (f: PluginField) =>
+    f.type === "file" ? (
+      // the person's own click opens the file chooser: the plugin never sees a path, only what's picked
+      <input type="file" className="plugin-file" accept={f.accept?.length ? f.accept.map((a) => `.${a}`).join(",") : undefined} onChange={(e) => setFiles((v) => ({ ...v, [f.id]: e.target.files?.[0] ?? null }))} />
+    ) : f.type === "choice" ? (
+      <select value={String(vals[f.id])} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}>
+        {(f.options ?? []).map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <input
+        type="text"
+        inputMode={f.type === "number" ? "decimal" : undefined}
+        value={String(vals[f.id])}
+        placeholder={f.type === "length" ? t("plugins.eg").replace("{value}", () => String(exactLength(1, units))) : undefined}
+        onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}
+      />
+    );
   useEscapeToClose(() => done(null));
   return (
     <div className="sheet-backdrop" onClick={() => done(null)}>
       <form
-        className="sheet plugin-form"
+        className={`sheet plugin-form${fields.some((f) => f.type === "region") ? " wide" : ""}`}
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
         onKeyDown={(e) => e.stopPropagation()}
         role="dialog"
@@ -355,41 +439,47 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
           <b>{form.title ?? plugin.name}</b>
           <span className="muted">{plugin.builtin ? t("plugins.builtinLabel") : t("plugins.pluginLabel").replace("{name}", () => String(plugin.name))}</span>
         </div>
-        <PluginBanner plugin={plugin} form />
+        {/* a built-in plugin's form is the app's own (the heading says so); others carry the warning */}
+        {!plugin.builtin && <PluginBanner plugin={plugin} form />}
         {form.text && <p className="plugin-text">{form.text}</p>}
-        <div className="kv plugin-fields">
-          {fields.map((f) =>
-            f.type === "check" ? (
-              <label key={f.id} className="field check" style={{ gridColumn: "1 / -1" }} title={f.hint}>
-                <input type="checkbox" checked={!!vals[f.id]} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.checked }))} />
-                <span>{f.label}</span>
-              </label>
+        <div className="plugin-fields">
+          {blocks.map((b) =>
+            b.checks ? (
+              <div key={b.checks[0].id} className="plugin-block">
+                {b.checks[0].section && <div className="plugin-section">{b.checks[0].section}</div>}
+                <div className="plugin-checks">
+                  {b.checks.map((f) => (
+                    <label key={f.id} className={`plugin-check${vals[f.id] ? " on" : ""}`} title={f.hint}>
+                      <input type="checkbox" checked={!!vals[f.id]} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.checked }))} />
+                      <span>{f.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
             ) : (
-              <label key={f.id} className="plugin-field" title={f.hint} style={{ display: "contents" }}>
-                <span>{f.label}</span>
-                {f.type === "choice" ? (
-                  <select value={String(vals[f.id])} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}>
-                    {(f.options ?? []).map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
+              <div key={b.field.id} className="plugin-block">
+                {b.field.section && <div className="plugin-section">{b.field.section}</div>}
+                {b.field.type === "region" ? (
+                  <RegionPicker value={regions[b.field.id]} autoTiles={tilesLoadByThemselves(plugin)} min={b.field.min ?? 10} max={b.field.max ?? 5000} units={units} onChange={(r) => setRegions((v) => ({ ...v, [b.field.id]: r }))} />
                 ) : (
-                  <input
-                    type="text"
-                    inputMode={f.type === "number" ? "decimal" : undefined}
-                    value={String(vals[f.id])}
-                    placeholder={f.type === "length" ? t("plugins.eg").replace("{value}", () => String(exactLength(1, units))) : undefined}
-                    onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}
-                  />
+                  <label className="plugin-field">
+                    <span>{b.field.label}</span>
+                    {fieldInput(b.field)}
+                  </label>
                 )}
-              </label>
+                {b.field.hint && b.field.type !== "region" && <span className="plugin-hint">{b.field.hint}</span>}
+              </div>
             ),
           )}
         </div>
         {bad && <p className="small warn">{bad}</p>}
         <div className="row gap" style={{ marginTop: 14 }}>
+          {/* a plugin that keeps asking can be ended from here, not only answered */}
+          {stop && !plugin.builtin && (
+            <button type="button" className="btn small ghost" data-action="stop-plugin" onClick={() => (stop(), done(null))}>
+              {t("plugins.stopThis")}
+            </button>
+          )}
           <span style={{ flex: 1 }} />
           <button type="button" className="btn small ghost" onClick={() => done(null)}>
             {t("dialog.cancel")}

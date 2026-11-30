@@ -93,7 +93,8 @@
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  // minmax(0, ..): a very long name can't make one tile wider than its share
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -198,5 +199,31 @@ button.tile:hover .tile-art {
     border-radius: 5px;
     font-size: $font-xs;
     color: var(--text);
+  }
+}
+
+/* the handle on a side panel's inner edge (#338): drag to make the panel wider or narrower, double-click to reset */
+.panel-splitter {
+  position: fixed;
+  width: 7px;
+  /* above the side panel it resizes, under every floating panel, menu and dialog (Project texture's Apply sat
+     under it at 30) */
+  z-index: 9;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  transition: background 0.12s;
+
+  &:hover,
+  &.dragging,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    outline: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .panel-splitter {
+    display: none;
   }
 }

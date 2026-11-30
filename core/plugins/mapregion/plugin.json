@@ -1,0 +1,15 @@
+{
+  "name": "Map region",
+  "version": "1.0.0",
+  "author": "SketchCraft",
+  "description": "A real place from OpenStreetMap: buildings at their heights, roads, paths, water and green areas, on the model's terrain when it has a location.",
+  "network": ["overpass-api.de"],
+  "commands": [
+    {
+      "id": "map-region",
+      "label": "Map region…",
+      "hint": "Buildings, roads, water and parks from OpenStreetMap around a latitude and longitude",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z\"/><path d=\"M9 3v15M15 6v15\"/></svg>"
+    }
+  ]
+}

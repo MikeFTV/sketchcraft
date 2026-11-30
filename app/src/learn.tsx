@@ -28,6 +28,7 @@ export interface LearnCtx {
 interface Base {
   faces: number;
   groups: number;
+  instances: number;
   painted: number;
   cages: number;
   nested: number;
@@ -50,6 +51,7 @@ function measure(s: Scene, c?: LearnCtx): Base {
     figure: c?.figure ?? "",
     faces: s.faces.length,
     groups: s.groups.length,
+    instances: s.instances.length,
     painted: s.faces.filter((f) => f.material).length,
     cages: Object.keys(s.cages ?? {}).length,
     nested: s.groups.filter((g) => g.parent != null).length,
@@ -91,6 +93,20 @@ export const LESSONS: Lesson[] = [
       { do: "Pull it up into a box", how: "Press {key:push}, click the face, move up, click.", done: (c, b) => c.scene.faces.length >= b.faces + 6 },
       { do: "Paint a face", how: "Press {key:paint}, pick a color on the right, click a face.", done: (c, b) => c.scene.faces.filter((f) => f.material).length > b.painted },
       { do: "Make it a group", how: "Press {key:select}, drag a box around it, then right-click › Make group.", done: (c, b) => c.scene.groups.length > b.groups },
+    ],
+  },
+  {
+    id: "copies",
+    title: "Copies that line up: a chess board",
+    about: "One part made a component, then Move copies and x3: rows of copies that stay exactly in step.",
+    minutes: 4,
+    demo: "chess-board",
+    steps: [
+      { do: "Draw the board and pull it up a little", how: "Press {key:rect}, click, type 0.4,0.4 and Enter; then {key:push}, click it, type 0.03 and Enter.", done: (c, b) => c.scene.faces.length >= b.faces + 6 },
+      // #351: a part drawn on another surface becomes part of it, and triple-click takes the lot
+      { do: "Draw one square beside the board, not on it", how: "Off to the side: a part drawn on another surface joins it, and selecting it then takes the whole board. Press {key:rect}, click, type 0.05,0.05; {key:push} it up 0.003.", done: (c, b) => c.scene.faces.length >= b.faces + 12 },
+      { do: "Make the square a component", how: "Triple-click it with {key:select}, then press G and name it. Edit one copy later and they all change.", done: (c, b) => c.scene.instances.length > b.instances },
+      { do: "Copy it along the board, then type x3", how: "Press {key:move}, hold Option (Ctrl) and click its corner, click 10 cm along, then type x3 and Enter: three more, the same step apart.", done: (c, b) => c.scene.instances.length >= b.instances + 4 },
     ],
   },
   {

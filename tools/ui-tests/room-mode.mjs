@@ -29,7 +29,7 @@ const problems = [];
 const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1700, height: 1000 } });
 await ctx.addInitScript((tools) => {
   try {
-    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { tools: [tools] } }));
+    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { tools: [tools], showLeft: true } }));
   } catch {}
 }, Object.keys(INFO));
 const p = await ctx.newPage();

@@ -119,6 +119,10 @@ impl Command {
                 | Command::CheckSolid { .. }
                 | Command::PrintCheck { .. }
                 | Command::Photoreal { .. }
+                | Command::BlenderInfo { .. }
+                | Command::RenderBlender { .. }
+                | Command::BlenderStatus
+                | Command::BlenderStop
                 | Command::SaveImage { .. }
                 | Command::Sun { .. }
                 | Command::Library { .. }
@@ -132,6 +136,9 @@ impl Command {
                 | Command::Options { .. }
                 | Command::CloudData { .. }
                 | Command::Connected { .. }
+                | Command::SelectLoop { .. }
+                | Command::SelectRing { .. }
+                | Command::SelectGrow { .. }
                 | Command::SameAs { .. }
                 | Command::Section { .. }
                 | Command::Info
@@ -145,6 +152,9 @@ impl Command {
                 | Command::RoomInfo { .. }
                 | Command::Plugins
                 | Command::PluginEnable { .. }
+                | Command::PluginNetwork { .. }
+                | Command::PluginFetch { .. }
+                | Command::MapTile { .. }
                 | Command::InstallPlugin { .. }
                 | Command::RemovePlugin { .. }
                 | Command::SaveText { .. }
@@ -226,28 +236,32 @@ pub struct Engine {
     revision: u64,
     /// a photoreal render in progress
     pt: Option<crate::pt::Progress>,
+    /// a Blender render in progress or just finished (`render_blender`)
+    blender_job: Option<crate::blender::Job>,
     /// memory undo history may use (estimated bytes); 0: the default
     pub undo_budget: usize,
     /// what each copy of the model in the undo and redo lists measured, so a step is measured once, not on every command
     step_sizes: HashMap<(usize, usize, usize), usize>,
     /// an open batch: the model before it began, the revision then, and when
-    batch: Option<(Model, u64, std::time::Instant)>,
+    batch: Option<(Model, u64, crate::clock::Instant)>,
     /// whose the open batch is (see `BatchKind`)
     batch_kind: BatchKind,
     /// when a command last joined the open batch (an app-made batch that goes quiet is closed, see `BATCH_IDLE_APP`)
-    batch_last: Option<std::time::Instant>,
+    batch_last: Option<crate::clock::Instant>,
     /// counts batches, so an `end_batch` can say which one it means
     batch_seq: u64,
     /// what the plugin commands in the open batch have used so far: how many, and how much engine time
     batch_used: (usize, std::time::Duration),
     /// the open plugin batch used up its limits and was taken back: every command until it ends is refused
     batch_dead: bool,
+    /// the component being edited when the open batch began (put back when a plugin's run ends)
+    batch_ctx: Option<Id>,
     /// the seconds the command now running is allowed when an agent or a plugin runs it (for the message when it is cut off)
     limit_secs: u64,
     /// another client (the app, a plugin's run) was told to wait for an agent's batch and hasn't had its turn yet
     turn_waiting: bool,
     /// when an agent's batch last closed: while someone waits, the agent's next batch waits `BATCH_TURN` after it
-    agent_batch_ended: Option<std::time::Instant>,
+    agent_batch_ended: Option<crate::clock::Instant>,
     /// the model was opened with more geometry than the limit allows: it can be looked at and
     /// cut down, but nothing that adds geometry runs and it can't be saved until it is under
     pub oversize: bool,
@@ -480,7 +494,7 @@ impl Engine {
             limit = limit.min(crate::deadline::call_seconds().saturating_sub(self.batch_used.1));
         }
         self.limit_secs = limit.as_secs();
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         let r = match serde_json::from_value::<Command>(v) {
             // an agent's or a plugin's command (read-only ones too) runs under the engine-wide limit; the person's has none
             Ok(cmd) if self.untrusted => crate::deadline::command_scope(limit, || self.exec(cmd)),
@@ -596,7 +610,7 @@ impl Engine {
         if matches!(name, "begin_batch" | "end_batch" | "undo" | "redo") || !serde_json::from_value::<Command>(v.clone()).is_ok_and(|c| c.mutates()) {
             // an agent that is still reading is still at work on its batch
             if self.batch_kind == BatchKind::Agent && matches!(caller, Caller::Mcp(_)) {
-                self.batch_last = Some(std::time::Instant::now());
+                self.batch_last = Some(crate::clock::Instant::now());
             }
             return Ok(());
         }
@@ -617,7 +631,7 @@ impl Engine {
                 return Err(format!("Another client's batch is open (a plugin run or an agent's changes); try again when it has finished (at the latest in {} s).", self.batch_left().as_secs().max(1)));
             }
         }
-        self.batch_last = Some(std::time::Instant::now());
+        self.batch_last = Some(crate::clock::Instant::now());
         Ok(())
     }
 
@@ -629,19 +643,19 @@ impl Engine {
     #[doc(hidden)]
     pub fn expire_batch_for_test(&mut self) {
         if let Some(b) = self.batch.as_mut() {
-            b.2 = std::time::Instant::now() - BATCH_MAX - std::time::Duration::from_secs(1);
+            b.2 = crate::clock::Instant::now() - BATCH_MAX - std::time::Duration::from_secs(1);
         }
     }
 
     /// As if the open batch's owner sent its last command `secs` seconds ago.
     #[doc(hidden)]
     pub fn quiet_batch_for_test(&mut self, secs: u64) {
-        self.batch_last = Some(std::time::Instant::now() - std::time::Duration::from_secs(secs));
+        self.batch_last = Some(crate::clock::Instant::now() - std::time::Duration::from_secs(secs));
     }
 
     #[doc(hidden)]
     pub fn idle_batch_for_test(&mut self) {
-        self.batch_last = Some(std::time::Instant::now() - BATCH_IDLE_APP - std::time::Duration::from_secs(1));
+        self.batch_last = Some(crate::clock::Instant::now() - BATCH_IDLE_APP - std::time::Duration::from_secs(1));
     }
 
     /// Close a batch nobody closed in time (the page went away mid-run). True if one was closed.
@@ -656,10 +670,26 @@ impl Engine {
     /// Close a batch: everything since it began is ONE undo step.
     fn end_batch(&mut self) {
         if self.batch.is_some() && self.batch_kind == BatchKind::Agent {
-            self.agent_batch_ended = Some(std::time::Instant::now());
+            self.agent_batch_ended = Some(crate::clock::Instant::now());
         }
         let who = self.batch_origin.take();
+        let was_plugin = self.batch_kind == BatchKind::Plugin;
         if let Some((before, rev, _)) = self.batch.take() {
+            // a plugin's run that was cut off (or forgot) between begin_group and end_group leaves the person where
+            // they were, not inside its half-made group
+            // ... and only into what is still there: a group or component the run deleted is gone, not restored
+            if was_plugin {
+                let group = before.active_group.filter(|g| self.model.groups.contains_key(g));
+                if self.model.active_group != group {
+                    self.model.active_group = group;
+                    self.revision += 1;
+                }
+                let ctx = self.batch_ctx.filter(|d| self.model.definitions.contains_key(d));
+                if self.ctx != ctx {
+                    self.ctx = ctx;
+                    self.revision += 1;
+                }
+            }
             // a batch whose commands were all refused (or changed nothing) is no step: Undo would do nothing visible
             // and every Undo after it would land one step later than the person expects
             let patch = if self.revision != rev { Some(crate::history::patch_between(&before, &self.model)) } else { None };
@@ -1234,13 +1264,14 @@ impl Engine {
         // each area's arms live in commands/<area>.rs
         match cmd {
             c @ (
-                Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Line { .. } |
+                Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Polygons { .. } | Command::Line { .. } |
                 Command::Circle { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } |
                 Command::Pushpull { .. } | Command::Move { .. } | Command::Rotate { .. } | Command::Scale { .. } |
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }
             ) => self.run_draw(c),
             c @ (
-                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } |
+                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } | Command::ExtrudeFaces { .. } |
+                Command::MergeVertices { .. } | Command::MergeByDistance { .. } | Command::CollapseEdge { .. } | Command::Dissolve { .. } | Command::Knife { .. } |
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } |
                 Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
@@ -1261,6 +1292,7 @@ impl Engine {
                 Command::Place { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
                 Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
+                Command::SelectLoop { .. } | Command::SelectRing { .. } | Command::SelectGrow { .. } |
                 Command::SameAs { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),
             c @ (
@@ -1281,7 +1313,8 @@ impl Engine {
             c @ (Command::VertexPaint { .. } | Command::VertexPaintClear { .. } | Command::VertexColors { .. }) => self.run_vertex_paint(c),
             c @ (
                 Command::Photoreal { .. } | Command::Render { .. } | Command::Environment { .. } |
-                Command::Sun { .. } | Command::AddLocation { .. } | Command::Thumbnail { .. } |
+                Command::BlenderInfo { .. } | Command::RenderBlender { .. } | Command::BlenderStatus | Command::BlenderStop |
+                Command::Sun { .. } | Command::AddLocation { .. } | Command::MapTile { .. } | Command::Thumbnail { .. } |
                 Command::SaveImage { .. }
             ) => self.run_rendering(c),
             c @ (
@@ -1305,7 +1338,7 @@ impl Engine {
                 Command::ImportIfc { .. } | Command::ImportFbx { .. } | Command::ExportObj { .. }
             ) => self.run_files(c),
             c @ (
-                Command::Plugins { .. } | Command::PluginEnable { .. } | Command::InstallPlugin { .. } |
+                Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
                 Command::RemovePlugin { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),

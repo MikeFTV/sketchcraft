@@ -2,21 +2,28 @@ import { LocaleProvider, useLocale } from "./locale";
 import { Welcome, startWords, welcomeAtStart } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
+import { readFourViews, saveFourViews } from "./viewport/quad";
 import { groupRepairNotice, groupRepairOf } from "./grouprepair";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ClassicTray } from "./classictray";
 import { saveTrayOpen, toggleTrayPanel, trayShown, type TrayPanel } from "./tray";
 import { UpdateCard, checkForUpdatesNow } from "./updater";
 import { ask, AskHost } from "./ask";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { drainOpenRequests } from "./openrequest";
 import { exec, execPlugin, inTauri, loadScene, sync, type Reply, type Scene, type Vec3 } from "./engine";
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
+import { PanelSplitter, usePanelWidths } from "./panelsize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
-import { EntityInfo } from "./entityinfo";
+import { ComponentSettings, EntityInfo } from "./entityinfo";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
+import { ModelPanel } from "./modelpanel";
+import { DesignPanel } from "./designpanel";
 import { RenderDialog } from "./renderdialog";
 import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
@@ -163,7 +170,8 @@ export default function App() {
 
 function ModelingApp() {
   const [scene, setScene] = useState<Scene | null>(null);
-  const [tool, setTool] = useState<Tool>("rect");
+  // a new window starts with Select, as SketchUp does: a stray click picks, it never starts drawing
+  const [tool, setTool] = useState<Tool>("select");
   const [sel, setSel] = useState<Sel>(EMPTY);
   const [color, setColorState] = useState<[number, number, number]>(SWATCHES[1]);
   const [paintMaterial, setPaintMaterial] = useState<string | null>(null);
@@ -289,12 +297,18 @@ function ModelingApp() {
   const [showPalette, setShowPalette] = useState(false);
   const [showSheets, setShowSheets] = useState(false);
   const [showLocation, setShowLocation] = useState(false);
-  const [showRender, setShowRender] = useState(false);
+  const [showRender, setShowRender] = useState<false | "photo" | "blender">(false);
   /** Camera > Smooth Camera (#251): kept by glide.ts, mirrored here so the menu shows its check */
   const [glide, setGlideState] = useState(glideOn);
   const setGlide = (on: boolean) => {
     setGlideState(on);
     saveGlide(on);
+  };
+  /** View › Four Views: Top, Perspective, Front and Right (viewport/quad.ts); kept for next time */
+  const [fourViews, setFourViewsState] = useState(readFourViews);
+  const setFourViews = (on: boolean) => {
+    setFourViewsState(on);
+    saveFourViews(on);
   };
   /** the view bar's style toggles, unfolded on a narrow model view */
   const [viewsMore, setViewsMore] = useState(false);
@@ -350,7 +364,31 @@ function ModelingApp() {
     [refresh, say]
   );
 
+  // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
+  // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    Object.assign(window as unknown as Record<string, unknown>, {
+      __sketchcraftRun: async (cmd: Record<string, unknown>) => {
+        const r = await exec(cmd);
+        await refresh();
+        return r;
+      },
+      __sketchcraftLoadScene: loadScene,
+    });
+  }, [refresh]);
+
   // what plugin code asks for (JavaScript or Ruby): the engine only lets it model
+  const pluginRefresh = useRef<{ timer: ReturnType<typeof setTimeout> | null; last: number }>({ timer: null, last: 0 });
+  const refreshSoon = useCallback(() => {
+    const r = pluginRefresh.current;
+    if (r.timer != null) return;
+    r.timer = setTimeout(() => {
+      r.timer = null;
+      r.last = Date.now();
+      void refresh();
+    }, Math.max(0, 400 - (Date.now() - r.last)));
+  }, [refresh]);
   const runForPlugin = useCallback(
     async (cmd: Record<string, unknown>, plugin?: Plugin): Promise<Reply> => {
       const r = await execPlugin(cmd, plugin?.name);
@@ -358,20 +396,49 @@ function ModelingApp() {
         const said = cleanLabel(r.error, 300) || trRef.current("app.didntWork");
         say(plugin ? trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(said)) : said, true);
       }
-      await refresh();
+      // the model on screen follows along, but not a full refresh after every one of a plugin's commands (a map
+      // region sends thousands): at once when idle, else at most every 0.4 s, and once after the last
+      refreshSoon();
       return r;
     },
-    [refresh, say]
+    [refreshSoon, say]
   );
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
-  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin, refresh });
+  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin, refresh });
   // every shortcut change re-renders the app (so tool tips and the ? sheet show the new keys); plugin commands can be given keys too
   useKeymap();
   const pluginCommandDefs = livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, group: "Plugins" as const, key: "" })));
   useEffect(() => keymap.setExtra(pluginCommandDefs));
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
   const { file, importFile, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport });
+
+  // a .sketchcraft file double-clicked in Explorer or Finder (or "Open with", or a second launch): the backend queues
+  // it and the page opens it like File > Open, so the title, currentFile and ⌘S all follow the loaded document (#377)
+  const openPathRef = useRef(openPath);
+  openPathRef.current = openPath;
+  useEffect(() => {
+    if (!inTauri) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    const drain = () =>
+      drainOpenRequests(
+        () => invoke<string | null>("take_open_file"),
+        (path) => openPathRef.current(path),
+        (path) => {
+          // the Welcome card covers the toast, so a file that can't be opened closes it to let the message show
+          setShowWelcome(false);
+          say(tr("app.cantOpen").replace("{name}", () => String(path.split(/[\\/]/).pop() ?? path)), true);
+        }
+      ).then((n) => n > 0 && setShowWelcome(false));
+    void listen("open-file", () => void drain()).then((u) => (gone ? u() : (off = u)));
+    void drain();
+    return () => {
+      gone = true;
+      off?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // SubD: make one from a group or component (Subdivide…) or from a cube cage (SubD box); both end in SubD mode
   const [subdividing, setSubdividing] = useState<{ id: number; component: boolean } | null>(null);
@@ -626,6 +693,26 @@ function ModelingApp() {
       instances: inGroup == null && scene.editing == null ? scene.instances.map((i) => i.id) : [],
     });
   };
+  /** Edit › Grow / Shrink selection: the selected faces and edges, one step of neighbours more (or fewer) */
+  const growSelection = async (shrink: boolean) => {
+    if (!sel.faces.length && !sel.edges.length) return;
+    const r = await exec({ cmd: "select_grow", ids: [...sel.faces, ...sel.edges], shrink });
+    if (r.ok) setSel({ ...sel, faces: (r.faces as number[]) ?? [], edges: (r.edges as number[]) ?? [] });
+  };
+  /** Tools › Mesh: tidy the picked geometry (merge points, merge near ones, collapse an edge, dissolve edges) */
+  const meshOp = async (op: "merge" | "mergeDistance" | "collapse" | "dissolve") => {
+    const ids = [...sel.faces, ...sel.edges];
+    const cmd =
+      op === "merge" ? { cmd: "merge_vertices", ids, at: "center" }
+      : op === "mergeDistance" ? { cmd: "merge_by_distance", ...(ids.length ? { ids } : {}) }
+      : op === "collapse" ? { cmd: "collapse_edge", edge: sel.edges[0] }
+      : { cmd: "dissolve", ids: sel.edges };
+    const r = await run(cmd);
+    if (!r.ok) return;
+    setSel(EMPTY);
+    if (op === "dissolve") say(tr("mesh.dissolved").replace("{n}", () => String(r.dissolved ?? 0)).replace("{left}", () => String(r.left ?? 0)));
+    else say(tr("mesh.merged").replace("{n}", () => String(r.merged ?? 0)));
+  };
   /** Make Component (SketchUp's G) from the selected faces and groups */
   const makeComponent = async () => {
     const ids = [...sel.faces, ...sel.groups];
@@ -711,7 +798,7 @@ function ModelingApp() {
       { label: tr("menu.restore"), hint: hn("menu.file", "palette.d.backup"), run: () => setShowRestore(true) },
       { id: "file.import", label: tr("palette.import"), hint: hn("menu.file", "palette.d.import"), run: file.import },
       ...(["glb", "fbx", "obj", "stl", "3mf", "dae", "dxf", "dwg", "pdf", "ifc"] as const).map((k) => ({ label: tr("palette.exportFmt").replace("{fmt}", () => String(k.toUpperCase())), hint: tr("menu.file"), run: () => file.export(k) })),
-      { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => setShowRender(true) },
+      { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => setShowRender("photo") },
       { id: "file.timeline", label: tr("menu.timeline"), hint: tr("palette.d.timeline"), run: () => setShowTimeline(true) },
       { label: tr("menu.sheets"), hint: tr("menu.file"), run: () => setShowSheets(true) },
       { label: tr("menu.layout"), hint: tr("palette.d.layout"), run: openLayout },
@@ -745,6 +832,8 @@ function ModelingApp() {
       { id: "edit.pasteinplace", label: tr("menu.pasteInPlace"), hint: hn("menu.edit", "palette.d.pasteInPlace"), run: () => void paste(true) },
       { id: "edit.selectall", label: tr("palette.selectAll"), hint: tr("menu.edit"), run: selectAll },
       { id: "edit.selectnone", label: tr("palette.selectNone"), hint: tr("menu.edit"), run: () => setSel(EMPTY) },
+      { id: "edit.growsel", label: tr("menu.growSel"), hint: tr("menu.edit"), run: () => void growSelection(false) },
+      { id: "edit.shrinksel", label: tr("menu.shrinkSel"), hint: tr("menu.edit"), run: () => void growSelection(true) },
       { id: "edit.delete", label: tr("menu.delete"), hint: hn("menu.edit", "palette.d.selection"), run: () => void deleteSelection() },
       { id: "edit.makecomponent", label: tr("palette.makeComponent"), hint: hn("menu.edit", "palette.d.selFacesGroups"), run: () => void makeComponent() },
       { id: "edit.unhide", label: tr("menu.unhide"), hint: tr("menu.edit"), run: () => void run({ cmd: "unhide" }) },
@@ -788,6 +877,7 @@ function ModelingApp() {
       toggle("edges", tr("menu.edges"), "view.edges"),
       { id: "view.backedges", label: tr("menu.backEdges"), hint: tr("menu.view"), run: () => setStyles((s) => ({ ...s, backEdges: !s.backEdges, xray: false })) },
       toggle("parallel", tr("menu.parallel"), "view.parallel"),
+      { id: "view.quad", label: tr("menu.fourViews"), hint: tr("menu.view"), run: () => setFourViews(!fourViews) },
       { id: "view.glide", label: tr(glide ? "palette.glideOff" : "palette.glideOn"), hint: hn("menu.camera", "palette.d.glide"), run: () => setGlide(!glide) },
       { id: "view.vertexcolors", label: tr("menu.vertexColors"), hint: hn("menu.view", "palette.d.vertexColors"), run: () => setStyles((s) => ({ ...s, vertexColors: s.vertexColors === false })) },
       toggle("hideRest", tr("palette.hideRest"), "view.hiderest"),
@@ -807,7 +897,7 @@ function ModelingApp() {
 
   /** the menu bar: the same handlers the keys, the command search and the buttons use */
   const menuCtx: MenuCtx = {
-    selection: { total: selIds(sel).length, faces: sel.faces.length, groups: sel.groups.length, instances: sel.instances.length },
+    selection: { total: selIds(sel).length, faces: sel.faces.length, edges: sel.edges.length, groups: sel.groups.length, instances: sel.instances.length },
     canPaste: clip.current != null,
     editing: scene?.activeGroup != null || scene?.editing != null,
     section,
@@ -843,6 +933,7 @@ function ModelingApp() {
       delete: () => void deleteSelection(),
       selectAll: selectAll,
       selectNone: () => setSel(EMPTY),
+      grow: (shrink) => void growSelection(shrink),
       group: () => void groupSelection(),
       component: () => void makeComponent(),
       explode: () => void explodeSelection(),
@@ -866,6 +957,8 @@ function ModelingApp() {
     },
     glide,
     toggleGlide: () => setGlide(!glide),
+    fourViews,
+    toggleFourViews: () => setFourViews(!fourViews),
     laidOut: !!scene?.laid_out,
     layOutParts: () => (scene?.laid_out ? backFromLaidOut() : void run({ cmd: "lay_out_parts", on: true })),
     toggleStyle: (k) =>
@@ -903,10 +996,12 @@ function ModelingApp() {
       setSel(EMPTY);
       api.current?.pickSolids(op, label);
     },
+    mesh: (op) => void meshOp(op),
     setLanguage: setPreference,
     open: {
       restore: () => setShowRestore(true),
-      render: () => setShowRender(true),
+      render: () => setShowRender("photo"),
+      renderBlender: () => setShowRender("blender"),
       sheets: () => setShowSheets(true),
       layout: openLayout,
       timeline: () => setShowTimeline(true),
@@ -955,6 +1050,7 @@ function ModelingApp() {
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSidebar(layout);
+  const panelW = usePanelWidths();
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // SketchCraft AI is in labs (labs.ts): hidden unless switched on
   const aiOn = labsAi();
@@ -1063,6 +1159,20 @@ function ModelingApp() {
     <Library
       scene={scene}
       placing={placing}
+      // Design's Library carries the model's textures too: a click paints the picked faces, or picks up the paint bucket
+      textures={
+        wsId === "design"
+          ? {
+              chosen: paintMaterial,
+              choose: (n) => {
+                setPaintMaterial(n);
+                const ids = [...sel.faces, ...sel.groups];
+                if (ids.length) void run({ cmd: "paint", ids, material: n });
+                else chooseTool("paint");
+              },
+            }
+          : undefined
+      }
       run={run}
       onToast={say}
       place={(k) => {
@@ -1100,82 +1210,126 @@ function ModelingApp() {
       saveTrayOpen(next);
       return next;
     });
+  const arrangeButtons = (
+    <div className="btn-grid">
+      {(sel.faces.length > 0 || sel.groups.length + sel.instances.length > 1) && (
+        <button className="btn small" title={tr("app.makeGroupTip")} onClick={() => void groupSelection()}>
+          {tr("menu.group")}
+        </button>
+      )}
+      {(sel.faces.length > 0 || sel.groups.length > 0) && (
+        <button
+          className="btn small"
+          onClick={async () => {
+            const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
+            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
+          }}
+        >
+          {tr("app.makeComponent")}
+        </button>
+      )}
+      {sel.instances.length > 0 && (
+        <button className="btn small" onClick={() => void explodeSelection()}>
+          {tr("context.explode")}
+        </button>
+      )}
+      <button className="btn small ghost" onClick={() => void hideSelection()}>
+        {tr("context.hide")}
+      </button>
+      <button className="btn small danger" onClick={deleteSelection}>
+        {tr("context.delete")}
+      </button>
+    </div>
+  );
+  // the model's own numbers and view style, shown when nothing is picked
+  const documentSection = (
+    <>
+      <div className="section">
+        <div className="section-title">{tr("app.document")}</div>
+        <div className="kv">
+          <span>{tr("app.faces")}</span>
+          <b>{scene?.faces.length ?? 0}</b>
+          <span>{tr("app.groups")}</span>
+          <b>{scene?.groups.length ?? 0}</b>
+          <span>{tr("app.components")}</span>
+          <b>{scene?.instances.length ?? 0}</b>
+          <span>{tr("app.units")}</span>
+          <select className="units-select" value={scene?.units || "m"} onChange={(e) => run({ cmd: "units", units: e.target.value })}>
+            {UNIT_OPTIONS.map((u) => (
+              <option key={u.id} value={u.id}>
+                {tr(`units.${u.id}`)}
+              </option>
+            ))}
+          </select>
+          <span title={tr("app.scaleFigureTip")}>{tr("app.scaleFigure")}</span>
+          <select className="units-select" value={figure} onChange={(e) => setFigure(e.target.value as FigureChoice)} title={tr("app.scaleFigureSel")}>
+            <option value="person">{tr("app.figure.person")}</option>
+            <option value="beaver">{tr("app.figure.beaver")}</option>
+            <option value="none">{tr("app.figure.none")}</option>
+          </select>
+        </div>
+      </div>
+      <div className="section">
+        <div className="section-title">{tr("menu.style")}</div>
+        {styleControls}
+      </div>
+    </>
+  );
   const inspector = (
     <>
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
         {!inLayout && (
         <>
-        {scene && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
-        {selCount === 0 && (
-          <div className="section">
-            <div className="section-title">{tr("app.document")}</div>
-            <div className="kv">
-              <span>{tr("app.faces")}</span>
-              <b>{scene?.faces.length ?? 0}</b>
-              <span>{tr("app.groups")}</span>
-              <b>{scene?.groups.length ?? 0}</b>
-              <span>{tr("app.components")}</span>
-              <b>{scene?.instances.length ?? 0}</b>
-              <span>{tr("app.units")}</span>
-              <select className="units-select" value={scene?.units || "m"} onChange={(e) => run({ cmd: "units", units: e.target.value })}>
-                {UNIT_OPTIONS.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {tr(`units.${u.id}`)}
-                  </option>
-                ))}
-              </select>
-              <span title={tr("app.scaleFigureTip")}>{tr("app.scaleFigure")}</span>
-              <select className="units-select" value={figure} onChange={(e) => setFigure(e.target.value as FigureChoice)} title={tr("app.scaleFigureSel")}>
-                <option value="person">{tr("app.figure.person")}</option>
-                <option value="beaver">{tr("app.figure.beaver")}</option>
-                <option value="none">{tr("app.figure.none")}</option>
-              </select>
+        {scene && wsId === "model" && selCount > 0 && (
+          <ModelPanel
+            scene={scene}
+            sel={sel}
+            run={run}
+            box={api.current?.selectionBox(sel) ?? null}
+            header={<EntityInfo scene={scene} sel={sel} run={run} modeling />}
+            actions={arrangeButtons}
+            paint={
+              <>
+                {paintSwatches}
+                {texturesPanel}
+              </>
+            }
+            layers={<Tags scene={scene} sel={sel} run={run} byTag={!!styles.byTag} setByTag={(on) => setStyles((s) => ({ ...s, byTag: on }))} />}
+            component={<ComponentSettings scene={scene} sel={sel} run={run} help={false} />}
+          />
+        )}
+        {scene && wsId === "design" && (
+          <DesignPanel
+            picked={selCount}
+            header={<EntityInfo scene={scene} sel={sel} run={run} modeling />}
+            fill={paintSwatches}
+            materials={texturesPanel}
+            actions={arrangeButtons}
+            checker={!!styles.checker}
+            setChecker={(on) => setStyles((s) => ({ ...s, checker: on }))}
+            onPosition={askPosition}
+            onProject={askProjection}
+            onUv={askUv}
+            onNewPaint={askNewPaintTexture}
+            onExport={askExportTexture}
+            more={selCount === 0 ? documentSection : undefined}
+          />
+        )}
+        {scene && wsId !== "model" && wsId !== "design" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
+        {selCount === 0 && wsId !== "design" && documentSection}
+        {wsId !== "design" && !(wsId === "model" && selCount > 0) && (
+          <>
+            <div className="section">
+              <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
+              {paintSwatches}
             </div>
-          </div>
+            {texturesPanel}
+          </>
         )}
-        {selCount === 0 && (
-          <div className="section">
-            <div className="section-title">{tr("menu.style")}</div>
-            {styleControls}
-          </div>
-        )}
-        <div className="section">
-          <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
-          {paintSwatches}
-        </div>
-        {texturesPanel}
-        {selCount > 0 && (
+        {selCount > 0 && wsId !== "model" && wsId !== "design" && (
           <div className="section">
             <div className="section-title">{tr("app.arrange")}</div>
-            <div className="btn-grid">
-              {(sel.faces.length > 0 || sel.groups.length + sel.instances.length > 1) && (
-                <button className="btn small" title={tr("app.makeGroupTip")} onClick={() => void groupSelection()}>
-                  {tr("menu.group")}
-                </button>
-              )}
-              {(sel.faces.length > 0 || sel.groups.length > 0) && (
-                <button
-                  className="btn small"
-                  onClick={async () => {
-                    const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
-                    if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
-                  }}
-                >
-                  {tr("app.makeComponent")}
-                </button>
-              )}
-              {sel.instances.length > 0 && (
-                <button className="btn small" onClick={() => void explodeSelection()}>
-                  {tr("context.explode")}
-                </button>
-              )}
-              <button className="btn small ghost" onClick={() => void hideSelection()}>
-                {tr("context.hide")}
-              </button>
-              <button className="btn small danger" onClick={deleteSelection}>
-                {tr("context.delete")}
-              </button>
-            </div>
+            {arrangeButtons}
           </div>
         )}
         <div className="section hint">
@@ -1267,7 +1421,7 @@ function ModelingApp() {
   );
 
   return (
-    <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`}>
+    <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={panelW.style}>
       {layout === "desktop" ? (
         <header className={`su-top${nativeMenus ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
@@ -1328,7 +1482,7 @@ function ModelingApp() {
               <Icons.redo />
             </button>
             <input ref={fileRef} type="file" accept=".obj,.skp,.fbx,.dxf" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
-            <button className="btn primary" onClick={() => setShowRender(true)} title={tr("app.renderTip")}>
+            <button className="btn primary" onClick={() => setShowRender("photo")} title={tr("app.renderTip")}>
               <Icons.camera /> <span className="btn-label">{tr("app.render")}</span>
             </button>
           </div>
@@ -1394,6 +1548,9 @@ function ModelingApp() {
           onParallel={(on) => setStyles((s) => (!!s.parallel === on ? s : { ...s, parallel: on }))}
           api={api}
           paused={inLayout}
+          quad={fourViews}
+          typedDraft={typed}
+          onTypedUsed={() => setTyped("")}
           wheelMode={wheelMode}
           pluginTool={
             tool === "plugin" && pluginTool
@@ -1434,7 +1591,7 @@ function ModelingApp() {
               <button className="su-icon" onClick={() => setShowSkins(true)} title={tr("app.themesTip")} aria-label={tr("app.themes")}>
                 <Icons.theme />
               </button>
-              <button className="su-icon" onClick={() => setShowRender(true)} title={tr("app.renderTip2")} aria-label={tr("app.render")}>
+              <button className="su-icon" onClick={() => setShowRender("photo")} title={tr("app.renderTip2")} aria-label={tr("app.render")}>
                 <Icons.camera />
               </button>
             </div>
@@ -1461,7 +1618,7 @@ function ModelingApp() {
 
         {!inLayout && (
         <>
-        <Toolbar groups={ws.tools} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} onCustomize={() => setShowWs(true)} extra={pluginButtons}>
+        <Toolbar groups={ws.tools} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={pluginButtons}>
           <label className="chip" style={{ background: hex(color) }} title={tr("app.paintColor")}>
             <input type="color" value={hex(color)} onChange={(e) => (setColor(unhex(e.target.value)), chooseTool("paint"))} />
           </label>
@@ -1495,6 +1652,9 @@ function ModelingApp() {
           </button>
           <button onClick={() => api.current?.nextView()} title={tr("app.nextTip")} aria-label={tr("menu.nextView")}>
             ›
+          </button>
+          <button className={fourViews ? "on" : ""} title={tr("app.fourViewsTip")} onClick={() => setFourViews(!fourViews)}>
+            {tr("app.fourViews")}
           </button>
           <span className="vsep" />
           {/* on a narrow model view these fold behind ⋯ (they're in the View and Camera menus too), so the bar stays one row, #226 */}
@@ -1591,7 +1751,7 @@ function ModelingApp() {
               setSection(on);
               setSectionTick((t) => t + 1);
             }}
-            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender(true), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
+            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
           />
         )}
         <UpdateCard />
@@ -1654,8 +1814,16 @@ function ModelingApp() {
         {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} onClose={() => setShowSkins(false)} onToast={say} layout={layout} onLayout={setLayout} tray={tray} onTray={setTray} />}
         {pluginForm && (
           <ErrorBoundary onError={() => pluginForm.done(null)} fallback={() => null}>
-            <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} />
+            <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} stop={pluginForm.stop} />
           </ErrorBoundary>
+        )}
+        {runningPlugins.length > 0 && !pluginForm && (
+          <div className="plugin-running" role="status">
+            <span>{tr("plugins.running").replace("{name}", () => cleanLabel(runningPlugins[0].name, 40))}</span>
+            <button className="btn small" data-action="stop-plugin" onClick={() => runningPlugins.forEach((r) => r.stop())}>
+              {tr("plugins.stop")}
+            </button>
+          </div>
         )}
         {showPlugins && <PluginsDialog list={plugins} reload={reloadPlugins} onClose={() => setShowPlugins(false)} onToast={say} commandsOf={(p) => livePlugins.find((x) => x.id === p.id)?.commands ?? p.commands} />}
         {pluginShown && (
@@ -1692,6 +1860,7 @@ function ModelingApp() {
             name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
             onClose={() => setShowRender(false)}
             onToast={say}
+            startBlender={showRender === "blender"}
           />
         )}
         {subdividing && (
@@ -1763,6 +1932,17 @@ function ModelingApp() {
       </main>
 
       {!merged && <aside className="panel right">{trayOn && !inLayout ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
+      {layout !== "web" && (
+        <>
+          {/* the panels' inner edges: drag to make them wider or narrower (#338) */}
+          {showSide && !merged && !trayLeft && <PanelSplitter key="l" panel=".app > .panel.left" edge="right" side="left" set={panelW.set} label={tr("panel.resize")} />}
+          {merged ? (
+            showSide && <PanelSplitter key="m" panel=".app > .panel.left" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+          ) : (
+            (ws.showRight || trayLeft) && <PanelSplitter key="r" panel=".app > .panel.right" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+          )}
+        </>
+      )}
     </div>
   );
 }

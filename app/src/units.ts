@@ -51,24 +51,27 @@ export function formatLength(m: number, units: Units | string): string {
 
 /** One typed length (no commas) to meters, or NaN. */
 export function parseLength(raw: string, units: Units | string): number {
-  const s = raw.trim().toLowerCase();
-  if (!s) return NaN;
+  // a typed length is short; a long paste is not one (the patterns below are only run on short text)
+  if (raw.length > 200) return NaN;
+  // runs of spaces become one, so each gap in a pattern is one optional space: no pattern can split a run of spaces many ways
+  const s = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!s || s.length > 64) return NaN;
   const num = (t: string) => {
     // "6 1/2" or "1/2" or "6.5" or ".5" or "6." (a leading or trailing point, as SketchUp takes it)
-    const m = /^(-?(?:\d+(?:\.\d*)?|\.\d+))?\s*(?:(\d+)\/(\d+))?$/.exec(t.trim());
+    const m = /^(-?(?:\d+(?:\.\d*)?|\.\d+))? ?(?:(\d+)\/(\d+))?$/.exec(t.trim());
     if (!m || (m[1] === undefined && m[2] === undefined)) return NaN;
     const whole = m[1] !== undefined ? Number(m[1]) : 0;
     const f = m[2] !== undefined ? Number(m[2]) / Number(m[3]) : 0;
     return whole < 0 ? whole - f : whole + f;
   };
   // feet and inches: 10'6", 10' 6 1/2", 10ft 6in
-  const fi = /^(-?[\d.]+)\s*(?:'|ft|feet)\s*(?:([\d./ ]+)\s*(?:"|in|inch|inches)?)?$/.exec(s);
+  const fi = /^(-?[\d.]+) ?(?:'|ft|feet) ?(?:([\d./]+(?: [\d./]+)*) ?(?:"|in|inch|inches)?)?$/.exec(s);
   if (fi) {
     const ft = Number(fi[1]);
     const inch = fi[2] ? num(fi[2]) : 0;
     return (ft * 12 + (ft < 0 ? -inch : inch)) * INCH;
   }
-  const unit = /^([-\d./ ]+?)\s*(mm|cm|m|"|in|inch|inches)$/.exec(s);
+  const unit = /^([-\d./]+(?: [\d./]+)*) ?(mm|cm|m|"|in|inch|inches)$/.exec(s);
   if (unit) {
     const v = num(unit[1]);
     const k: Record<string, number> = { mm: 0.001, cm: 0.01, m: 1, '"': INCH, in: INCH, inch: INCH, inches: INCH };
@@ -87,7 +90,16 @@ export function parseLengths(text: string, units: Units | string): number[] {
 
 function splitSpaces(text: string): string[] {
   // split where a new number follows a unit mark ("8' 12'", "2m 3m")...
-  const parts = text.trim().split(/(?<=['"a-z])\s+(?=-?\.?\d)/i);
+  // (no lookbehind: WebKit before Safari 16.4, as on macOS 12, rejects the whole script over one)
+  const t = text.trim();
+  const parts: string[] = [];
+  let start = 0;
+  for (const m of t.matchAll(/['"a-z](\s+)(?=-?\.?\d)/gi)) {
+    const end = m.index! + 1;
+    parts.push(t.slice(start, end));
+    start = end + m[1].length;
+  }
+  parts.push(t.slice(start));
   // ...but keep feet and the inches after them as one length: "10' 6 1/2\"" (as SketchUp reads it)
   const out: string[] = [];
   for (const p of parts) {

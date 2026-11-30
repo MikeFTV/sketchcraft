@@ -3,6 +3,8 @@
 import sunset from "../../examples/sunset_row_house.jsonl?raw";
 import townhouse from "../../examples/townhouse_fixtures.sketchcraft?raw";
 import townhouseThumb from "../../examples/townhouse_fixtures.png";
+import carThumb from "../../examples/car_model.png";
+import dresserThumb from "../../examples/dresser.png";
 
 const commands = (text: string) =>
   text
@@ -33,8 +35,17 @@ export const TEMPLATES = [
 /** Finished models to open and explore (they replace the model you have open; it's kept in Backups). Each is a saved
  *  .sketchcraft file in examples/, bundled into the app and opened with `open {data}`, checked like any file. */
 /** message ids for each starter/example by its English name (the names stay English: some are written into the model) */
-export const STARTER_KEYS: Record<string, string> = { Box: "tpl.box", "Row house": "tpl.rowHouse", "Sunset block": "tpl.sunsetBlock", Townhouse: "tpl.townhouse" };
+export const STARTER_KEYS: Record<string, string> = { Box: "tpl.box", "Row house": "tpl.rowHouse", "Sunset block": "tpl.sunsetBlock", Townhouse: "tpl.townhouse", "Car model": "tpl.car", Dresser: "tpl.dresser" };
 
-export const EXAMPLES = [
+/** an example's saved model: the text itself, or (for a big one) loaded when it's opened, so it stays out of the app's first download */
+export type ExampleData = string | (() => Promise<string>);
+export const exampleText = (d: ExampleData): Promise<string> => (typeof d === "string" ? Promise.resolve(d) : d());
+
+export const EXAMPLES: { name: string; about: string; thumb: string; data: ExampleData }[] = [
   { name: "Townhouse", about: "A two-storey townhouse with its fixtures: open it, walk through, take it apart", thumb: townhouseThumb, data: townhouse },
+  // 3.4 MB of SubD panels: its own chunk, fetched when it's opened (built by examples/car_model_build.mjs)
+  // a woodworking project: every board a named part (the cut list, diagrams and labels come from it); built by
+  // examples/dresser_build.mjs
+  { name: "Dresser", about: "A rustic pine chest of seven drawers, every board a part: pull a drawer out, or make its cut list", thumb: dresserThumb, data: () => import("../../examples/dresser.sketchcraft?raw").then((m) => m.default) },
+  { name: "Car model", about: "A sedan made of SubD panels: hood, fenders, doors, roof, trunk, bumpers. Open a panel to reshape it", thumb: carThumb, data: () => import("../../examples/car_model.sketchcraft?raw").then((m) => m.default) },
 ];

@@ -43,6 +43,33 @@ impl Engine {
                 let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
                 json!({"face": m.add_polygon(&pts)?})
             }
+            Command::Polygons { items } => {
+                if items.len() > 20_000 {
+                    bail!("polygons takes at most 20000 items");
+                }
+                let mut failed = 0;
+                // one lookup for the whole command (vertices, edges and nearby faces), so thousands of items cost
+                // little more than one; a cut face changes what it knows, so it starts over then
+                let mut look = crate::model::Lookup::with_faces();
+                let mut faces: Vec<Value> = Vec::with_capacity(items.len());
+                for (k, points) in items.into_iter().enumerate() {
+                    if k % 64 == 0 {
+                        m.check_deadline()?;
+                    }
+                    let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
+                    match m.add_polygon_with(&pts, &mut look) {
+                        Ok(f) => faces.push(json!(f)),
+                        Err(_) => {
+                            failed += 1;
+                            faces.push(Value::Null);
+                        }
+                    }
+                    if look.stale {
+                        look = crate::model::Lookup::with_faces();
+                    }
+                }
+                json!({"faces": faces, "failed": failed})
+            }
             Command::Line { points } => {
                 if points.len() < 2 {
                     bail!("a line needs 2 points");
@@ -95,7 +122,7 @@ impl Engine {
             }
             // not under the net: an outward offset on a solid makes a ledge around the face, open at its rim by design
             Command::Offset { face, distance } => json!({"face": m.offset(face, distance)?}),
-            Command::FollowMe { face, points, edges, around } => {
+            Command::FollowMe { face, align, points, edges, around } => {
                 let (path, closed) = if let Some(p) = points {
                     let pts: Vec<DVec3> = p.into_iter().map(v3).collect();
                     let closed = pts.len() > 2 && pts[0].distance(*pts.last().unwrap()) < 1e-9;
@@ -107,7 +134,12 @@ impl Engine {
                 } else {
                     bail!("follow_me needs points, edges or around");
                 };
-                let faces = m.keep_sound(true, |m| m.follow_me(face, &path, closed))?;
+                let faces = m.keep_sound(true, |m| {
+                    if align {
+                        m.align_profile(face, &path, closed)?;
+                    }
+                    m.follow_me(face, &path, closed)
+                })?;
                 json!({"faces": faces})
             }
             Command::Pushpull { face, distance, toward } => {
