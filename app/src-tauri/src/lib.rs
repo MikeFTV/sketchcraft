@@ -370,7 +370,7 @@ pub fn run() {
     // a second launch (double-clicking another file while SketchCraft is open) hands its file to the running one and
     // exits, instead of starting a second engine on the same live file; if that fails it starts normally (handoff.rs)
     #[cfg(desktop)]
-    let endpoint = handoff::endpoint_for(handoff::endpoint_dir(), std::env::var_os("SKETCHCRAFT_DOC").as_deref(), &sketchcraft::live::default_doc());
+    let endpoint = handoff::endpoint_for(handoff::endpoint_dir(), &sketchcraft::live::default_doc());
     #[cfg(desktop)]
     if let Some(dir) = &endpoint {
         let cwd = std::env::current_dir().unwrap_or_default();

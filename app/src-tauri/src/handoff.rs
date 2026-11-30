@@ -11,14 +11,16 @@
 //!   * messages are capped at 8 KiB and must arrive within a second or so;
 //!   * the only thing a message can do is name an existing .sketchcraft file for the page to open with File > Open's
 //!     own path (or ask for the window to come forward). Nothing is run, and nothing is read here;
+//!   * when the connection cap is reached the oldest connection that has not yet proved the token is evicted to make
+//!     room, so a flood of stalled sockets can't keep a real hand-off out;
 //!   * the endpoint file is per document (see `endpoint_file`), and a listener that is closing answers BUSY.
 //! A second launch that finds no file, a dead port, an unverified server, a refusal or no answer just starts normally.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MAGIC: &str = "SKETCHCRAFT-OPEN-1";
@@ -63,22 +65,39 @@ pub fn endpoint_dir() -> Option<PathBuf> {
     env("XDG_RUNTIME_DIR").map(|d| d.join(ID)).or_else(|| env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join(ID)))
 }
 
+/// The path with symlinks and `..` resolved as far as it exists (the file itself may not exist yet): the nearest
+/// existing ancestor is canonicalized and the rest is appended, so every spelling of one document gives one path.
+fn canonical(doc: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut cur = doc.to_path_buf();
+    loop {
+        if let Ok(c) = cur.canonicalize() {
+            return rest.iter().rev().fold(c, |acc, part| acc.join(part));
+        }
+        match (cur.file_name().map(|n| n.to_os_string()), cur.parent().map(|p| p.to_path_buf())) {
+            (Some(n), Some(p)) if n != ".." => {
+                rest.push(n);
+                cur = p;
+            }
+            _ => return doc.to_path_buf(),
+        }
+    }
+}
+
 /// The endpoint file for one document: a hash of the document's canonical path is in the name, so a launch for another
 /// document never meets, or overwrites, this one's instance.
 pub fn endpoint_file(dir: &Path, doc: &Path) -> PathBuf {
     use sha2::{Digest, Sha256};
-    let canon = doc.parent().and_then(|p| p.canonicalize().ok()).zip(doc.file_name()).map(|(p, n)| p.join(n)).unwrap_or_else(|| doc.to_path_buf());
+    let canon = canonical(doc);
     let h = Sha256::digest(canon.to_string_lossy().as_bytes());
     let hex: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
     dir.join(format!("instance-{hex}.endpoint"))
 }
 
-/// Where this launch hands off, if anywhere. A launch with `SKETCHCRAFT_DOC` set (a dev, test or scratch profile) never
-/// hands off to, or advertises itself as, the person's real app.
-pub fn endpoint_for(dir: Option<PathBuf>, doc_env: Option<&std::ffi::OsStr>, doc: &Path) -> Option<PathBuf> {
-    if doc_env.is_some() {
-        return None;
-    }
+/// Where this launch hands off, if anywhere. The file is per document, so a dev, test or scratch launch (its own
+/// `SKETCHCRAFT_DOC`) has its own endpoint and never meets the real app's, while a person who sets `SKETCHCRAFT_DOC`
+/// for their real document still hands off to the instance that has it open.
+pub fn endpoint_for(dir: Option<PathBuf>, doc: &Path) -> Option<PathBuf> {
     dir.map(|d| endpoint_file(&d, doc))
 }
 
@@ -236,6 +255,13 @@ impl Drop for Listener {
     }
 }
 
+/// A connection being served: kept so the oldest unproven one can be evicted when the cap is reached.
+struct Slot {
+    id: u64,
+    stream: TcpStream,
+    verified: Arc<AtomicBool>,
+}
+
 /// Listen for second launches, advertised in the endpoint file `file`. `on_request` runs on a connection thread for
 /// each valid message. Returns None if the endpoint can't be set up (the app then simply has no hand-off).
 pub fn listen(file: &Path, on_request: impl Fn(Request) + Send + Sync + 'static) -> Option<Listener> {
@@ -248,24 +274,46 @@ pub fn listen(file: &Path, on_request: impl Fn(Request) + Send + Sync + 'static)
     let stop = Arc::new(AtomicBool::new(false));
     let (tok, flag) = (token.clone(), stop.clone());
     let on_request = Arc::new(on_request);
-    let active = Arc::new(AtomicUsize::new(0));
+    let slots: Arc<Mutex<Vec<Slot>>> = Arc::default();
     std::thread::spawn(move || {
+        let (mut failures, mut next_id) = (0u32, 0u64);
         for conn in listener.incoming() {
             if flag.load(Ordering::SeqCst) {
                 break;
             }
-            let Ok(s) = conn else { continue };
+            let Ok(s) = conn else {
+                // accept keeps failing (out of descriptors, say): back off instead of spinning
+                failures = failures.saturating_add(1);
+                std::thread::sleep(Duration::from_millis(20 * u64::from(failures.min(25))));
+                continue;
+            };
+            failures = 0;
             if !s.peer_addr().is_ok_and(|a| a.ip().is_loopback()) {
                 continue;
             }
-            if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                active.fetch_sub(1, Ordering::SeqCst);
-                continue;
+            let Ok(mine) = s.try_clone() else { continue };
+            let verified = Arc::new(AtomicBool::new(false));
+            next_id += 1;
+            let id = next_id;
+            {
+                let mut v = slots.lock().unwrap_or_else(|p| p.into_inner());
+                if v.len() >= MAX_CONNECTIONS {
+                    // at the cap: make room by dropping the oldest connection that has not proved the token (the
+                    // newest is the likeliest to be real); if every one has, the newcomer is the one refused
+                    match v.iter().position(|x| !x.verified.load(Ordering::SeqCst)) {
+                        Some(i) => {
+                            let old = v.remove(i);
+                            let _ = old.stream.shutdown(std::net::Shutdown::Both);
+                        }
+                        None => continue,
+                    }
+                }
+                v.push(Slot { id, stream: mine, verified: verified.clone() });
             }
-            let (tok, flag, on_request, active) = (tok.clone(), flag.clone(), on_request.clone(), active.clone());
+            let (tok, flag, on_request, slots) = (tok.clone(), flag.clone(), on_request.clone(), slots.clone());
             std::thread::spawn(move || {
-                serve(s, &tok, &flag, &*on_request);
-                active.fetch_sub(1, Ordering::SeqCst);
+                serve(s, &tok, &flag, &verified, &*on_request);
+                slots.lock().unwrap_or_else(|p| p.into_inner()).retain(|x| x.id != id);
             });
         }
     });
@@ -312,7 +360,7 @@ fn header_prefix_ok(got: &[u8]) -> bool {
 }
 
 /// One connection. Anything that does not open with the magic is refused as soon as its first bytes show it.
-fn serve(mut s: TcpStream, token: &str, stopping: &AtomicBool, on_request: &dyn Fn(Request)) {
+fn serve(mut s: TcpStream, token: &str, stopping: &AtomicBool, verified: &AtomicBool, on_request: &dyn Fn(Request)) {
     let header_len = hello(&"0".repeat(32)).len();
     let mut buf = Vec::new();
     let t0 = Instant::now();
@@ -357,6 +405,8 @@ fn serve(mut s: TcpStream, token: &str, stopping: &AtomicBool, on_request: &dyn 
         let _ = s.write_all(b"NO");
         return;
     }
+    // it knows the token: no longer a candidate for eviction
+    verified.store(true, Ordering::SeqCst);
     let complete = read_until(&mut s, &mut body, t1 + BODY_BUDGET, |_| false) == ReadEnd::Eof;
     let reply = match if complete { parse(&body, token, &server_nonce) } else { Err(Reject::Malformed) } {
         Ok(req) if !stopping.load(Ordering::SeqCst) => {
@@ -680,7 +730,7 @@ mod tests {
         let mut c = TcpStream::connect((Ipv4Addr::LOCALHOST, p)).unwrap();
         let (s, _) = srv.accept().unwrap();
         c.write_all(hello(&new_nonce()).as_bytes()).unwrap();
-        serve(s, &token, &stopping, &|_| panic!("must not run"));
+        serve(s, &token, &stopping, &AtomicBool::new(false), &|_| panic!("must not run"));
         let mut r = String::new();
         c.read_to_string(&mut r).unwrap();
         assert_eq!(r, "BUSY\n");
@@ -689,7 +739,7 @@ mod tests {
 
     // L3: one endpoint per document, and none for a scratch profile
     #[test]
-    fn the_endpoint_is_per_document_and_skipped_for_a_scratch_profile() {
+    fn the_endpoint_is_per_document_and_stable_for_one_document() {
         let d = scratch("perdoc");
         let a = d.join("a.sketchcraft");
         let b = d.join("b.sketchcraft");
@@ -700,10 +750,22 @@ mod tests {
         // the same document through a different spelling of its folder is the same endpoint
         std::fs::create_dir_all(d.join("sub")).unwrap();
         assert_eq!(endpoint_file(&dir, &a), endpoint_file(&dir, &d.join("sub/../a.sketchcraft")));
-        assert_eq!(endpoint_for(Some(dir.clone()), None, &a), Some(endpoint_file(&dir, &a)));
-        // SKETCHCRAFT_DOC set: no hand-off, so it neither forwards to nor overwrites the real app's endpoint
-        assert_eq!(endpoint_for(Some(dir.clone()), Some(a.as_os_str()), &a), None);
-        assert_eq!(endpoint_for(None, None, &a), None);
+        assert_eq!(endpoint_for(Some(dir.clone()), &a), Some(endpoint_file(&dir, &a)));
+        assert_eq!(endpoint_for(None, &a), None);
+        // a document that does not exist yet (or whose folder does not) still has one stable endpoint, whatever the spelling
+        let fresh = d.join("sub/new/x.sketchcraft");
+        assert_eq!(endpoint_file(&dir, &fresh), endpoint_file(&dir, &d.join("sub/./new/x.sketchcraft")));
+        assert_eq!(endpoint_file(&dir, &d.join("sub/../a.sketchcraft")), endpoint_file(&dir, &a));
+        // a scratch document (a dev or test build's SKETCHCRAFT_DOC) never shares the real document's endpoint
+        let scratch_doc = std::env::temp_dir().join("scratch-profile/live.sketchcraft");
+        assert_ne!(endpoint_file(&dir, &scratch_doc), endpoint_file(&dir, &a));
+        #[cfg(unix)]
+        {
+            // a symlinked spelling of the real document's folder is the same endpoint
+            let link = d.join("link");
+            std::os::unix::fs::symlink(d.join("sub"), &link).unwrap();
+            assert_eq!(endpoint_file(&dir, &link.join("x.sketchcraft")), endpoint_file(&dir, &d.join("sub/x.sketchcraft")));
+        }
         // two instances for different documents do not meet
         let (fa, fb) = (endpoint_file(&d, &a), endpoint_file(&d, &b));
         let model = d.join("m.sketchcraft");
@@ -713,6 +775,47 @@ mod tests {
         assert!(forward(&fa, Some(&model)));
         assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok());
         assert!(!forward(&fb, Some(&model)));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // R1: a flood of stalled sockets that open with the valid magic cannot keep a real hand-off out
+    #[test]
+    fn a_flood_of_stalled_valid_prefix_sockets_does_not_block_a_real_handoff() {
+        let d = scratch("flood");
+        let file = d.join("instance-test.endpoint");
+        let model = d.join("m.sketchcraft");
+        std::fs::write(&model, "x").unwrap();
+        let (tx, rx) = mpsc::sync_channel(64);
+        let _l = listen(&file, move |r| tx.send(r).unwrap()).unwrap();
+        let port = port_of(&file);
+        let stop = Arc::new(AtomicBool::new(false));
+        let flood_stop = stop.clone();
+        let flood = std::thread::spawn(move || {
+            let mut held: Vec<TcpStream> = Vec::new();
+            while !flood_stop.load(Ordering::SeqCst) {
+                // 80 sockets a round, each with the magic and then silence, refreshed every 350 ms
+                held.clear();
+                for _ in 0..80 {
+                    if let Ok(mut s) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+                        let _ = s.write_all(b"SKETCHCRAFT-OPEN-1\n0123");
+                        held.push(s);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(350));
+            }
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        let mut won = 0;
+        for _ in 0..10 {
+            if forward(&file, Some(&model)) {
+                won += 1;
+                assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::Open(model.clone()));
+            }
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        stop.store(true, Ordering::SeqCst);
+        flood.join().unwrap();
+        assert_eq!(won, 10, "only {won} of 10 hand-offs got through the flood");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

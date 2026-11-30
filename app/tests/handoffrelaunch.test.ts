@@ -14,7 +14,7 @@ describe("the updater relaunch and the open-file hand-off", () => {
     expect(lib).toMatch(/generate_handler!\[[^\]]*handoff_close/);
     expect(lib).toMatch(/RunEvent::Exit[\s\S]{0,300}g\.0\.close\(\)/);
   });
-  it("a launch with SKETCHCRAFT_DOC set does not hand off", () => {
-    expect(lib).toMatch(/endpoint_for\(.*SKETCHCRAFT_DOC/);
+  it("the endpoint follows the document (default_doc, which honours SKETCHCRAFT_DOC), with no skip", () => {
+    expect(lib).toMatch(/endpoint_for\(handoff::endpoint_dir\(\), &sketchcraft::live::default_doc\(\)\)/);
   });
 });
