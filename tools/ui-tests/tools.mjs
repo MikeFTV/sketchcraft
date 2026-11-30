@@ -15,7 +15,6 @@
 // A check that every tool has a scenario reads the tool list from the app's source (app/src/viewport/types.ts and
 // workspace.ts) and fails when a tool is added without a test: the suite grows with the app.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { launch, PAGE, pageExec, pageScene, ROOT } from '../demos/lib.mjs';
 
@@ -1268,8 +1267,8 @@ await scenario('place', ['place'], async () => {
 });
 
 await scenario('plugin', ['plugin'], async () => {
-  // a plugin that is not built in (installed in the scratch home's Plugins folder, as a person would), to compare its form with the built-in one
-  const dir = path.join(os.homedir(), 'Documents', 'SketchCraft', 'Plugins', 'thirdparty');
+  // a plugin that is not built in (installed in the Plugins folder, as a person would), to compare its form with the built-in one
+  const dir = path.join(path.dirname(process.env.SKETCHCRAFT_DOC), 'Plugins', 'thirdparty'); // the Plugins folder sits beside the model file
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
     path.join(dir, 'plugin.json'),
@@ -1278,7 +1277,7 @@ await scenario('plugin', ['plugin'], async () => {
       version: '1.0.0',
       author: 'Someone else',
       description: 'A form from a plugin that is not built in.',
-      commands: [{ id: 'ask', label: 'Third party form', tool: true, icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#6b6f7d" stroke-width="1.6"><circle cx="12" cy="12" r="8"/></svg>' }],
+      commands: [{ id: 'ask', label: 'Third party form', icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#6b6f7d" stroke-width="1.6"><circle cx="12" cy="12" r="8"/></svg>' }],
     }),
   );
   fs.writeFileSync(path.join(dir, 'main.js'), 'sketchcraft.command("ask", async (ctx) => { await ctx.ask({ title: "Third party form", ok: "Go third", fields: [{ id: "n", label: "Count", type: "number", value: 1 }] }); });\n');
