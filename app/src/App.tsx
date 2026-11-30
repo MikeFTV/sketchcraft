@@ -402,7 +402,7 @@ function ModelingApp() {
   );
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
-  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin, refresh });
+  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, scene, tool, setTool, say, sayAs, runForPlugin, refresh });
   // every shortcut change re-renders the app (so tool tips and the ? sheet show the new keys); plugin commands can be given keys too
   useKeymap();
   const pluginCommandDefs = livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, group: "Plugins" as const, key: "" })));
@@ -1784,8 +1784,16 @@ function ModelingApp() {
         {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} onClose={() => setShowSkins(false)} onToast={say} layout={layout} onLayout={setLayout} tray={tray} onTray={setTray} />}
         {pluginForm && (
           <ErrorBoundary onError={() => pluginForm.done(null)} fallback={() => null}>
-            <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} />
+            <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} stop={pluginForm.stop} />
           </ErrorBoundary>
+        )}
+        {runningPlugins.length > 0 && !pluginForm && (
+          <div className="plugin-running" role="status">
+            <span>{tr("plugins.running").replace("{name}", () => cleanLabel(runningPlugins[0].name, 40))}</span>
+            <button className="btn small" data-action="stop-plugin" onClick={() => runningPlugins.forEach((r) => r.stop())}>
+              {tr("plugins.stop")}
+            </button>
+          </div>
         )}
         {showPlugins && <PluginsDialog list={plugins} reload={reloadPlugins} onClose={() => setShowPlugins(false)} onToast={say} commandsOf={(p) => livePlugins.find((x) => x.id === p.id)?.commands ?? p.commands} />}
         {pluginShown && (

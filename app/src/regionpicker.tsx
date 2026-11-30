@@ -24,7 +24,7 @@ let inFlight = 0;
 const queue: { key: string; z: number; x: number; y: number }[] = [];
 
 /** Fetch tiles a few at a time (OpenStreetMap asks apps not to hammer its servers). */
-function want(z: number, x: number, y: number) {
+export function want(z: number, x: number, y: number) {
   const key = `${z}/${x}/${y}`;
   if (tiles.has(key)) return tiles.get(key) ?? null;
   tiles.set(key, null);
@@ -67,8 +67,16 @@ const metersPerPx = (lat: number, z: number) => (156543.03392 * Math.cos((lat * 
 /** the zoom where `size` meters fills about `px` pixels */
 const zoomFor = (lat: number, size: number, px: number) => Math.max(3, Math.min(19, Math.round(Math.log2((156543.03392 * Math.cos((lat * Math.PI) / 180) * px) / size))));
 
-export function RegionPicker({ value, onChange, min = 50, max = 1000, units = "m" }: { value: Region; onChange: (r: Region) => void; min?: number; max?: number; units?: string }) {
+/**
+ * Does the picker load map tiles by itself? Only for SketchCraft's own plugins. The tiles come from OpenStreetMap, so a
+ * plugin from elsewhere (which may open this form again and again, at places it picks) gets a grey map until the person
+ * clicks "Show the map": their own click, not the plugin's, is what makes the request.
+ */
+export const tilesLoadByThemselves = (plugin: { builtin: boolean }) => plugin.builtin;
+
+export function RegionPicker({ value, onChange, min = 50, max = 1000, units = "m", autoTiles = true }: { value: Region; onChange: (r: Region) => void; min?: number; max?: number; units?: string; autoTiles?: boolean }) {
   const { t } = useLocale();
+  const [mapOn, setMapOn] = useState(autoTiles);
   const W = 420, H = 230;
   const [zoom, setZoom] = useState(() => zoomFor(value.lat, value.size, W * 0.55));
   const [, redraw] = useState(0);
@@ -93,7 +101,7 @@ export function RegionPicker({ value, onChange, min = 50, max = 1000, units = "m
     for (let ty = Math.floor((cy - H / 2) / TILE); ty <= Math.floor((cy + H / 2) / TILE); ty++) {
       if (ty < 0 || ty >= n) continue;
       const x = ((tx % n) + n) % n;
-      imgs.push({ key: `${zoom}/${tx}/${ty}`, left: tx * TILE - (cx - W / 2), top: ty * TILE - (cy - H / 2), src: want(zoom, x, ty) });
+      imgs.push({ key: `${zoom}/${tx}/${ty}`, left: tx * TILE - (cx - W / 2), top: ty * TILE - (cy - H / 2), src: mapOn ? want(zoom, x, ty) : null });
     }
 
   const move = (x: number, y: number) => {
@@ -166,6 +174,11 @@ export function RegionPicker({ value, onChange, min = 50, max = 1000, units = "m
             −
           </button>
         </div>
+        {!mapOn && (
+          <button type="button" className="btn small region-show-map" data-action="show-map" onClick={() => setMapOn(true)}>
+            {t("region.showMap")}
+          </button>
+        )}
         <span className="region-credit">© OpenStreetMap</span>
       </div>
       <div className="region-row">

@@ -35,6 +35,9 @@
 .plugin-about {
   display: grid;
   gap: 2px;
+  min-width: 0;
+  // a long host name wraps instead of widening the window
+  overflow-wrap: anywhere;
 }
 
 .plugin-switch {
@@ -220,6 +223,14 @@
   }
 }
 
+.region-show-map {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
 .region-credit {
   position: absolute;
   z-index: 2;
@@ -275,4 +286,37 @@
 
 [data-dark="1"] .tool .plugin-icon {
   filter: brightness(1.8);
+}
+
+/* a plugin that is running, with a way to stop it (shown while it works, below the toasts) */
+.plugin-running {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  // a quick run never shows it: it appears after the first moment
+  animation: plugin-running-in 0.2s ease 0.8s both;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@keyframes plugin-running-in {
+  from {
+    opacity: 0;
+  }
 }

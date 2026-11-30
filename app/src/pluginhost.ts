@@ -5,6 +5,7 @@ import { exec, type Reply } from "./engine";
 import { pluginSandboxHolds } from "./cspcheck";
 import { SANDBOX_PREFACE, startWorker, type SandboxWorker } from "./sandbox";
 import { cleanForm, cleanLabel, displayAllowed, cleanPoint, cleanPreview, cleanResult, type PluginForm, type PluginResult } from "./pluginclean";
+import { translate } from "./locale";
 import type { Plugin } from "./plugins";
 
 /**
@@ -160,15 +161,72 @@ function commandGate(noun: "run" | "tool") {
   };
 }
 
+/**
+ * A plugin may fire many ctx.run / ctx.fetch calls without awaiting them. They are answered one after the other, in the
+ * order they came, so the run's one undo step can only be closed once every command it started has finished (and a
+ * run that is stopped drops what has not started).
+ */
+export function jobQueue() {
+  let chain: Promise<unknown> = Promise.resolve();
+  let stopped = false;
+  return {
+    push(job: () => Promise<void>) {
+      chain = chain.then(() => (stopped ? undefined : job())).catch(() => {});
+    },
+    /** drop every job that has not started */
+    stop() {
+      stopped = true;
+    },
+    /** resolves when everything pushed so far has finished or been dropped */
+    idle: () => chain.then(() => {}),
+  };
+}
+
+/** The most forms (ctx.ask) one run may show, and how many in a row the person may cancel before the plugin is stopped. */
+export const MAX_FORMS = 20;
+export const MAX_CANCELS = 5;
+
+/** One form at a time, a few in all, and a plugin the person keeps cancelling is stopped. */
+export function formGate() {
+  let shown = 0;
+  let cancelled = 0;
+  let open = false;
+  return {
+    /** null: show it; "busy": one is already open; "many": this run has had its share */
+    open(): "busy" | "many" | null {
+      if (open) return "busy";
+      if (shown >= MAX_FORMS) return "many";
+      open = true;
+      shown++;
+      return null;
+    },
+    /** the form was answered (null: cancelled); true when the person has now cancelled MAX_CANCELS in a row */
+    answered(answers: unknown): boolean {
+      open = false;
+      cancelled = answers == null ? cancelled + 1 : 0;
+      return cancelled >= MAX_CANCELS;
+    },
+  };
+}
+
 /** What the window does for a plugin besides drawing: run its commands, ask its forms, show its results. */
 interface PluginEnv {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;
   show: (r: PluginResult, plugin: Plugin) => void;
   toast: (text: string, bad?: boolean, undo?: boolean) => void;
-  ask: (form: PluginForm, plugin: Plugin) => Promise<Record<string, unknown> | null>;
+  /** `stop` ends the plugin (the form offers it as a button) */
+  ask: (form: PluginForm, plugin: Plugin, stop: () => void) => Promise<Record<string, unknown> | null>;
   /** run a person-only engine command for the plugin (plugin_fetch); defaults to the window's own engine */
   fetch: (cmd: Record<string, unknown>) => Promise<Reply>;
+  /** a translator for what the host itself says (English when not given) */
+  t?: (id: string) => string;
 }
+
+const say = (env: { t?: (id: string) => string }, id: string, vars: Record<string, string> = {}) => {
+  let text = (env.t ?? ((x: string) => translate("en", x)))(id);
+  for (const [k, v] of Object.entries(vars)) text = text.replace(`{${k}}`, () => v);
+  return text;
+};
 
 /** A plugin run that changed the model says so, with a way back (the engine counted what changed). */
 export function announceChange(r: Reply, env: { toast: (text: string, bad?: boolean, undo?: boolean) => void }) {
@@ -176,44 +234,63 @@ export function announceChange(r: Reply, env: { toast: (text: string, bad?: bool
   if (n > 0) env.toast(`changed ${n} thing${n === 1 ? "" : "s"}`, false, true);
 }
 
-/** Answer a worker's command: refused with a reason, or run inside the run's one undo step. */
-async function answerExec(m: { rid: number; cmd: Record<string, unknown> }, worker: Worker, gate: ReturnType<typeof commandGate>, batch: ReturnType<typeof batcher>, env: PluginEnv) {
+/** Answer a worker's command: refused with a reason, or queued to run inside the run's one undo step. */
+function answerExec(m: { rid: number; cmd: Record<string, unknown> }, worker: Worker, gate: ReturnType<typeof commandGate>, batch: ReturnType<typeof batcher>, env: PluginEnv, queue: ReturnType<typeof jobQueue>) {
   const why = gate.check(m.cmd);
-  let reply: Reply;
-  if (why) reply = { ok: false, error: why };
-  else {
+  if (why) return worker.postMessage({ type: "reply", rid: m.rid, reply: { ok: false, error: why } satisfies Reply });
+  queue.push(async () => {
     await batch.begin();
-    reply = await env.run(m.cmd);
-  }
-  worker.postMessage({ type: "reply", rid: m.rid, reply });
+    worker.postMessage({ type: "reply", rid: m.rid, reply: await env.run(m.cmd) });
+  });
 }
 
-/** Answer a worker's form: the time the person spends filling it in doesn't count against the plugin's limit. */
-async function answerAsk(m: { rid: number; form: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, timer: { pause: () => void; resume: () => void }) {
+/**
+ * Answer a worker's form: the time the person spends filling it in doesn't count against the plugin's limit. One form
+ * is open at a time, a run gets MAX_FORMS in all, and a person who cancels MAX_CANCELS in a row stops the plugin.
+ */
+async function answerAsk(m: { rid: number; form: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, timer: { pause: () => void; resume: () => void }, forms: ReturnType<typeof formGate>, stop: () => void) {
+  const why = forms.open();
+  if (why === "busy") return worker.postMessage({ type: "reply", rid: m.rid, reply: null });
+  if (why === "many") {
+    worker.postMessage({ type: "reply", rid: m.rid, reply: null });
+    env.toast(say(env, "plugins.tooManyForms", { name: plugin.name }), true);
+    return stop();
+  }
   timer.pause();
-  const answers = await env.ask(cleanForm(m.form), plugin);
+  const answers = await env.ask(cleanForm(m.form), plugin, stop);
   timer.resume();
+  const trapped = forms.answered(answers);
   worker.postMessage({ type: "reply", rid: m.rid, reply: answers });
+  if (trapped) {
+    env.toast(say(env, "plugins.keptAsking", { name: plugin.name }), true);
+    stop();
+  }
 }
 
 /** The most downloads one plugin run may make. */
 export const MAX_FETCHES = 500;
+/** The most time one run may spend waiting for downloads, all of them together (one download is cut at two minutes by the engine). */
+export const FETCH_BUDGET_MS = 180_000;
 
 /**
  * Answer a worker's ctx.fetch: the engine downloads it (`plugin_fetch`, which checks the address against this
  * plugin's own plugin.json and the person's network switch). The time spent downloading doesn't count against the
- * run's limit. A reply is text, or bytes when it isn't UTF-8.
+ * run's 60 seconds, but all the downloads of a run share FETCH_BUDGET_MS, so a server that never answers can't hold the
+ * run (and the engine) for long. A reply is text, or bytes when it isn't UTF-8.
  */
-async function answerFetch(m: { rid: number; url: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, counter: { n: number }, timer: { pause: () => void; resume: () => void }, batch: ReturnType<typeof batcher>) {
+export async function answerFetch(m: { rid: number; url: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, counter: { n: number; ms: number }, timer: { pause: () => void; resume: () => void }, batch: ReturnType<typeof batcher>) {
   let reply: Record<string, unknown>;
   if (typeof m.url !== "string" || !m.url) reply = { ok: false, error: "fetch needs an address" };
   else if (++counter.n > MAX_FETCHES) reply = { ok: false, error: `a plugin run may download at most ${MAX_FETCHES} times` };
+  else if (counter.ms >= FETCH_BUDGET_MS) reply = { ok: false, error: `this run has spent its ${FETCH_BUDGET_MS / 60_000} minutes of download time` };
   else {
     timer.pause();
+    const began = Date.now();
     // a download can take a while: what the run did so far is closed as its own step (the engine keeps a run's
     // step open only so long), and what comes after starts the next one
     await batch.end();
     const r = await env.fetch({ cmd: "plugin_fetch", plugin: plugin.id, url: m.url.slice(0, 8192) });
+    counter.ms += Date.now() - began;
     timer.resume();
     if (!r.ok) reply = { ok: false, error: String(r.error ?? "couldn't download that") };
     else if (typeof r.text === "string") reply = { ok: true, text: r.text, cached: !!r.cached };
@@ -243,6 +320,13 @@ function reportError(m: { error?: unknown }, plugin: Plugin, env: PluginEnv) {
   env.toast(`${plugin.name}: ${cleanLabel(m.error, 300)}`, true);
 }
 
+/** A plugin run in progress, as the window shows it. */
+export interface RunHandle {
+  name: string;
+  /** end it now: what it did so far is kept as one undo step */
+  stop: () => void;
+}
+
 /** Run one plugin command. `run` sends engine commands (and refreshes the model). */
 export function runPlugin(
   plugin: Plugin,
@@ -253,10 +337,14 @@ export function runPlugin(
     run: (cmd: Record<string, unknown>) => Promise<Reply>;
     show: (r: PluginResult, plugin: Plugin) => void;
     toast: (text: string, bad?: boolean, undo?: boolean) => void;
-    /** show a form; the answers, or null if cancelled */
-    ask: (form: PluginForm, plugin: Plugin) => Promise<Record<string, unknown> | null>;
+    /** show a form; the answers, or null if cancelled. `stop` ends the plugin (the form's "Stop this plugin" button). */
+    ask: (form: PluginForm, plugin: Plugin, stop: () => void) => Promise<Record<string, unknown> | null>;
     /** the command finished without an error */
     onDone?: () => void;
+    /** the run started (`on`) or ended: the window shows what is running, with a way to stop it */
+    running?: (run: RunHandle, on: boolean) => void;
+    /** a translator for what the host says itself (English when not given) */
+    t?: (id: string) => string;
     /** person-only engine commands made for the plugin (its downloads); the window's engine when not given */
     fetch?: (cmd: Record<string, unknown>) => Promise<Reply>;
   },
@@ -277,20 +365,45 @@ export function runPlugin(
     const { worker } = sandbox;
     const batch = batcher((r) => announceChange(r, env));
     const gate = commandGate("run");
-    const fetches = { n: 0 };
-    const finish = () => {
-      clearTimeout(timer);
-      sandbox.stop();
-      void batch.end().finally(() => resolve());
-    };
-    // a minute of running (time spent filling in its forms doesn't count)
+    const fetches = { n: 0, ms: 0 };
+    const queue = jobQueue();
+    const forms = formGate();
     let timer = 0 as unknown as ReturnType<typeof setTimeout>;
+    let closing = false;
+    // a minute of running (time spent filling in its forms or waiting for downloads doesn't count: those have their own limits)
+    let paused = 0;
     const arm = () => {
+      clearTimeout(timer);
       timer = setTimeout(() => {
         env.toast(`${plugin.name} took over a minute, so it was stopped.`, true);
         finish();
       }, LIMIT_MS);
     };
+    const clock = {
+      pause: () => (paused++, clearTimeout(timer)),
+      resume: () => {
+        paused = Math.max(0, paused - 1);
+        if (!paused && !closing) arm();
+      },
+    };
+    const handle: RunHandle = { name: plugin.name, stop: () => finish() };
+    // The run ends when its commands have: the batch (one undo step) is closed only after every command the plugin
+    // started has been answered. `drain` lets the ones already sent finish (the plugin returned); otherwise they are dropped.
+    const finish = (drain = false) => {
+      if (!drain) queue.stop();
+      if (closing) return;
+      closing = true;
+      sandbox.stop();
+      void queue
+        .idle()
+        .then(() => batch.end())
+        .finally(() => {
+          clearTimeout(timer);
+          env.running?.(handle, false);
+          resolve();
+        });
+    };
+    env.running?.(handle, true);
     arm();
     worker.onerror = (e) => {
       env.toast(`${plugin.name}: ${e.message || "it hit an error"}`, true);
@@ -298,21 +411,22 @@ export function runPlugin(
     };
     worker.onmessage = async (e) => {
       const m = e.data ?? {};
+      if (closing && m.type !== "exec") return;
       if (m.type === "exec") {
-        await answerExec(m, worker, gate, batch, full);
+        answerExec(m, worker, gate, batch, full, queue);
         if (gate.overLimit) {
           env.toast(`${plugin.name} sent more than ${MAX_COMMANDS} commands, so it was stopped.`, true);
           finish();
         }
-      } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, { pause: () => clearTimeout(timer), resume: arm });
-      else if (m.type === "fetch") await answerFetch(m, worker, plugin, full, fetches, { pause: () => clearTimeout(timer), resume: arm }, batch);
+      } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, clock, forms, handle.stop);
+      else if (m.type === "fetch") queue.push(() => answerFetch(m, worker, plugin, full, fetches, clock, batch));
       else if (relayDisplay(m, plugin, full)) return;
       else if (m.type === "error") {
         reportError(m, plugin, full);
         finish();
       } else if (m.type === "done") {
         env.onDone?.();
-        finish();
+        finish(true);
       }
     };
     worker.postMessage({ type: "invoke", id: commandId, selection: env.selection, units: env.units });
@@ -352,7 +466,8 @@ export async function startPluginTool(
     run: (cmd: Record<string, unknown>) => Promise<Reply>;
     show: (r: PluginResult, plugin: Plugin) => void;
     toast: (text: string, bad?: boolean, undo?: boolean) => void;
-    ask: (form: PluginForm, plugin: Plugin) => Promise<Record<string, unknown> | null>;
+    ask: (form: PluginForm, plugin: Plugin, stop: () => void) => Promise<Record<string, unknown> | null>;
+    t?: (id: string) => string;
     preview: (lines: [number, number, number][][]) => void;
     hint: (text: string) => void;
     anchor: (p: [number, number, number] | null) => void;
@@ -383,10 +498,13 @@ export async function startPluginTool(
   // one undo step per tool event (a click): the batch opens at its first command and closes when it is handled
   const batch = batcher((r) => announceChange(r, env));
   const gate = commandGate("tool");
+  const queue = jobQueue();
+  const forms = formGate();
   const end = () => {
     if (over) return;
     over = true;
-    void batch.end();
+    queue.stop();
+    void queue.idle().then(() => batch.end());
     clearTimeout(timer);
     sandbox.stop();
     env.preview([]);
@@ -412,14 +530,15 @@ export async function startPluginTool(
   };
   worker.onmessage = async (e) => {
     const m = e.data ?? {};
+    if (over) return;
     if (m.type === "exec") {
-      await answerExec(m, worker, gate, batch, full);
+      answerExec(m, worker, gate, batch, full, queue);
       // the gate refuses every command past the limit; stop the tool now instead of leaving it to its step timer
       if (gate.overLimit) {
         env.toast(`${plugin.name} sent more than ${MAX_COMMANDS} commands, so its tool was stopped.`, true);
         end();
       }
-    } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, { pause: () => clearTimeout(timer), resume: arm });
+    } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, { pause: () => clearTimeout(timer), resume: () => (over ? undefined : arm()) }, forms, end);
     else if (relayDisplay(m, plugin, full)) return;
     else if (m.type === "preview") env.preview(cleanPreview(m.lines));
     else if (m.type === "hint") env.hint(String(m.text).slice(0, 300));
@@ -431,6 +550,8 @@ export async function startPluginTool(
     } else if (m.type === "handled") {
       busy = false;
       clearTimeout(timer);
+      // commands the handler started without awaiting finish before its undo step is closed
+      await queue.idle();
       await batch.end();
       if (pendingMove) {
         const at = pendingMove;

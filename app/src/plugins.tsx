@@ -8,16 +8,16 @@ import { confirm } from "./ask";
 import { exec } from "./engine";
 import { pickSave } from "./files";
 import { useLocale } from "./locale";
-import { cleanForm, cleanLabel, cleanMenu, cleanResult, cleanText, MAX_MENU_ITEMS, MAX_PLUGIN_FILE, type PluginField, type PluginForm, type PluginResult } from "./pluginclean";
+import { cleanForm, cleanLabel, cleanMenu, hostLabel, installHosts, cleanResult, cleanText, MAX_MENU_ITEMS, MAX_PLUGIN_FILE, type PluginField, type PluginForm, type PluginResult } from "./pluginclean";
 
 export { cleanForm, cleanResult };
 export { cleanLabel, cleanMenu };
 export { allowed, announceChange, batcher, MAX_COMMANDS, MAX_FETCHES, RUBY_REPLAY_MS, runPlugin, startPluginTool } from "./pluginhost";
-export type { ToolPoint, ToolSession } from "./pluginhost";
+export type { RunHandle, ToolPoint, ToolSession } from "./pluginhost";
 export type { PluginField, PluginForm, PluginResult };
 import { formatLength, parseLength } from "./units";
 import { Sheet, SheetHead, useEscapeToClose } from "./sheet";
-import { RegionPicker, type Region } from "./regionpicker";
+import { RegionPicker, tilesLoadByThemselves, type Region } from "./regionpicker";
 
 /** where the last map region was picked (so the next one starts there) */
 const lastRegion = (): Region | null => {
@@ -236,9 +236,7 @@ export function PluginsDialog({
     const c = { kind: cleanLabel(look.kind, 40), version: cleanLabel(look.version, 40), author: cleanLabel(look.author, 80), description: cleanLabel(look.description, 300), name: cleanLabel(look.name, 60), oldVersion: cleanLabel(was?.version, 40) };
     const replacing = !!was;
     // where it may download from, and what a replacement adds to that: shown before anything is installed
-    const hosts = ((look.network as unknown[]) ?? []).map((h) => cleanLabel(h, 80)).filter(Boolean);
-    const oldHosts = ((was as { network?: unknown[] } | null)?.network ?? []).map((h) => cleanLabel(h, 80));
-    const added = replacing ? hosts.filter((h) => !oldHosts.includes(h)) : [];
+    const { hosts, added } = installHosts(look.network, (was as { network?: unknown[] } | null)?.network, replacing);
     const lines = [
       `${c.kind}${c.version ? ` · ${t("plugins.versionPart").replace("{version}", () => String(c.version))}` : ""}${c.author ? ` · ${t("plugins.byPart").replace("{author}", () => String(c.author))}` : ""}`,
       c.description,
@@ -304,7 +302,7 @@ export function PluginsDialog({
               {!!p.network?.length && (
                 <label className="small plugin-net" title={t("plugins.networkTip")}>
                   <input type="checkbox" checked={p.network_on !== false} onChange={(e) => setNetwork(p, e.target.checked)} />
-                  <span>{t("plugins.networkRow").replace("{list}", () => p.network!.map((h) => cleanLabel(h, 80)).join(", "))}</span>
+                  <span>{t("plugins.networkRow").replace("{list}", () => p.network!.map(hostLabel).join(", "))}</span>
                 </label>
               )}
             </div>
@@ -349,7 +347,7 @@ export function PluginsDialog({
 const exactLength = (m: number, units: string) => (units === "m" || !units ? `${+m.toFixed(4)} m` : formatLength(m, units));
 
 /** A plugin's form: fields from ctx.ask, answers back (lengths in meters). */
-export function PluginFormDialog({ form, plugin, units, done }: { form: PluginForm; plugin: Plugin; units: string; done: (answers: Record<string, unknown> | null) => void }) {
+export function PluginFormDialog({ form, plugin, units, done, stop }: { form: PluginForm; plugin: Plugin; units: string; done: (answers: Record<string, unknown> | null) => void; stop?: () => void }) {
   const { t } = useLocale();
   const fields = (form.fields ?? []).filter((f) => f && typeof f.id === "string").slice(0, 40);
   const [vals, setVals] = useState<Record<string, string | boolean>>(() =>
@@ -462,7 +460,7 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
               <div key={b.field.id} className="plugin-block">
                 {b.field.section && <div className="plugin-section">{b.field.section}</div>}
                 {b.field.type === "region" ? (
-                  <RegionPicker value={regions[b.field.id]} min={b.field.min ?? 10} max={b.field.max ?? 5000} units={units} onChange={(r) => setRegions((v) => ({ ...v, [b.field.id]: r }))} />
+                  <RegionPicker value={regions[b.field.id]} autoTiles={tilesLoadByThemselves(plugin)} min={b.field.min ?? 10} max={b.field.max ?? 5000} units={units} onChange={(r) => setRegions((v) => ({ ...v, [b.field.id]: r }))} />
                 ) : (
                   <label className="plugin-field">
                     <span>{b.field.label}</span>
@@ -476,6 +474,12 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
         </div>
         {bad && <p className="small warn">{bad}</p>}
         <div className="row gap" style={{ marginTop: 14 }}>
+          {/* a plugin that keeps asking can be ended from here, not only answered */}
+          {stop && !plugin.builtin && (
+            <button type="button" className="btn small ghost" data-action="stop-plugin" onClick={() => (stop(), done(null))}>
+              {t("plugins.stopThis")}
+            </button>
+          )}
           <span style={{ flex: 1 }} />
           <button type="button" className="btn small ghost" onClick={() => done(null)}>
             {t("dialog.cancel")}

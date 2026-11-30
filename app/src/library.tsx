@@ -1,4 +1,5 @@
 // The Library panel: assets, the model's components and saved parts, with thumbnails.
+import { cleanLabel } from "./pluginclean";
 import { useEffect, useState } from "react";
 import { ask } from "./ask";
 import { ASSETS, exec, type Scene } from "./engine";
@@ -106,7 +107,7 @@ export function Library({
         <span className="tile-art thumb-art">
           <Thumb k={thumbKey} req={req} />
         </span>
-        <span className="tile-name">{name}</span>
+        <span className="tile-name">{cleanLabel(name, 60)}</span>
       </button>
       {extra}
     </div>
@@ -174,12 +175,12 @@ export function Library({
           {texTiles.length ? (
             <div className="tiles">
               {texTiles.map((m) => (
-                <div key={m.name} className={`tile comp ${textures.chosen === m.name ? "on" : ""}`} title={t("library.textureTip").replace("{name}", () => m.name)}>
+                <div key={m.name} className={`tile comp ${textures.chosen === m.name ? "on" : ""}`} title={t("library.textureTip").replace("{name}", () => cleanLabel(m.name, 60))}>
                   <button className="tile-hit" onClick={() => textures.choose(m.name)}>
                     <span className="tile-art thumb-art">
                       <img className="thumb" src={m.texture!.data} alt="" draggable={false} />
                     </span>
-                    <span className="tile-name">{m.name}</span>
+                    <span className="tile-name">{cleanLabel(m.name, 60)}</span>
                   </button>
                 </div>
               ))}

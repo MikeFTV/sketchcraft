@@ -1,4 +1,5 @@
 // The Materials panel: finishes, pictures and the model's materials.
+import { cleanLabel } from "./pluginclean";
 import { confirm } from "./ask";
 import { type Scene } from "./engine";
 import { Icons } from "./icons";
@@ -131,7 +132,7 @@ export function Textures({
       {textures.length > 0 && (
         <p className="muted small">
           {t(textures.length === 1 ? "materials.picturesOne" : "materials.picturesMany").replace("{n}", () => String(String(textures.length))).replace("{size}", () => String(pictureSize(textures.map((m) => m.texture!.data).join(""))))}{" "}
-          {[...textures].sort((a, b) => b.texture!.data.length - a.texture!.data.length).slice(0, 3).map((m) => `${m.name} ${pictureSize(m.texture!.data)}`).join(", ")}
+          {[...textures].sort((a, b) => b.texture!.data.length - a.texture!.data.length).slice(0, 3).map((m) => `${cleanLabel(m.name, 40)} ${pictureSize(m.texture!.data)}`).join(", ")}
           {textures.length > 3 ? "…" : ""}
         </p>
       )}

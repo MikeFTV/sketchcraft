@@ -143,7 +143,9 @@ A plugin that needs data from the web lists the hosts in plugin.json:
 ```
 
 `"*.example.org"` covers example.org and every name under it. At most 10 hosts;
-addresses, ports and IP numbers aren't allowed. Installing shows them ("Downloads
+addresses, ports and IP numbers aren't allowed, nor names that aren't on the public
+internet (`localhost`, `.local`, `.lan`, `.internal`, `.test`, …), nor a `*.` over a name
+that many owners share (`*.co.uk`, `*.github.io`: list your own name under it). Installing shows them ("Downloads
 from: …"), installing a new version says which hosts it adds, and **File ›
 Plugins** has a switch per plugin to turn its network off.
 
@@ -157,8 +159,12 @@ SketchCraft does the download, not your plugin's worker (which still has no
 `fetch` of its own), and checks every request against the plugin's **installed**
 plugin.json: https only, a listed host, the usual port, no user name or password
 in the address, redirects not followed, at most 32 MB a reply and 500 downloads a
-run. Replies are kept for a month, so a plugin that ran once works offline. Time
-spent downloading doesn't count toward the one-minute limit. Downloads need the
+run. Replies are kept for a month (older ones are cleaned out), so a plugin that ran
+once works offline. Time spent downloading doesn't count toward the one-minute
+limit, but one run has three minutes of downloading in all, and a site that doesn't
+answer is given up on after 15 seconds (a minute if it goes quiet mid-way). While a
+plugin runs, the window shows it with a Stop button; a plugin may show up to 20 forms
+a run, one at a time, and is stopped after 5 cancelled in a row. Downloads need the
 desktop app (the browser version has no network for plugins).
 
 ## Tools: `sketchcraft.tool`

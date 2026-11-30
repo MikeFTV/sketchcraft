@@ -38,12 +38,15 @@ button.link {
 .tile.comp {
   position: relative;
   padding: 0;
+  min-width: 0;
+  overflow: hidden;
 
   .tile-hit {
     @include flex-col;
     align-items: center;
     gap: 4px;
     width: 100%;
+    min-width: 0;
     border: 0;
     background: none;
     padding: 0;

@@ -25,6 +25,19 @@ const SKIP_ROADS = new Set(["proposed", "construction", "abandoned", "platform",
 
 // ---- reading OSM ---------------------------------------------------------------------------------
 
+/** The most a building may be pushed up (m): the tallest real building is under 900. Whatever the data says, no more. */
+const MAX_HEIGHT = 900;
+/** Names go into the model: control characters, bidi marks and other invisible characters are taken out. */
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffc]|\p{Cf}/gu;
+
+/** A name from OSM (or anything else a reply holds) as a model name: text only (a number is its digits), one line, no
+ * hidden characters, at most 80 long; `fallback` when nothing is left. */
+function cleanName(v, fallback) {
+  const s = typeof v === "string" || typeof v === "number" ? String(v) : "";
+  const t = s.slice(0, 400).replace(HIDDEN, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  return t || fallback;
+}
+
 /** "12", "12 m", "12.5m", "40'", "40 ft" → meters (NaN if it isn't a length) */
 function parseHeight(s) {
   if (s == null) return NaN;
@@ -41,7 +54,8 @@ function buildingHeight(tags) {
   if (Number.isFinite(h) && h > 0.5 && h < 900) return h;
   const lv = Number(tags["building:levels"]);
   const roof = Number(tags["roof:levels"]) || 0;
-  if (Number.isFinite(lv) && lv > 0 && lv < 300) return (lv + roof) * 3;
+  // the roof's levels are data too: no more than the building could have, and never a tower of a thousand kilometers
+  if (Number.isFinite(lv) && lv > 0 && lv < 300) return Math.min(MAX_HEIGHT, (lv + Math.max(0, Math.min(roof, 20))) * 3);
   const kind = tags.building;
   if (["garage", "garages", "shed", "carport", "hut", "kiosk", "roof"].includes(kind)) return 3;
   if (["house", "detached", "semidetached_house", "bungalow", "terrace", "residential"].includes(kind)) return 6;
@@ -69,11 +83,12 @@ function inRing(p, ring) {
 /** a road's width, or 0 to leave it out */
 function roadWidth(tags) {
   const k = tags.highway;
-  if (!k || SKIP_ROADS.has(k) || tags.area === "yes" || tags.tunnel === "yes" || tags.tunnel === "building_passage") return 0;
+  if (typeof k !== "string" || !k || SKIP_ROADS.has(k) || tags.area === "yes" || tags.tunnel === "yes" || tags.tunnel === "building_passage") return 0;
   if (PATHS.has(k)) return 2;
   const lanes = Number(tags.lanes);
   if (Number.isFinite(lanes) && lanes >= 1 && lanes <= 12) return Math.max(3, lanes * 3.2);
-  return ROAD_WIDTH[k] ?? 5;
+  // an unknown kind (or a name like "constructor") is an ordinary 5 m road
+  return Object.hasOwn(ROAD_WIDTH, k) ? ROAD_WIDTH[k] : 5;
 }
 
 /** what kind of area it is: "water", "green" or null */
@@ -297,16 +312,18 @@ function plan(osm, at, size, want) {
   const local = (g) => g.map((p) => { const [x, y] = P(p); return [x - cx, y - cy]; });
   const out = { buildings: [], roads: [], areas: [] };
   const rings = (el) => {
-    if (el.type === "way" && el.geometry) return { outer: [local(el.geometry)], inner: [] };
-    if (el.type === "relation" && el.members) {
-      const ways = (role) => el.members.filter((m) => m.type === "way" && m.geometry && (m.role || "outer") === role).map((m) => local(m.geometry));
+    if (el.type === "way" && Array.isArray(el.geometry)) return { outer: [local(el.geometry)], inner: [] };
+    if (el.type === "relation" && Array.isArray(el.members)) {
+      const ways = (role) => el.members.filter((m) => m && m.type === "way" && Array.isArray(m.geometry) && (m.role || "outer") === role).map((m) => local(m.geometry));
       return { outer: ways("outer"), inner: ways("inner") };
     }
     return { outer: [], inner: [] };
   };
+  let tooBig = 0;
   const parts = [];
-  for (const el of osm.elements || []) {
-    const tags = el.tags || {};
+  for (const el of Array.isArray(osm.elements) ? osm.elements : []) {
+    if (!el || typeof el !== "object") continue;
+    const tags = el.tags && typeof el.tags === "object" ? el.tags : {};
     // a building, or a part of one (a tower on a base, a setback): parts carry their own height and min_height
     const part = tags["building:part"] && tags["building:part"] !== "no";
     if (want.buildings && ((tags.building && tags.building !== "no") || part)) {
@@ -316,21 +333,28 @@ function plan(osm, at, size, want) {
         if (!r) continue;
         const c = r.reduce((s, p) => [s[0] + p[0] / r.length, s[1] + p[1] / r.length], [0, 0]);
         if (Math.abs(c[0]) > h || Math.abs(c[1]) > h) continue;
+        // a ring that runs far outside the box (a mapping slip or worse) would make the model enormous: left out
+        if (r.some((q) => Math.abs(q[0]) > 2 * h + 50 || Math.abs(q[1]) > 2 * h + 50)) {
+          tooBig++;
+          continue;
+        }
         const holes = inner.map(cleanRing).filter(Boolean).filter((q) => Math.abs(area2(q)) < Math.abs(area2(r)));
         const top = buildingHeight(tags);
         const min = Math.max(0, Math.min(top - 0.5, minHeight(tags)));
-        (part ? parts : out.buildings).push({ name: (tags.name || [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ") || (part ? "Building part" : "Building")).slice(0, 80), ring: r, holes, height: top, min, c, d: Math.hypot(c[0], c[1]) });
+        const addr = cleanName([cleanName(tags["addr:housenumber"], ""), cleanName(tags["addr:street"], "")].filter(Boolean).join(" "), "");
+        (part ? parts : out.buildings).push({ name: cleanName(tags.name, "") || addr || (part ? "Building part" : "Building"), ring: r, holes, height: top, min, c, d: Math.hypot(c[0], c[1]) });
       }
       continue;
     }
-    if (tags.highway && el.type === "way" && el.geometry) {
+    if (tags.highway && el.type === "way" && Array.isArray(el.geometry)) {
       const w = roadWidth(tags);
+      if (!Number.isFinite(w)) continue;
       const path = PATHS.has(tags.highway);
       if (!w || (path ? !want.paths : !want.roads)) continue;
       for (const piece of clipLine(local(el.geometry), h)) {
         const len = piece.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - piece[i][0], p[1] - piece[i][1]), 0);
         if (len < 1) continue;
-        out.roads.push({ name: (tags.name || tags.highway).slice(0, 80), pts: piece, width: w, path, bridge: tags.bridge === "yes", d: Math.min(...piece.map((p) => Math.hypot(p[0], p[1]))) });
+        out.roads.push({ name: cleanName(tags.name, cleanName(tags.highway, "Road")), pts: piece, width: w, path, bridge: tags.bridge === "yes", d: Math.min(...piece.map((p) => Math.hypot(p[0], p[1]))) });
       }
       continue;
     }
@@ -341,7 +365,7 @@ function plan(osm, at, size, want) {
         const r = cleanRing(clipRing(cleanRing(o) || [], h));
         if (!r) continue;
         const holes = inner.map((q) => cleanRing(clipRing(q, h))).filter(Boolean);
-        out.areas.push({ name: (tags.name || (kind === "water" ? "Water" : "Green")).slice(0, 80), kind, ring: r, holes, d: Math.min(...r.map((p) => Math.hypot(p[0], p[1]))), area: Math.abs(area2(r)) });
+        out.areas.push({ name: cleanName(tags.name, kind === "water" ? "Water" : "Green"), kind, ring: r, holes, d: Math.min(...r.map((p) => Math.hypot(p[0], p[1]))), area: Math.abs(area2(r)) });
       }
     }
   }
@@ -355,7 +379,7 @@ function plan(osm, at, size, want) {
   out.buildings.sort(nearest);
   out.roads.sort((a, b) => b.width - a.width || a.d - b.d);
   out.areas.sort((a, b) => b.area - a.area);
-  out.dropped = Math.max(0, out.buildings.length - MAX_BUILDINGS) + Math.max(0, out.roads.length - MAX_ROADS) + Math.max(0, out.areas.length - MAX_AREAS);
+  out.dropped = tooBig + Math.max(0, out.buildings.length - MAX_BUILDINGS) + Math.max(0, out.roads.length - MAX_ROADS) + Math.max(0, out.areas.length - MAX_AREAS);
   out.buildings = out.buildings.slice(0, MAX_BUILDINGS);
   out.roads = out.roads.slice(0, MAX_ROADS);
   out.areas = out.areas.slice(0, MAX_AREAS);
@@ -366,7 +390,8 @@ function plan(osm, at, size, want) {
 
 /** "47.6062, -122.3321" (what a map app copies), "47.6062 -122.3321" or "47.6062;-122.3321" → [lat, lon] */
 function parsePlace(s) {
-  const m = String(s || "").match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
+  // short text with single spaces only: each gap in the pattern is one optional space, so it can't backtrack
+  const m = String(s || "").slice(0, 200).replace(/\s+/g, " ").match(/(-?\d+(?:\.\d+)?)(?: ?[,;] ?| )(-?\d+(?:\.\d+)?)/);
   if (!m) return null;
   const lat = Number(m[1]), lon = Number(m[2]);
   return Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? [lat, lon] : null;

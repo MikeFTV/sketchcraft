@@ -154,6 +154,30 @@ export function cleanLabel(v: unknown, max = 80): string {
   return s.replace(/[\t\n\r]/g, " ").replace(HIDDEN, "").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+/** The longest host the engine accepts (253) with a "*." in front. */
+const MAX_HOST = 256;
+
+/**
+ * A download host as shown for the person's consent: all of it. Hosts come cleaned from the engine (letters, digits,
+ * dots, dashes, at most 253 characters), so nothing is cut; if something longer ever arrives it is cut at the FRONT,
+ * with an ellipsis, because the part that says whose site it is comes last.
+ */
+export function hostLabel(h: unknown): string {
+  const s = cleanLabel(h, 4096);
+  return s.length > MAX_HOST ? `…${s.slice(-(MAX_HOST - 1))}` : s;
+}
+
+/**
+ * The hosts line of the install confirmation: every host in full, and which ones a replacement adds. The comparison
+ * is on the whole strings, so a host that only differs after its first characters still counts as new.
+ */
+export function installHosts(now: unknown, was: unknown, replacing: boolean): { hosts: string[]; added: string[] } {
+  const list = (v: unknown) => (Array.isArray(v) ? v : []).map(hostLabel).filter(Boolean);
+  const hosts = list(now);
+  const old = new Set(list(was));
+  return { hosts, added: replacing ? hosts.filter((h) => !old.has(h)) : [] };
+}
+
 /** Most menu items one extension may add, and the longest label. */
 export const MAX_MENU_ITEMS = 50;
 /** Most cells a plugin's result table shows. */

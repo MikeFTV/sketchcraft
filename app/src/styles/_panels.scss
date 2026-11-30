@@ -93,7 +93,8 @@
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  // minmax(0, ..): a very long name can't make one tile wider than its share
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
