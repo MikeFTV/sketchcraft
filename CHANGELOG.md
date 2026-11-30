@@ -7,6 +7,12 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Plugins can take a file you pick, and download from sites they name.** A plugin's form can have a **file** field
+  (or call `ctx.pickFile`): your own click opens the chooser, and the plugin gets that file's contents only, never a
+  path. A plugin that lists hosts under `"network"` in its plugin.json can download from those (`ctx.fetch`) and
+  nothing else: SketchCraft does the download and checks the plugin's installed plugin.json (https only, no
+  redirects, 32 MB a reply), installing shows the hosts and what a new version adds, and **Manage plugins…** has a
+  network switch per plugin. Also `ctx.progress` for long runs. The groundwork for the Map region plugin. (#360)
 - **Dresser example.** A rustic pine chest of seven drawers, modeled from photos of a real piece, in **Starters and
   examples**: every board a named part (103 of them), grouped as the Case and seven Drawers, so a drawer pulls out as
   one and the cut plan, cutting diagrams and part labels come straight from it. Its pine is a photo of the real wood.

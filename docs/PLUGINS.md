@@ -74,6 +74,9 @@ and can be `async`. `ctx` has:
 | `ctx.show({ title, text, table })` | show a result; `table` is `{ columns: [...], rows: [[...], ...] }`, which people can copy or save as CSV |
 | `ctx.ask(form)` | shows a form and returns the answers, or `null` if cancelled (below) |
 | `ctx.toast(text)` | a short message at the top of the model |
+| `ctx.pickFile({ accept, title, text })` | the person picks a file; `{ name, bytes }` or `null` (below) |
+| `ctx.fetch(url)` | download from a host your plugin.json lists (below) |
+| `ctx.progress(text, fraction)` | say how far a long run has got (`fraction` 0–1 is optional) |
 
 ### Forms: `ctx.ask`
 
@@ -96,6 +99,55 @@ if (!a) return; // cancelled
 A `length` is typed in the model's units (`2.4m`, `8'`, `90cm`) and comes back
 in meters; `min` and `max` are checked before the form closes. Time spent on a
 form doesn't count toward the one-minute limit.
+
+A `file` field lets the person choose a file with the system's chooser (their
+own click opens it). It comes back as `{ name, bytes }` (a `Uint8Array`), never
+a path, and at most 25 MB. `accept` lists the extensions it takes:
+
+```js
+{ id: "gif", label: "Animation", type: "file", accept: ["gif"] }
+```
+
+## Files: `ctx.pickFile`
+
+`ctx.pickFile(opts)` is a form with one file field, for when a file is all you
+need:
+
+```js
+const f = await ctx.pickFile({ title: "Trace a GIF", accept: ["gif"] });
+if (!f) return; // cancelled
+ctx.toast(`${f.name}: ${f.bytes.length} bytes`);
+```
+
+A plugin gets only the files the person picks, one at a time. It can't list
+folders, read anything else or write files.
+
+## Downloads: `ctx.fetch` and `"network"`
+
+A plugin that needs data from the web lists the hosts in plugin.json:
+
+```json
+{ "name": "Map region", "network": ["overpass-api.de", "*.openstreetmap.org"], "commands": [ ... ] }
+```
+
+`"*.example.org"` covers example.org and every name under it. At most 10 hosts;
+addresses, ports and IP numbers aren't allowed. Installing shows them ("Downloads
+from: …"), installing a new version says which hosts it adds, and **File ›
+Plugins** has a switch per plugin to turn its network off.
+
+```js
+const r = await ctx.fetch("https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query));
+if (!r.ok) return ctx.toast(r.error);
+const data = JSON.parse(r.text); // r.bytes (a Uint8Array) when the reply isn't text
+```
+
+SketchCraft does the download, not your plugin's worker (which still has no
+`fetch` of its own), and checks every request against the plugin's **installed**
+plugin.json: https only, a listed host, the usual port, no user name or password
+in the address, redirects not followed, at most 32 MB a reply and 500 downloads a
+run. Replies are kept for a month, so a plugin that ran once works offline. Time
+spent downloading doesn't count toward the one-minute limit. Downloads need the
+desktop app (the browser version has no network for plugins).
 
 ## Tools: `sketchcraft.tool`
 
@@ -160,7 +212,9 @@ commands are handy for plugins:
 Each run gets a fresh, sandboxed worker, and the engine checks every command it
 sends:
 
-- no access to the page, the network (`fetch`, `Worker` and friends are gone) or your files;
+- no access to the page, the network (`fetch`, `Worker` and friends are gone) or your files.
+  The only ways in are a file the person picks (`ctx.pickFile`, a `file` field) and
+  downloads from the hosts the plugin lists (`ctx.fetch`), both carried out by SketchCraft;
 - the engine only runs modeling and inspection commands for a plugin: drawing,
   editing, grouping, materials, views, measuring. Anything that reads or writes
   files (`save`, `open`, `import_*`, `export_*`, anything with a `path` or
@@ -172,6 +226,8 @@ sends:
 - what a plugin shows (results, forms) is checked and cut down, and always
   carries a note saying it comes from that plugin.
 
-So a plugin can change your model (and you can undo that), but it can't send
-anything anywhere or touch other files. Installing one shows what it is (kind,
+So a plugin can change your model (and you can undo that), but it can't touch
+other files, and it can only reach the sites it told you about when you installed it.
+A download is a request, so a plugin with network can still put data in its
+addresses: install plugins that download only from people you trust. Installing one shows what it is (kind,
 files, a fingerprint) first, and replacing an installed plugin asks.

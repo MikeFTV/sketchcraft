@@ -8,11 +8,11 @@ import { confirm } from "./ask";
 import { exec } from "./engine";
 import { pickSave } from "./files";
 import { useLocale } from "./locale";
-import { cleanForm, cleanLabel, cleanMenu, cleanResult, cleanText, MAX_MENU_ITEMS, type PluginField, type PluginForm, type PluginResult } from "./pluginclean";
+import { cleanForm, cleanLabel, cleanMenu, cleanResult, cleanText, MAX_MENU_ITEMS, MAX_PLUGIN_FILE, type PluginField, type PluginForm, type PluginResult } from "./pluginclean";
 
 export { cleanForm, cleanResult };
 export { cleanLabel, cleanMenu };
-export { allowed, announceChange, batcher, MAX_COMMANDS, RUBY_REPLAY_MS, runPlugin, startPluginTool } from "./pluginhost";
+export { allowed, announceChange, batcher, MAX_COMMANDS, MAX_FETCHES, RUBY_REPLAY_MS, runPlugin, startPluginTool } from "./pluginhost";
 export type { ToolPoint, ToolSession } from "./pluginhost";
 export type { PluginField, PluginForm, PluginResult };
 import { formatLength, parseLength } from "./units";
@@ -44,6 +44,10 @@ export interface Plugin {
   ruby?: boolean;
   files?: Record<string, string>;
   entry?: string[];
+  /** the hosts it may download from (its plugin.json's "network", as the engine cleaned it) */
+  network?: string[];
+  /** false: the person turned its network off */
+  network_on?: boolean;
 }
 
 export interface PluginList {
@@ -213,11 +217,17 @@ export function PluginsDialog({
     // every text from the plugin's own files is cleaned, one line, and capped before it is shown
     const c = { kind: cleanLabel(look.kind, 40), version: cleanLabel(look.version, 40), author: cleanLabel(look.author, 80), description: cleanLabel(look.description, 300), name: cleanLabel(look.name, 60), oldVersion: cleanLabel(was?.version, 40) };
     const replacing = !!was;
+    // where it may download from, and what a replacement adds to that: shown before anything is installed
+    const hosts = ((look.network as unknown[]) ?? []).map((h) => cleanLabel(h, 80)).filter(Boolean);
+    const oldHosts = ((was as { network?: unknown[] } | null)?.network ?? []).map((h) => cleanLabel(h, 80));
+    const added = replacing ? hosts.filter((h) => !oldHosts.includes(h)) : [];
     const lines = [
       `${c.kind}${c.version ? ` · ${t("plugins.versionPart").replace("{version}", () => String(c.version))}` : ""}${c.author ? ` · ${t("plugins.byPart").replace("{author}", () => String(c.author))}` : ""}`,
       c.description,
       cmds.length ? t(look.ruby ? "plugins.menuItemsRuby" : "plugins.commands").replace("{list}", () => String(cmds.slice(0, 12).join(", "))) : look.ruby ? t("plugins.noMenuItems") : "",
       look.ruby ? t("plugins.rubyNote") : "",
+      hosts.length ? t("plugins.network").replace("{list}", () => hosts.join(", ")) : t("plugins.noNetwork"),
+      added.length ? t("plugins.networkAdded").replace("{list}", () => added.join(", ")) : "",
       t(files.length === 1 ? "plugins.files.one" : "plugins.files.many").replace("{n}", () => String(String(files.length))).replace("{list}", () => String(`${files.slice(0, 8).map((x) => `${x.name} (${x.bytes} B)`).join(", ")}${files.length > 8 ? ", …" : ""}`)),
       t("plugins.fingerprint").replace("{hash}", () => String(String(look.sha256).slice(0, 16))),
       replacing ? t("plugins.replaces").replace("{version}", () => String(c.oldVersion || t("plugins.unknown"))).replace("{same}", () => String(t(was?.sha256 === look.sha256 ? "plugins.identical" : "plugins.different"))) : "",
@@ -245,6 +255,11 @@ export function PluginsDialog({
     if (!r.ok) return onToast(cleanLabel(r.error, 300) || t("plugins.cantChange"), true);
     await reload();
   };
+  const setNetwork = async (p: Plugin, on: boolean) => {
+    const r = await exec({ cmd: "plugin_network", id: p.id, on });
+    if (!r.ok) return onToast(cleanLabel(r.error, 300) || t("plugins.cantChange"), true);
+    await reload();
+  };
   const remove = async (p: Plugin) => {
     if (!(await confirm(t("plugins.removeQ").replace("{name}", () => String(p.name)), t("plugins.removeHint"), t("plugins.remove")))) return;
     const r = await exec({ cmd: "remove_plugin", id: p.id });
@@ -268,6 +283,12 @@ export function PluginsDialog({
               </span>
               {p.description && <span className="small">{p.description}</span>}
               <span className="muted small">{(commandsOf?.(p) ?? p.commands).map((c) => c.label).join(", ")}</span>
+              {!!p.network?.length && (
+                <label className="small plugin-net" title={t("plugins.networkTip")}>
+                  <input type="checkbox" checked={p.network_on !== false} onChange={(e) => setNetwork(p, e.target.checked)} />
+                  <span>{t("plugins.networkRow").replace("{list}", () => p.network!.map((h) => cleanLabel(h, 80)).join(", "))}</span>
+                </label>
+              )}
             </div>
             {!p.builtin && (
               <button className="btn small ghost" onClick={() => remove(p)}>
@@ -322,11 +343,20 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
     ),
   );
   const [bad, setBad] = useState<string | null>(null);
-  const submit = () => {
+  // a file field's pick: the File itself, read only when the form is sent
+  const [files, setFiles] = useState<Record<string, File | null>>({});
+  const submit = async () => {
     const out: Record<string, unknown> = {};
     for (const f of fields) {
       const v = vals[f.id];
-      if (f.type === "check") out[f.id] = !!v;
+      if (f.type === "file") {
+        const file = files[f.id];
+        if (!file) return setBad(t("plugins.pickAFile").replace("{label}", () => String(f.label)));
+        const ext = file.name.toLowerCase().split(".").pop() ?? "";
+        if (f.accept?.length && !f.accept.includes(ext)) return setBad(t("plugins.fileKind").replace("{label}", () => String(f.label)).replace("{kinds}", () => f.accept!.map((a) => `.${a}`).join(", ")));
+        if (file.size > MAX_PLUGIN_FILE) return setBad(t("plugins.fileTooBig").replace("{mb}", () => String(MAX_PLUGIN_FILE >> 20)));
+        out[f.id] = { name: file.name.slice(0, 200), bytes: new Uint8Array(await file.arrayBuffer()) };
+      } else if (f.type === "check") out[f.id] = !!v;
       else if (f.type === "length" || f.type === "number") {
         const n = f.type === "length" ? parseLength(String(v), units) : Number(String(v).trim());
         if (!Number.isFinite(n)) return setBad(t(f.type === "length" ? "plugins.typeLength" : "plugins.typeNumber").replace("{label}", () => String(f.label)));
@@ -345,7 +375,7 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
         onKeyDown={(e) => e.stopPropagation()}
         role="dialog"
@@ -359,7 +389,13 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
         {form.text && <p className="plugin-text">{form.text}</p>}
         <div className="kv plugin-fields">
           {fields.map((f) =>
-            f.type === "check" ? (
+            f.type === "file" ? (
+              <label key={f.id} className="plugin-field" title={f.hint} style={{ display: "contents" }}>
+                <span>{f.label}</span>
+                {/* the person's own click opens the file chooser: the plugin never sees a path, only what's picked */}
+                <input type="file" className="plugin-file" accept={f.accept?.length ? f.accept.map((a) => `.${a}`).join(",") : undefined} onChange={(e) => setFiles((v) => ({ ...v, [f.id]: e.target.files?.[0] ?? null }))} />
+              </label>
+            ) : f.type === "check" ? (
               <label key={f.id} className="field check" style={{ gridColumn: "1 / -1" }} title={f.hint}>
                 <input type="checkbox" checked={!!vals[f.id]} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.checked }))} />
                 <span>{f.label}</span>

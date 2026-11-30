@@ -39,6 +39,13 @@ describe("cleanForm (what a plugin asks you to fill in)", () => {
     expect(f.fields[1]).toMatchObject({ options: ["a", "b"], value: "a", label: "k" });
     expect(f.fields[2].value).toBe(true);
   });
+  it("keeps a file field with plain extensions only", () => {
+    const f = cleanForm({ fields: [{ id: "gif", type: "file", accept: ["GIF", ".png", "../x", "a b", "verylongext", 5, "jpg"] }, { id: "any", type: "file" }] });
+    expect(f.fields[0]).toMatchObject({ id: "gif", type: "file", accept: ["gif", "png", "5", "jpg"] });
+    expect(f.fields[1].accept).toBeUndefined();
+    const many = cleanForm({ fields: [{ id: "x", type: "file", accept: Array.from({ length: 30 }, (_, i) => `e${i}`) }] });
+    expect(many.fields[0].accept).toHaveLength(10);
+  });
   it("makes an unknown type text and a missing value empty", () => {
     const f = cleanForm({ fields: [{ id: "a", type: "slider" }, { id: "b" }] });
     expect(f.fields.map((x) => [x.type, x.value])).toEqual([["text", ""], ["text", ""]]);

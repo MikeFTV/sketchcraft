@@ -104,8 +104,16 @@ yet; they stop with a message saying what's missing.
 
 ## Are plugins safe?
 
-They run in a sandbox: no internet, no access to your files, no way to run other programs, and a minute at
-most. SketchUp Ruby scripts run in the same sandbox. They can change your model, and **⌘Z** undoes that like anything else.
+They run in a sandbox: no access to your files, no way to run other programs, and a minute at most. SketchUp Ruby
+scripts run in the same sandbox. They can change your model, and **⌘Z** undoes that like anything else.
+
+Two things can come in, and you decide both:
+
+- **A file you pick.** A plugin that needs one (a picture, an animation) shows a form with a **Choose file** button.
+  It gets that file's contents only: never where it is, never any other file.
+- **Downloads from sites it names.** A plugin that needs data from the web (map data, say) lists the sites when you
+  install it ("Downloads from: overpass-api.de"). It can reach those and nothing else, and **Manage plugins…** has a
+  switch beside it to turn its network off. Plugins that list no sites can't download at all.
 
 ## Write your own
 

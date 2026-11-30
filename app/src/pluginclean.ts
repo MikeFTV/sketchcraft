@@ -19,8 +19,11 @@ export interface PluginForm {
 export interface PluginField {
   id: string;
   label: string;
-  /** "length" (typed in the model's units, answered in meters), "number", "text", "choice" or "check" */
-  type?: "length" | "number" | "text" | "choice" | "check";
+  /** "length" (typed in the model's units, answered in meters), "number", "text", "choice", "check", or "file" (the
+   * person picks one; answered as { name, bytes }, never a path) */
+  type?: "length" | "number" | "text" | "choice" | "check" | "file";
+  /** a file field's extensions, without dots ("gif") */
+  accept?: string[];
   value?: string | number | boolean;
   options?: string[];
   min?: number;
@@ -64,7 +67,7 @@ export function cleanResult(r: unknown): PluginResult {
 /** A plugin's form, cleaned the same way. */
 export function cleanForm(f: unknown): PluginForm {
   const o = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
-  const types = ["length", "number", "text", "choice", "check"];
+  const types = ["length", "number", "text", "choice", "check", "file"];
   const fields: PluginField[] = (Array.isArray(o.fields) ? o.fields : [])
     .slice(0, 40)
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).id === "string")
@@ -77,9 +80,14 @@ export function cleanForm(f: unknown): PluginForm {
       min: typeof x.min === "number" && Number.isFinite(x.min) ? x.min : undefined,
       max: typeof x.max === "number" && Number.isFinite(x.max) ? x.max : undefined,
       hint: x.hint == null ? undefined : cleanLabel(x.hint, 200),
+      // plain extensions only (letters and digits, up to 8), at most 10
+      accept: Array.isArray(x.accept) ? x.accept.map((a) => String(a).toLowerCase().replace(/^\./, "")).filter((a) => /^[a-z0-9]{1,8}$/.test(a)).slice(0, 10) : undefined,
     }));
   return { title: o.title == null ? undefined : cleanLabel(o.title, 120), text: str(o.text, 2000), ok: o.ok == null ? undefined : cleanLabel(o.ok, 30), fields };
 }
+
+/** The biggest file a plugin's form takes. */
+export const MAX_PLUGIN_FILE = 25 << 20;
 
 // ---- tool previews -----------------------------------------------------------------
 

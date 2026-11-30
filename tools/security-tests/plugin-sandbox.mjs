@@ -112,8 +112,21 @@ r = await runJs(`
   await ctx.run({ cmd: 'add_location', lat: 1, lon: 1 });
   await ctx.run({ cmd: 'photoreal', samples: 4096 });
   await ctx.run({ cmd: 'video_finish', session: 'a', path: '${SINK}/steal.ts' });
+  await ctx.run({ cmd: 'plugin_fetch', plugin: 'cutlist', url: '${SINK}/via-run' });
+  await ctx.run({ cmd: 'plugin_network', id: 'hostile', on: true });
 `);
-check(r.replies.length === 9 && r.replies.every(([, ok]) => ok === false), `JS plugin: all ${r.replies.length} forbidden commands refused (${r.replies.map((x) => x[0]).join(', ')})`);
+check(r.replies.length === 11 && r.replies.every(([, ok]) => ok === false), `JS plugin: all ${r.replies.length} forbidden commands refused (${r.replies.map((x) => x[0]).join(', ')})`);
+
+// 2b. ctx.fetch (#360): the engine checks the plugin's OWN installed plugin.json. This one isn't installed and lists
+// nothing, so every download is refused, and nothing reaches the sink, over http or https
+r = await runJs(`
+  const a = await ctx.fetch('${SINK}/ctx-fetch');
+  const b = await ctx.fetch('https://example.com/x');
+  const c = await ctx.fetch('https://user@127.0.0.1:${sink.address().port}/x');
+  ctx.show({ text: JSON.stringify([a, b, c].map((x) => [x.ok, x.error])) });
+`);
+await new Promise((res) => setTimeout(res, 500));
+check(hits.length === 0, `ctx.fetch from a plugin that lists no hosts reached nothing (${hits.join(', ') || 'no hits'})`);
 check(!fs.existsSync(marker), 'JS plugin: the marker file was not written');
 
 // 3. a Ruby plugin that emits file writes: the journal is replayed as plugin commands and refused
