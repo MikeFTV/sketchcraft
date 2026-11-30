@@ -47,7 +47,7 @@ const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1700, heigh
 // every tool on the tool bar, in one group (the Model workspace shows most; Arch and the sandbox have the rest)
 await ctx.addInitScript((tools) => {
   try {
-    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { tools: [tools] } }));
+    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { tools: [tools], showLeft: true } }));
     localStorage.setItem('sketchcraft.help', 'off');
   } catch {}
 }, allTools);
@@ -656,16 +656,21 @@ await scenario('move', ['move'], async () => {
   await typed('x3');
   s = await until((s) => s.faces.length >= 4);
   check(s.faces.length === 4, `x3 after a copy makes an array of 3 copies (${s.faces.length} faces)`);
-  // Ctrl copies too
-  await fresh((X) => X(RECT(0, 0, 4, 4)));
-  await tool('move');
-  await holding(['Control'], async () => {
-    await click([2, 2, 0]);
-    await move([2, 8, 0]);
-    await click([2, 8, 0]);
-  });
-  s = await until((s) => s.faces.length === 2);
-  check(s.faces.length === 2, `Ctrl-move copies too (${s.faces.length} faces)`);
+  // Ctrl copies too. On macOS, Chromium turns Ctrl+click into a right-click (a contextmenu event at the press, the
+  // way every Mac app treats it), so the press opens the menu and never reaches Move: Option is the Mac copy key.
+  // The Ctrl check runs where Ctrl+click is an ordinary click (Linux, Windows, CI).
+  if (process.platform === 'darwin') console.log('note: Ctrl+click is a right-click on macOS; the Ctrl-copy check runs on Linux/Windows (CI)');
+  else {
+    await fresh((X) => X(RECT(0, 0, 4, 4)));
+    await tool('move');
+    await holding(['Control'], async () => {
+      await click([2, 2, 0]);
+      await move([2, 8, 0]);
+      await click([2, 8, 0]);
+    });
+    s = await until((s) => s.faces.length === 2);
+    check(s.faces.length === 2, `Ctrl-move copies too (${s.faces.length} faces)`);
+  }
   // Esc cancels
   await fresh((X) => X(RECT(0, 0, 4, 4)));
   await tool('move');
@@ -1262,6 +1267,20 @@ await scenario('place', ['place'], async () => {
 });
 
 await scenario('plugin', ['plugin'], async () => {
+  // a plugin that is not built in (installed in the Plugins folder, as a person would), to compare its form with the built-in one
+  const dir = path.join(path.dirname(process.env.SKETCHCRAFT_DOC), 'Plugins', 'thirdparty'); // the Plugins folder sits beside the model file
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'plugin.json'),
+    JSON.stringify({
+      name: 'Third party',
+      version: '1.0.0',
+      author: 'Someone else',
+      description: 'A form from a plugin that is not built in.',
+      commands: [{ id: 'ask', label: 'Third party form', icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#6b6f7d" stroke-width="1.6"><circle cx="12" cy="12" r="8"/></svg>' }],
+    }),
+  );
+  fs.writeFileSync(path.join(dir, 'main.js'), 'sketchcraft.command("ask", async (ctx) => { await ctx.ask({ title: "Third party form", ok: "Go third", fields: [{ id: "n", label: "Count", type: "number", value: 1 }] }); });\n');
   await fresh();
   const btn = p.locator('nav.toolbar button[aria-label="Stud wall (plugin)"]');
   await btn.waitFor({ timeout: 6000 }).catch(() => {});
@@ -1270,7 +1289,9 @@ await scenario('plugin', ['plugin'], async () => {
   const draw = p.getByRole('button', { name: 'Draw walls' });
   await draw.waitFor({ timeout: 5000 }).catch(() => {});
   check(await draw.isVisible().catch(() => false), 'it asks for the wall sizes (a form from the plugin, marked as one)');
-  check(/built-in plugin/.test(await p.locator('.plugin-banner').innerText().catch(() => '')), 'and the form says whose it is (a built-in plugin)');
+  // a built-in plugin's form is the app's own: the heading says whose it is, and there is no warning banner
+  check(/built-in plugin/i.test(await p.locator('.plugin-form .sheet-head').innerText().catch(() => '')), 'and the form says whose it is (a built-in plugin)');
+  check((await p.locator('.plugin-form .plugin-banner').count()) === 0, "a built-in plugin's form carries no warning banner");
   await draw.click();
   await wait(500);
   await click([0, 0, 0]);
@@ -1283,6 +1304,17 @@ await scenario('plugin', ['plugin'], async () => {
   // 4 m at 0.4064 m: a bottom plate, a double top plate and eleven studs
   check(s.groups.length >= 12, `two clicks build a stud wall: plates and studs, every board its own group (${s.groups.length} groups)`);
   await key('Escape');
+  // ...while a plugin that is not built in still gets the warning banner on its form
+  const other = p.locator('nav.toolbar button[aria-label="Third party form (plugin)"]');
+  await other.waitFor({ timeout: 6000 }).catch(() => {});
+  if ((await other.count()) === 1) {
+    await other.click();
+    await p.getByRole('button', { name: 'Go third' }).waitFor({ timeout: 5000 }).catch(() => {});
+    const banner = await p.locator('.plugin-form .plugin-banner').innerText().catch(() => '');
+    check(banner.length > 0, `a plugin that is not built in still shows the warning banner on its form (${banner.slice(0, 60)})`);
+    check(!/built-in plugin/i.test(await p.locator('.plugin-form .sheet-head').innerText().catch(() => 'built-in plugin')), 'and its heading does not call it built in');
+    await key('Escape');
+  } else check(false, 'the installed third-party plugin puts its tool on the tool bar');
 });
 
 /** a close-up of whatever is in the model, from the front: it fills the view */

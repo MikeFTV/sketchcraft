@@ -50,6 +50,8 @@ for (const [layout, name] of Object.entries(LAYOUTS)) {
       await ctx.addInitScript((l) => {
         try {
           localStorage.setItem('sketchcraft.layout', l);
+          // the Model workspace opens without a left panel now; View > Left panel remembers it in these edits
+          localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } }));
         } catch {}
       }, layout);
       const p = await ctx.newPage();

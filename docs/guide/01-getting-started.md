@@ -13,6 +13,9 @@ It's free.
 | **Windows, no installer** | the **portable ZIP**: unzip anywhere, open `SketchCraft.exe` | same as above |
 | **Linux** (x64 or arm64) | `.AppImage` (any distro), `.deb` or `.rpm`; pick `amd64` / `x86_64` for most PCs, `aarch64` / `arm64` for ARM machines | nothing special |
 
+The website's **Try it** page runs SketchCraft in a browser tab with nothing to install. It has no plugin downloads and
+no Blender, and it reads only the files you open.
+
 Those first-time prompts appear because SketchCraft isn't signed by Apple or
 Microsoft yet; they only ask once.
 
@@ -26,6 +29,9 @@ away, and the bottom of the File menu shows the version you have.
 ## Your first model
 
 ![Draw a rectangle, pull it up, type exact sizes](../demos/first-model.gif)
+
+SketchCraft opens with **Select**, so a stray click picks something instead of
+starting a drawing.
 
 1. Press **R** (Rectangle), click one corner on the ground, then the other.
 2. Press **P** (Push/Pull), click the face, move up, click.
@@ -42,15 +48,21 @@ panel.
 
 | | |
 | --- | --- |
-| **Tool bar** | the drawing and editing tools. Tools that don't fit sit behind **+N more** (type to find one) |
-| **View bar** | Iso, Top, Front, Right, Fit; X-Ray, Shadows, Edges, Parallel; Notes; Plan |
+| **Workspace tabs** (top) | **Model**, **Arch**, **Design**, **Previz** and **Layout**: each arranges the tools and panels for one job (see [Themes and workspaces](07-themes.md#workspaces)) |
+| **Tool bar** | the drawing and editing tools. Tools that don't fit sit behind **+N more** (type to find one). The paint color sits beside the **Paint Bucket** |
+| **View bar** | Iso, Top, Front, Right, Fit; **4 Views**; X-Ray, Shadows, Edges, Parallel; Notes; Plan |
 | **Axis gizmo** (top right of the model) | drag to orbit; click an axis to look along it (Z is the top view) |
-| **Left panel** | Outliner (everything in the model), Library (doors, trees, cars, people…), Views (saved scenes) |
-| **Right panel** | the model's settings, or whatever you've selected: its size, paint, finish |
+| **Left panel** | Outliner (everything in the model), Library (doors, trees, cars, people…), Views (saved scenes). The **Model** tab starts without it, to give the model the room: **View › Left panel** brings it back |
+| **Right panel** | the model's settings, or whatever you've selected: its position and size, paint, finish |
 | **Value box** | type exact sizes while a tool runs |
 | **Shift+S** | search every command by name |
 | **?** | every keyboard shortcut |
 | **Learn** | short lessons that watch you do each step, and demos to watch |
+
+**Make room.** Drag the inner edge of a side panel (the Outliner, the right panel, a sidebar) to make it
+wider or narrower; the arrow keys do it too when the edge has focus, and a double-click puts it back. SketchCraft
+remembers the width. On the tool bar, drag the small handle on its edge for a second row of tools (or a third), so
+fewer sit behind **+N more**; a double-click shows every tool, and another goes back to one row.
 
 **Getting around the model:** on a trackpad, two-finger swipe orbits,
 Shift+swipe pans, pinch zooms. With a mouse, middle-drag orbits, right-drag
@@ -68,5 +80,16 @@ for pan, and a flip for each direction if the camera moves the wrong way for you
   (This has not been tried with every driver version: tell us what you see.)
 - On Linux, run `spacenavd` (the app uses it when it is there) or give your user access to the device's `hidraw` file.
 - It is the desktop app only: a browser tab does not read it.
+
+## Four views
+
+![Four views: Top, Perspective, Front and Right](../demos/four-views.gif)
+
+**4 Views** on the view bar (or **Camera › Four views**) shows Top, Perspective, Front and Right side by side, the way
+Maya and Blender do. Click a pane to work in it; the pane you are in has an outline. A line you start in Top can be
+finished in Front. Top, Front and Right pan and zoom but don't orbit. Each pane keeps its own camera, and **Fit** and the
+standard views (Iso, Top, Front, Right) act on the pane you are in: press **Front** in the Top pane and it becomes the
+Front pane; press **Iso** and it orbits in perspective. Each pane is named in its corner. Click **4 Views** again to go
+back to one view, which is the pane you were in. SketchCraft remembers your choice for next time.
 
 Next: [Drawing](02-drawing.md)

@@ -101,6 +101,11 @@ says which one and why.
 | `.fbx`, `.obj` | Blender, game and 3D apps | |
 | `.ply`, `.las`, `.xyz`, `.pts` | 3D scans | point clouds in color; drawing tools snap to scan points |
 
+**File › Open…** of a `.skp` starts from the camera SketchUp saved with it (where it stood, where it looked), so
+the model looks as it did in SketchUp. **Import…** keeps your current view. Pictures sit where SketchUp puts them, and
+a component shaped like a hole (a socket, a bench dog hole) shows its face with the outline cut out, so you can see into it.
+After importing from SketchUp, OBJ or FBX, **Tools › Mesh › Merge by distance** joins points that sit on top of each other.
+
 ### The DWG and IFC helpers
 
 - **DWG:** install [LibreDWG](https://www.gnu.org/software/libredwg/) (on a
