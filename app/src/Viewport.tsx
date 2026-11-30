@@ -224,6 +224,8 @@ export default function Viewport(props: Props) {
   /** Four Views: each pane's own camera and target (the active pane's live in t.camera and t.controls while it's active) */
   const quad = useRef<{ on: boolean; active: number; panes: { name: PaneName; cam: THREE.PerspectiveCamera | THREE.OrthographicCamera; target: THREE.Vector3 }[] }>({ on: false, active: 1, panes: [] });
   const [quadActive, setQuadActive] = useState(1);
+  /** the camera move in progress (goTo): finished at once when Four Views changes pane */
+  const camMove = useRef<(() => void) | null>(null);
   /** each pane's name, from where its camera looks (Top, Front, Perspective...): it follows the view, not the pane */
   const [paneNames, setPaneNames] = useState<string[]>(["menu.view.top", "menu.perspective", "menu.view.front", "menu.view.right"]);
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
@@ -1330,7 +1332,10 @@ export default function Viewport(props: Props) {
     if (!st.current.fitted || st.current.fitNext) {
       st.current.fitted = true;
       st.current.fitNext = false;
-      if (scene.positions.length) fit();
+      if (scene.positions.length) {
+        fit();
+        frameFlatPanes(); // Four Views: Top, Front and Right on the new model too, not where the empty one was
+      }
     }
     drawOverlay();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1439,6 +1444,7 @@ export default function Viewport(props: Props) {
     const T = t.current;
     const q = quad.current;
     if (!T || !q.on || i === q.active || !q.panes[i]) return;
+    camMove.current?.();
     const was = q.panes[q.active];
     was.cam = T.camera.clone();
     was.target.copy(T.controls.target);
@@ -1467,24 +1473,35 @@ export default function Viewport(props: Props) {
     const el = host.current;
     if (!T || !el) return;
     const q = quad.current;
+    q.panes = PANES.map((name) => (name === "persp" ? { name, cam: T.camera.clone(), target: T.controls.target.clone() } : flatPane(name)));
+    q.active = 1;
+    q.on = true;
+    setQuadActive(1);
+    T.controls.enableRotate = true;
+    frameWatch.current?.invalidate();
+  }
+
+  /** A flat pane (Top, Front, Right) square to its axis, framed on the whole model. */
+  function flatPane(name: Exclude<PaneName, "persp">) {
+    const el = host.current!;
     const b = modelBox();
     const c = b.getCenter(new THREE.Vector3());
     const dist = fitDistance(fitRadius(b.getSize(new THREE.Vector3())), 40);
     const h = Math.max(dist, FIT_RADIUS_FLOOR) * Math.tan(THREE.MathUtils.degToRad(20));
     const aspect = el.clientWidth / Math.max(el.clientHeight, 1);
-    const flat = (name: Exclude<PaneName, "persp">) => {
-      const o = new THREE.OrthographicCamera(-h * aspect, h * aspect, h, -h, -10000, 10000);
-      o.up.set(0, 0, 1);
-      o.position.copy(c).addScaledVector(V(PANE_DIRS[name]).normalize(), dist);
-      o.lookAt(c);
-      o.updateProjectionMatrix();
-      return { name, cam: o, target: c.clone() };
-    };
-    q.panes = PANES.map((name) => (name === "persp" ? { name, cam: T.camera.clone(), target: T.controls.target.clone() } : flat(name)));
-    q.active = 1;
-    q.on = true;
-    setQuadActive(1);
-    T.controls.enableRotate = true;
+    const o = new THREE.OrthographicCamera(-h * aspect, h * aspect, h, -h, -10000, 10000);
+    o.up.set(0, 0, 1);
+    o.position.copy(c).addScaledVector(V(PANE_DIRS[name]).normalize(), dist);
+    o.lookAt(c);
+    o.updateProjectionMatrix();
+    return { name, cam: o as THREE.PerspectiveCamera | THREE.OrthographicCamera, target: c.clone() };
+  }
+
+  /** Four Views and a model just opened: the waiting Top, Front and Right panes frame it (the active one was just fitted). */
+  function frameFlatPanes() {
+    const q = quad.current;
+    if (!q.on) return;
+    q.panes = q.panes.map((p, i) => (i === q.active || p.name === "persp" ? p : flatPane(p.name as Exclude<PaneName, "persp">)));
     frameWatch.current?.invalidate();
   }
 
@@ -2290,8 +2307,10 @@ export default function Viewport(props: Props) {
     const from = { e: T.camera.position.clone(), t: T.controls.target.clone() };
     const to = { e: V(c.eye), t: V(c.target) };
     const t0 = performance.now();
-    const step = () => {
-      const k = Math.min(1, (performance.now() - t0) / 450);
+    let done = false;
+    const step = (now = performance.now()) => {
+      if (done) return;
+      const k = Math.min(1, (now - t0) / 450);
       const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       T.camera.position.lerpVectors(from.e, to.e, ease);
       T.controls.target.lerpVectors(from.t, to.t, ease);
@@ -2301,8 +2320,15 @@ export default function Viewport(props: Props) {
         T.ortho.lookAt(T.controls.target);
         syncOrtho(false); // frame the parallel view for the new distance
       }
-      if (k < 1) requestAnimationFrame(step);
+      if (k < 1) requestAnimationFrame(() => step());
+      else {
+        done = true;
+        if (camMove.current === finish) camMove.current = null;
+      }
     };
+    // Four Views: a pane change lands the move first, on the camera it started on (it went on steering the next pane's)
+    const finish = () => step(t0 + 450);
+    camMove.current = finish;
     step();
   }
 

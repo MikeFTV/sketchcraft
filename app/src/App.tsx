@@ -358,6 +358,20 @@ function ModelingApp() {
     [refresh, say]
   );
 
+  // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
+  // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    Object.assign(window as unknown as Record<string, unknown>, {
+      __sketchcraftRun: async (cmd: Record<string, unknown>) => {
+        const r = await exec(cmd);
+        await refresh();
+        return r;
+      },
+      __sketchcraftLoadScene: loadScene,
+    });
+  }, [refresh]);
+
   // what plugin code asks for (JavaScript or Ruby): the engine only lets it model
   const runForPlugin = useCallback(
     async (cmd: Record<string, unknown>, plugin?: Plugin): Promise<Reply> => {

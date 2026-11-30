@@ -117,11 +117,15 @@ async function launchRaw() {
 export const jsonHeaders = () => ({ 'Content-Type': 'application/json', ...authHeaders() });
 
 /** Send one engine command to the bridge from inside the page `p` (the bridge answers the page's origin). `as: 'plugin'` sends it as a plugin would. */
+/** SKETCHCRAFT_ENGINE=wasm: the dev page runs the browser engine itself (VITE_ENGINE=wasm, no bridge); tests drive it
+ *  through the hooks the dev build puts on window (App.tsx) */
+export const IN_PAGE_ENGINE = process.env.SKETCHCRAFT_ENGINE === 'wasm';
+
 export const pageExec = (p, c, as) =>
-  p.evaluate(async ({ c, as, BRIDGE, HDR }) => (await fetch(BRIDGE + '/exec' + (as ? '?as=plugin' : ''), { method: 'POST', headers: HDR, body: JSON.stringify(c) })).json(), { c, as, BRIDGE, HDR: jsonHeaders() });
+  IN_PAGE_ENGINE ? p.evaluate((c) => window.__sketchcraftRun(c), c) : p.evaluate(async ({ c, as, BRIDGE, HDR }) => (await fetch(BRIDGE + '/exec' + (as ? '?as=plugin' : ''), { method: 'POST', headers: HDR, body: JSON.stringify(c) })).json(), { c, as, BRIDGE, HDR: jsonHeaders() });
 
 /** The live scene, fetched from inside the page `p`. */
-export const pageScene = (p) => p.evaluate(async ({ BRIDGE, HDR }) => (await fetch(BRIDGE + '/scene', { headers: HDR })).json(), { BRIDGE, HDR: jsonHeaders() });
+export const pageScene = (p) => (IN_PAGE_ENGINE ? p.evaluate(() => window.__sketchcraftLoadScene()) : p.evaluate(async ({ BRIDGE, HDR }) => (await fetch(BRIDGE + '/scene', { headers: HDR })).json(), { BRIDGE, HDR: jsonHeaders() }));
 
 /** Send one engine command to the bridge. */
 export async function exec(cmd) {
