@@ -153,10 +153,39 @@ file or download from the sites they name, starting with Map region.
 
 - **SketchCraft opens on macOS 12.** On a Mac whose Safari is older than 16.4 (as macOS 12 Monterey can be), the
   window stayed white: one pattern for reading typed lengths used something that older web view can't read, and
-  that stopped the whole app from loading. It's written another way now, and the app is built for that web view.
+  that stopped the whole app from loading. It's written another way now, and the app is built for that web view. Thanks to
+  Adam Foizen for the report.
 
 ### Security
-- Hardening for 0.3.13.
+- **Hardening for 0.3.13.**
+  - A plugin's download is fetched whole (up to its size limit) or not at all: a bigger answer was cut off and kept,
+    which broke Map region on large areas. Redirects, empty answers and errors are never kept.
+  - A plugin's download address is fetched exactly as written: one download can't turn into many requests.
+  - A download from a site that never answers, or goes quiet, gives up after a minute, and all of a plugin run's
+    downloads share three minutes. A **Stop** bar shows while a plugin runs.
+  - Everything a plugin run changes is one Undo step, however it mixes commands, downloads and tool events.
+  - A plugin run that ends inside a group or component it opened (or deleted) leaves you where you were.
+  - Installing a plugin shows the full names of the sites it downloads from, and a site name can't be stretched to
+    hide another. A plugin can't name a whole shared domain (such as every site under a hosting service) or a name
+    that isn't on the public internet.
+  - A plugin may open one form at a time, at most 20 per run, and stops after five cancels in a row. Map tiles for a
+    downloaded plugin's map load only when you click **Show the map**.
+  - Map region keeps to sane heights and sizes whatever the map data says, and cleans every name it makes.
+  - Typing a long run of spaces into a length or a place no longer slows the app down.
+  - File names in the Library, the Outliner and Entity Info are cleaned and kept to a readable width.
+  - Plugin and map download caches are pruned: nothing older than 30 days, and no more than 500 MB.
+  - The Blender render's working folder is private to you, with a name that can't be guessed, and Blender's output
+    is read a line at a time with a limit.
+  - Dissolve, Knife and Grow selection keep to an agent's time limit.
+  - Big models: Inset and Push/Pull of thousands of faces, Insert Loop across long strips, Dissolve of many edges,
+    Knife points, Merge of a huge selection, Map region's many footprints and SketchUp "cut opening" components on
+    big groups went from seconds or minutes to well under a second.
+  - Opening a double-clicked file in the window already open only takes a request from SketchCraft itself on the same
+    computer: it proves who it is without sending its secret, only a real .sketchcraft file is accepted, and a flood of
+    other connections can't block it. Each document has its own hand-off, and an update's restart never hands its file
+    to the copy that's closing.
+  - A section through a face with very many corners on the plane, and the ground grid of a model with a point very far
+    away, no longer take minutes.
 
 ## [0.3.12] - 2026-11-28
 
