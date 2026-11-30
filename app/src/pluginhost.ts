@@ -1,7 +1,7 @@
 // The host side of a plugin run: what a plugin worker starts with, the checks on what it
 // sends back, and the one-undo-step batch around its commands. The dialogs and the plugin
 // types are in plugins.tsx (which re-exports all of this, so imports keep working).
-import { exec, type Reply } from "./engine";
+import { exec, modelRevision, type Reply } from "./engine";
 import { pluginSandboxHolds } from "./cspcheck";
 import { SANDBOX_PREFACE, startWorker, type SandboxWorker } from "./sandbox";
 import { cleanForm, cleanLabel, displayAllowed, cleanPoint, cleanPreview, cleanResult, type PluginForm, type PluginResult } from "./pluginclean";
@@ -115,9 +115,11 @@ export const MAX_COMMANDS = 10_000;
  * and closes when the run (or one tool click) is over, so a single Undo takes back
  * everything the plugin did, however many commands that was.
  */
-export function batcher(onEnd?: (r: Reply) => void) {
+export function batcher(onEnd?: (r: Reply) => void, revision: () => number = modelRevision) {
   let open = false;
   let id: number | undefined;
+  // the engine's own revision when the batch opened (it moves on every change to the model; a plugin can't touch it)
+  let openedAt = -1;
   // begin and end are sent in order, each after the last has answered (a plugin that finishes right
   // after an un-awaited command must not get its end ahead of its begin)
   let chain: Promise<unknown> = Promise.resolve();
@@ -129,8 +131,20 @@ export function batcher(onEnd?: (r: Reply) => void) {
         await then(async () => {
           const r = await exec({ cmd: "begin_batch" });
           id = typeof r.batch === "number" ? r.batch : undefined;
+          openedAt = revision();
         });
       } else await chain;
+    },
+    /** True while a batch is open and the engine's revision has moved since it opened (or can't be told: then it counts as changed). */
+    changed() {
+      const now = revision();
+      return open && (openedAt < 0 || now < 0 || now !== openedAt);
+    },
+    /** Close the batch only if nothing in it has changed the model (an empty step holds nothing to undo). Returns whether it closed. */
+    async endIfUnchanged() {
+      if (!open || this.changed()) return false;
+      await this.end();
+      return true;
     },
     async end() {
       if (open) {
@@ -141,6 +155,26 @@ export function batcher(onEnd?: (r: Reply) => void) {
           onEnd?.(r);
         });
       } else await chain;
+    },
+  };
+}
+
+/**
+ * Which `handled` answers a tool's worker may send: one per event the host sent (`sent(seq)` when it posts an event,
+ * `accept(seq)` for each `handled` that comes back). An extra, repeated or unknown seq is ignored, so a plugin can't end
+ * its undo step more often than the person makes events.
+ */
+export function eventGate() {
+  let inFlight: number | undefined;
+  return {
+    sent(seq: number) {
+      inFlight = seq;
+      return seq;
+    },
+    accept(seq: unknown) {
+      if (inFlight === undefined || seq !== inFlight) return false;
+      inFlight = undefined;
+      return true;
     },
   };
 }
@@ -278,17 +312,24 @@ export const FETCH_BUDGET_MS = 180_000;
  * run's 60 seconds, but all the downloads of a run share FETCH_BUDGET_MS, so a server that never answers can't hold the
  * run (and the engine) for long. A reply is text, or bytes when it isn't UTF-8.
  */
-export async function answerFetch(m: { rid: number; url: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, counter: { n: number; ms: number }, timer: { pause: () => void; resume: () => void }, batch: ReturnType<typeof batcher>) {
+export async function answerFetch(m: { rid: number; url: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, counter: { n: number; ms: number }, timer: { pause: () => void; resume: () => void }, batch: Pick<ReturnType<typeof batcher>, "endIfUnchanged">) {
   let reply: Record<string, unknown>;
   if (typeof m.url !== "string" || !m.url) reply = { ok: false, error: "fetch needs an address" };
+  // what the engine would refuse anyway is refused here without touching the run's batch (the engine still checks every download)
+  else if (!plugin.network?.length) reply = { ok: false, error: "this plugin doesn't say it downloads anything (no \"network\" in its plugin.json)" };
+  else if (plugin.network_on === false) reply = { ok: false, error: "network is turned off for this plugin (File › Plugins)" };
   else if (++counter.n > MAX_FETCHES) reply = { ok: false, error: `a plugin run may download at most ${MAX_FETCHES} times` };
   else if (counter.ms >= FETCH_BUDGET_MS) reply = { ok: false, error: `this run has spent its ${FETCH_BUDGET_MS / 60_000} minutes of download time` };
   else {
     timer.pause();
     const began = Date.now();
-    // a download can take a while: what the run did so far is closed as its own step (the engine keeps a run's
-    // step open only so long), and what comes after starts the next one
-    await batch.end();
+    // A download can take a while, and the engine closes a batch that has been open too long on its own. So the run's
+    // step is closed here only when nothing in it has changed the model (judged by the engine's own revision, never by
+    // anything the plugin says): then the step holds nothing to undo and closing it costs the person nothing. When
+    // something changed it stays open through the download, so a plugin can't split its run into many undo steps by
+    // alternating commands and downloads; the one split left is the engine's own, once a batch is over its age limit
+    // (bounded: one per age limit, not one per download).
+    await batch.endIfUnchanged();
     const r = await env.fetch({ cmd: "plugin_fetch", plugin: plugin.id, url: m.url.slice(0, 8192) });
     counter.ms += Date.now() - began;
     timer.resume();
@@ -492,6 +533,7 @@ export async function startPluginTool(
   const full: PluginEnv = { ...env, fetch: exec };
   let seq = 0;
   let busy = false;
+  const handledFor = eventGate();
   let pendingMove: ToolPoint | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
@@ -522,7 +564,7 @@ export async function startPluginTool(
     if (over) return;
     busy = true;
     arm();
-    worker.postMessage({ ...m, seq: ++seq });
+    worker.postMessage({ ...m, seq: handledFor.sent(++seq) });
   };
   worker.onerror = (e) => {
     env.toast(`${plugin.name}: ${e.message || "it hit an error"}`, true);
@@ -548,6 +590,8 @@ export async function startPluginTool(
       reportError(m, plugin, full);
       end();
     } else if (m.type === "handled") {
+      // one `handled` per event the host sent: a plugin can't end its undo step more often than the person makes events
+      if (!handledFor.accept(m.seq)) return;
       busy = false;
       clearTimeout(timer);
       // commands the handler started without awaiting finish before its undo step is closed

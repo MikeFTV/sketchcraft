@@ -152,6 +152,7 @@ pub fn fetch(plugin: &str, url: &str) -> Result<Value> {
     if !cached {
         std::fs::create_dir_all(&dir).ok();
         std::fs::write(&file, &body).ok();
+        note_written(&dir, body.len() as u64);
     }
     let n = body.len();
     Ok(match String::from_utf8(body) {
@@ -192,16 +193,54 @@ pub fn prune_cache(dir: &std::path::Path, max_age: std::time::Duration, max_byte
     }
 }
 
-/// `prune_cache` with the usual limits, once per run of the program per folder (a download shouldn't walk the folder every time).
+/// Bytes written into a cache folder since it was last pruned, per folder (this run of the program).
+fn written_since_prune() -> &'static std::sync::Mutex<Vec<(std::path::PathBuf, u64)>> {
+    static STATE: std::sync::OnceLock<std::sync::Mutex<Vec<(std::path::PathBuf, u64)>>> = std::sync::OnceLock::new();
+    STATE.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+/// A folder is pruned again after this many more bytes were written to it (a tenth of the cap), so one long session
+/// can't grow it far past the cap.
+const PRUNE_EVERY_BYTES: u64 = CACHE_MAX_BYTES / 10;
+
+/// `prune_cache` with the usual limits, the first time a folder is used in a run of the program (a download shouldn't
+/// walk the folder every time). After that `note_written` prunes again as the folder grows.
 pub fn prune_once(dir: &std::path::Path) {
-    use std::sync::{Mutex, OnceLock};
-    static DONE: OnceLock<Mutex<Vec<std::path::PathBuf>>> = OnceLock::new();
-    let mut done = DONE.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner());
-    if done.iter().any(|d| d == dir) {
+    let mut st = written_since_prune().lock().unwrap_or_else(|e| e.into_inner());
+    if st.iter().any(|(d, _)| d == dir) {
         return;
     }
-    done.push(dir.to_path_buf());
+    st.push((dir.to_path_buf(), 0));
+    drop(st);
     prune_cache(dir, std::time::Duration::from_secs(CACHE_DAYS * 86_400), CACHE_MAX_BYTES);
+}
+
+/// Record `n` bytes just written into the cache folder `dir`; prune it when enough has been written since the last time.
+pub fn note_written(dir: &std::path::Path, n: u64) {
+    note_written_with(dir, n, PRUNE_EVERY_BYTES, std::time::Duration::from_secs(CACHE_DAYS * 86_400), CACHE_MAX_BYTES);
+}
+
+fn note_written_with(dir: &std::path::Path, n: u64, every: u64, max_age: std::time::Duration, max_bytes: u64) {
+    let due = {
+        let mut st = written_since_prune().lock().unwrap_or_else(|e| e.into_inner());
+        let at = match st.iter().position(|(d, _)| d == dir) {
+            Some(i) => i,
+            None => {
+                st.push((dir.to_path_buf(), 0));
+                st.len() - 1
+            }
+        };
+        st[at].1 = st[at].1.saturating_add(n);
+        if st[at].1 >= every {
+            st[at].1 = 0;
+            true
+        } else {
+            false
+        }
+    };
+    if due {
+        prune_cache(dir, max_age, max_bytes);
+    }
 }
 
 #[cfg(target_family = "wasm")]
@@ -229,6 +268,18 @@ fn curl_args(plugin: &str, url: &str) -> Vec<String> {
 fn download(plugin: &str, url: &str) -> Result<Vec<u8>> {
     let mut c = std::process::Command::new("curl");
     c.args(curl_args(plugin, url));
+    run_capped(c)
+}
+
+#[cfg(target_family = "wasm")]
+pub fn run_capped(_c: std::process::Command) -> Result<Vec<u8>> {
+    bail!("downloads need the desktop app, not the browser")
+}
+
+/// Run a curl whose arguments end with `-w %{http_code}` and return the whole body (never a cut copy): an error for a
+/// failed run, a status that isn't 2xx, an empty body or one past the limit. Plugin downloads and map tiles share it.
+#[cfg(not(target_family = "wasm"))]
+pub fn run_capped(c: std::process::Command) -> Result<Vec<u8>> {
     // keep up to the limit and a little over (the status code follows the body): output past the limit is an error,
     // never a silently shortened copy
     let out = crate::helper::run_keeping(c, std::time::Duration::from_secs(130), MAX_BYTES + 16).map_err(|e| anyhow::anyhow!("downloading needs curl ({})", crate::helper::why(&e)))?;
@@ -242,7 +293,7 @@ fn download(plugin: &str, url: &str) -> Result<Vec<u8>> {
 /// The body out of curl's output (body, then the three-digit status): an error for a status that isn't 2xx (a redirect
 /// isn't followed), an empty body, or a body past the limit.
 #[cfg(not(target_family = "wasm"))]
-fn body_of(mut out: Vec<u8>) -> Result<Vec<u8>> {
+pub(crate) fn body_of(mut out: Vec<u8>) -> Result<Vec<u8>> {
     let status: String = out.split_off(out.len().saturating_sub(3)).iter().map(|&b| b as char).collect();
     if !status.starts_with('2') {
         bail!("couldn't download that: the site answered {status}");
@@ -320,6 +371,46 @@ mod tests {
         assert!(!a.exists(), "the oldest goes when over the cap");
         assert!(b.exists() && c.exists());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_cache_is_pruned_again_as_it_grows() {
+        let dir = std::env::temp_dir().join(format!("sc-prune-grow-{}", crate::par::process_id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = std::time::Duration::from_secs(86_400);
+        let put = |name: &str, bytes: usize, age_secs: u64| {
+            let p = dir.join(name);
+            std::fs::write(&p, vec![0u8; bytes]).unwrap();
+            let f = std::fs::File::options().write(true).open(&p).unwrap();
+            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age_secs)).unwrap();
+            p
+        };
+        prune_once(&dir); // the first use of the folder in this run
+        let a = put("a", 100, 300);
+        let b = put("b", 100, 200);
+        let c = put("c", 100, 100);
+        // below the threshold: nothing happens, however far over the cap the folder is
+        note_written_with(&dir, 100, 250, day * 30, 150);
+        assert!(a.exists() && b.exists() && c.exists());
+        // past it: the oldest go until the folder is under the cap
+        note_written_with(&dir, 200, 250, day * 30, 150);
+        assert!(!a.exists() && !b.exists() && c.exists());
+        // and the count starts again
+        let d = put("d", 100, 50);
+        note_written_with(&dir, 10, 250, day * 30, 150);
+        assert!(c.exists() && d.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_failed_or_empty_answer_is_not_a_body() {
+        for status in ["404", "500", "302"] {
+            let mut o = b"<html>not found</html>".to_vec();
+            o.extend(status.as_bytes());
+            assert!(body_of(o).is_err(), "{status}");
+        }
+        assert!(body_of(b"200".to_vec()).is_err(), "an empty 200");
     }
 
     #[test]

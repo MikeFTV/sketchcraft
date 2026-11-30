@@ -199,6 +199,69 @@ await X({ cmd: 'undo' });
 const f2 = (await X({ cmd: 'info' })).faces;
 check(flood.answered === flood.sent && f1 > f0 + 1000 && f2 === f0, `1500 un-awaited commands are one Undo, and the run ends after the engine has them all (sent ${flood.sent}, faces ${f0} -> ${f1} -> ${f2})`);
 
+// 5d. a run that alternates commands and downloads is still ONE undo step (a download used to close the step), with a
+// network list (the download is refused by the engine: this plugin isn't installed) and without one
+const seed = async () => {
+  await X({ cmd: 'new' });
+  for (let i = 0; i < 3; i++) await X({ cmd: 'rect', from: [i * 5, 0, 0], to: [i * 5 + 2, 2, 0] });
+  return (await X({ cmd: 'info' })).faces;
+};
+// undo until the faces are back to `base`, at most `most` times; how many it took (or -1)
+const undoTo = async (base, most) => {
+  for (let n = 1; n <= most; n++) {
+    await X({ cmd: 'undo' });
+    if ((await X({ cmd: 'info' })).faces === base) return n;
+  }
+  return -1;
+};
+for (const [label, network] of [['listing a host', ['good.standin.org']], ['listing no host', undefined]]) {
+  const base = await seed();
+  const out = await p.evaluate(
+    async ({ network }) => {
+      const { runPlugin } = await import('/src/plugins.tsx');
+      const { execPlugin } = await import('/src/engine.ts');
+      const plugin = { id: 'alternate', name: 'Alternate', commands: [{ id: 'go', label: 'Go' }], builtin: false, network, code: `sketchcraft.command('go', async (ctx) => { for (let i = 0; i < 300; i++) { await ctx.run({ cmd: 'rect', from: [20 + i * 4, 0, 0], to: [22 + i * 4, 2, 0] }); await ctx.fetch('https://good.standin.org/x'); } });` };
+      const toasts = [];
+      await runPlugin(plugin, 'go', {
+        selection: { faces: [], edges: [], groups: [], instances: [] }, units: 'm',
+        run: (cmd) => execPlugin(cmd, 'alternate'), show: () => {}, toast: (t) => toasts.push(t), ask: async () => null,
+      });
+      return { toasts: toasts.length };
+    },
+    { network },
+  );
+  const mid = (await X({ cmd: 'info' })).faces;
+  const took = await undoTo(base, 5);
+  check(mid === base + 300 && took === 1, `300 run/fetch pairs (${label}) are one Undo (faces ${base} -> ${mid}, undos to get back: ${took}, toasts ${out.toasts})`);
+}
+
+// 5e. a tool that posts `handled` itself, again and again, doesn't add undo steps: only the host's own event counts
+{
+  const base = await seed();
+  const out = await p.evaluate(async () => {
+    const { startPluginTool } = await import('/src/plugins.tsx');
+    const { execPlugin } = await import('/src/engine.ts');
+    const plugin = { id: 'chatty', name: 'Chatty', commands: [{ id: 't', label: 'T', tool: true }], builtin: false, code: `sketchcraft.tool('t', { click: async (ctx) => { for (let i = 0; i < 300; i++) { await ctx.run({ cmd: 'rect', from: [20 + i * 4, 0, 0], to: [22 + i * 4, 2, 0] }); postMessage({ type: 'handled', seq: 0 }); postMessage({ type: 'handled', seq: 99999 }); } ctx.toast('all sent'); } });` };
+    let done = false;
+    const toasts = [];
+    const session = await startPluginTool(plugin, 't', {
+      selection: { faces: [], edges: [], groups: [], instances: [] }, units: 'm',
+      run: (cmd) => execPlugin(cmd, 'chatty'), show: () => {}, toast: (t) => { toasts.push(t); if (/all sent/.test(t)) done = true; }, ask: async () => null,
+      preview: () => {}, hint: () => {}, anchor: () => {}, ended: () => {},
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    session.click({ point: [0, 0, 0], snap: 'ground', face: null, normal: [0, 0, 1], shift: false, alt: false });
+    for (let i = 0; i < 300 && !done; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 300));
+    session.stop();
+    await new Promise((r) => setTimeout(r, 500));
+    return { done, toasts: toasts.length };
+  });
+  const mid = (await X({ cmd: 'info' })).faces;
+  const took = await undoTo(base, 5);
+  check(out.done && mid === base + 300 && took >= 1 && took <= 2, `a tool posting 600 extra "handled" messages leaves at most 2 undo steps for its 300 commands (faces ${base} -> ${mid}, undos to get back: ${took})`);
+}
+
 // 5c. a plugin that keeps asking is stopped once the person has cancelled five forms in a row; and one form at a time
 const asking = await p.evaluate(async () => {
   const { runPlugin } = await import('/src/plugins.tsx');
