@@ -98,6 +98,8 @@ export function UpdateCard() {
         }
         if (ev.event === "Finished") setCard({ kind: "working", title: tr.current("update.installing"), percent: 100 });
       });
+      // stop handing double-clicked files to this process before the new one starts (it would exit on "OK" and the app would vanish)
+      await invoke("handoff_close").catch(() => {});
       await relaunch();
     } catch (e) {
       busy.current = false;

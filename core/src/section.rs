@@ -113,15 +113,15 @@ impl Model {
                 continue; // all corners strictly on one side
             }
             if lo == 0.0 || hi == 0.0 {
-                // touches the plane without crossing it: only edges lying in the plane count
+                // touches the plane without crossing it: only edges lying in the plane count. Which side the rest of
+                // the face is on is the same for every edge, so it is found once per face, not once per edge.
+                let far = f.outer.iter().map(side).find(|s| *s != 0.0).unwrap_or(0.0);
                 for l in std::iter::once(&f.outer).chain(f.holes.iter()) {
                     for i in 0..l.len() {
                         let (a, b) = (l[i], l[(i + 1) % l.len()]);
                         if side(&a) != 0.0 || side(&b) != 0.0 {
                             continue;
                         }
-                        // which side the rest of the face is on
-                        let far = f.outer.iter().map(side).find(|s| *s != 0.0).unwrap_or(0.0);
                         let k = (owner.clone(), edge_key(a, b));
                         if far > 0.0 {
                             above.insert(k, (a, b));
