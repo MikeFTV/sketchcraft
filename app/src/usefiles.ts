@@ -4,7 +4,7 @@ import { stopWatching } from "./photocraft";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
-import { exec, inTauri, onMobileApp } from "./engine";
+import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { confirm } from "./ask";
 import { isModelPath, pickOpen, pickSave } from "./files";
 import { addRecent, forgetRecent } from "./recent";
@@ -121,13 +121,18 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     } else api.current?.fitSoon();
   };
 
-  /** say what an import made, then show it */
-  const reportImport = async (r: Reply, name: string) => {
+  /** say what an import made, then show it: from the view the file was saved with when it was opened as the model
+   *  (a SketchUp file keeps its camera, #343), else fitted to what came in */
+  const reportImport = async (r: Reply, name: string, opened = false) => {
     const report = name.toLowerCase().endsWith(".skp") ? parseReport(r) : null;
     const left = report && report.skipped.length > 0;
     say(`${r.layers != null ? cadSummary(name, r) : `Imported ${name}: ${r.faces} faces`}${importedSkips(r)}${report ? ` (${reportHeadline(report)})` : ""}`, importedSkips(r) !== "" || !!left);
     if (report && onReport && shouldShow(report, readReportWhen())) onReport({ ...report, name });
-    if (r.focus) {
+    const cam = r.camera as { eye: Vec3; target: Vec3; fov: number } | undefined;
+    if (opened && cam) {
+      await refresh();
+      api.current?.setCamera({ eye: cam.eye, target: cam.target, fov: cam.fov });
+    } else if (r.focus) {
       await refresh();
       landOn(r);
     } else {
@@ -136,7 +141,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     }
   };
 
-  const importFile = async (file: File) => {
+  const importFile = async (file: File, opened = false) => {
     let r: Reply;
     const lower = file.name.toLowerCase();
     if (fileTooBig(file)) return say(`${file.name} is too big to open here (the most is ${MAX_BROWSER_FILE / 1024 / 1024} MB)`, true);
@@ -153,10 +158,10 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     } else {
       r = await run({ cmd: "import_obj", text: await file.text(), up: "y" });
     }
-    if (r.ok) await reportImport(r, file.name);
+    if (r.ok) await reportImport(r, file.name, opened);
   };
 
-  const importPath = async (path: string) => {
+  const importPath = async (path: string, opened = false) => {
     const lower = path.toLowerCase();
     if (/\.(ply|las|laz|xyz|pts|txt)$/.test(lower)) {
       const r = await run({ cmd: "import_cloud", path });
@@ -188,7 +193,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
           : lower.endsWith(".dwg")
             ? await run({ cmd: "import_dwg", path })
             : await run({ cmd: "import_obj", path, up: "y" });
-    if (r.ok) await reportImport(r, path.split("/").pop()!);
+    if (r.ok) await reportImport(r, path.split("/").pop()!, opened);
     return r.ok;
   };
 
@@ -206,7 +211,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         if (!f) return;
         if (!MOBILE_IMPORT.test(f.name)) return say(`${f.name}: on the phone SketchCraft can open .skp, .fbx, .dxf and .obj files for now`, true);
         await run({ cmd: "new" });
-        await importFile(f);
+        await importFile(f, true);
         setCurrentFile(null);
         setSel(EMPTY);
         return;
@@ -225,7 +230,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
           await refresh();
         } else {
           await run({ cmd: "new" });
-          await importFile(f);
+          await importFile(f, true);
         }
         setCurrentFile(null);
         setSel(EMPTY);
@@ -243,7 +248,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         await refresh();
       } else {
         await run({ cmd: "new" });
-        if (await importPath(path)) setCurrentFile(null);
+        if (await importPath(path, true)) setCurrentFile(null);
       }
       setSel(EMPTY);
     },
