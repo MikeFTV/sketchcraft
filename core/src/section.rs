@@ -7,7 +7,7 @@ use crate::geom;
 use crate::model::{Id, Model};
 use anyhow::{bail, Result};
 use glam::{DVec2, DVec3};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub struct Cut {
     /// the plane's own axes (u right, v up when seen from the front)
@@ -67,27 +67,93 @@ impl Model {
         let mut by_owner: HashMap<(Id, Option<std::sync::Arc<str>>), Vec<(DVec3, DVec3)>> = HashMap::new();
         let mut segments = Vec::new();
         let mut seg_tags: Vec<Option<std::sync::Arc<str>>> = Vec::new();
+        // Faces that only touch the plane (every corner on one side or on it) cannot be cut by a line across them;
+        // what they contribute is the edges lying in the plane. An edge in the plane belongs to the cut when the
+        // faces on both sides of it meet there (a rod's corner edge, a box edge cut through its corner), so each
+        // owner's touching edges are collected per side and only the ones seen from both sides are drawn. An edge
+        // seen from one side only is a tangent touch, or the rim of a face lying in the plane (see `flat_edges`).
+        type EdgeKey = ((i64, i64, i64), (i64, i64, i64));
+        type Owner = (Id, Option<std::sync::Arc<str>>);
+        let edge_key = |a: DVec3, b: DVec3| -> EdgeKey {
+            let (ka, kb) = (key(a), key(b));
+            if ka <= kb { (ka, kb) } else { (kb, ka) }
+        };
+        let mut above: BTreeMap<(Owner, EdgeKey), (DVec3, DVec3)> = BTreeMap::new();
+        let mut below: BTreeMap<(Owner, EdgeKey), ()> = BTreeMap::new();
+        // rims of faces lying in the plane: edge -> how many such faces share it (ordered maps: the drawing must not depend on hash order)
+        let mut flat_edges: BTreeMap<(Owner, EdgeKey), (usize, (DVec3, DVec3))> = BTreeMap::new();
+        const ON: f64 = 1e-9;
         for f in faces {
+            let owner: Owner = (f.cut, f.tag.clone());
             // the plane against each face: a line in the face, clipped to it
             let fn_ = f.normal.normalize_or_zero();
             let d = fn_.cross(n);
+            let side = |p: &DVec3| {
+                let s = n.dot(*p) - w;
+                if s.abs() <= ON { 0.0 } else { s }
+            };
             if d.length_squared() < 1e-12 {
-                continue; // face lies along the plane
+                // parallel: lies along the plane, or off it
+                if f.outer.iter().all(|p| side(p) == 0.0) {
+                    for l in std::iter::once(&f.outer).chain(f.holes.iter()) {
+                        for i in 0..l.len() {
+                            let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                            flat_edges.entry((owner.clone(), edge_key(a, b))).or_insert((0, (a, b))).0 += 1;
+                        }
+                    }
+                }
+                continue;
             }
-            // quick reject: all corners on one side
-            let side = |p: &DVec3| n.dot(*p) - w;
             let (mut lo, mut hi) = (f64::MAX, f64::MIN);
             for p in &f.outer {
                 lo = lo.min(side(p));
                 hi = hi.max(side(p));
             }
-            if lo > 1e-9 || hi < -1e-9 {
+            if lo > 0.0 || hi < 0.0 {
+                continue; // all corners strictly on one side
+            }
+            if lo == 0.0 || hi == 0.0 {
+                // touches the plane without crossing it: only edges lying in the plane count
+                for l in std::iter::once(&f.outer).chain(f.holes.iter()) {
+                    for i in 0..l.len() {
+                        let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                        if side(&a) != 0.0 || side(&b) != 0.0 {
+                            continue;
+                        }
+                        // which side the rest of the face is on
+                        let far = f.outer.iter().map(side).find(|s| *s != 0.0).unwrap_or(0.0);
+                        let k = (owner.clone(), edge_key(a, b));
+                        if far > 0.0 {
+                            above.insert(k, (a, b));
+                        } else {
+                            below.insert(k, ());
+                        }
+                    }
+                }
                 continue;
             }
             for seg in crate::intersect::plane_crossing(&f, n, w) {
                 segments.push(seg);
                 seg_tags.push(f.tag.clone());
                 by_owner.entry((f.cut, f.tag.clone())).or_default().push(seg);
+            }
+        }
+        for (k, seg) in &above {
+            // seen from both sides, or the rim of a face lying in the plane that a solid rests against
+            let rim = flat_edges.get(k).is_some_and(|(count, _)| *count == 1);
+            if below.contains_key(k) || rim {
+                segments.push(*seg);
+                seg_tags.push(k.0 .1.clone());
+                by_owner.entry(k.0.clone()).or_default().push(*seg);
+            }
+        }
+        for (k, ()) in &below {
+            let rim = flat_edges.get(k).is_some_and(|(count, _)| *count == 1);
+            if rim && !above.contains_key(k) {
+                let seg = flat_edges[k].1;
+                segments.push(seg);
+                seg_tags.push(k.0 .1.clone());
+                by_owner.entry(k.0.clone()).or_default().push(seg);
             }
         }
         // chain each owner's segments into loops, then nest them
