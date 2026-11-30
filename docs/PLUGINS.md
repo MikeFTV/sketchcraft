@@ -108,6 +108,18 @@ a path, and at most 25 MB. `accept` lists the extensions it takes:
 { id: "gif", label: "Animation", type: "file", accept: ["gif"] }
 ```
 
+A `region` field is a map: the person drags it so a square sits over the place
+they want, sizes the square, or pastes a latitude and longitude. It comes back as
+`{ lat, lon, size }` (size in meters, between `min` and `max`). Give `value`
+to start somewhere; otherwise it opens where the last one was left.
+
+```js
+{ id: "area", label: "Area", type: "region", value: { lat: 47.6097, lon: -122.3422, size: 300 }, min: 50, max: 1000 }
+```
+
+Any field can have a `section` (a small heading above it), and check boxes in a
+row are shown side by side. A field's `hint` shows under it.
+
 ## Files: `ctx.pickFile`
 
 `ctx.pickFile(opts)` is a form with one file field, for when a file is all you

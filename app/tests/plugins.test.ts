@@ -46,6 +46,12 @@ describe("cleanForm (what a plugin asks you to fill in)", () => {
     const many = cleanForm({ fields: [{ id: "x", type: "file", accept: Array.from({ length: 30 }, (_, i) => `e${i}`) }] });
     expect(many.fields[0].accept).toHaveLength(10);
   });
+  it("keeps a region field's square only when it is a real place", () => {
+    const f = cleanForm({ fields: [{ id: "a", type: "region", value: { lat: 47.6, lon: -122.3, size: 300 }, section: "Where" }, { id: "b", type: "region", value: { lat: 95, lon: 0, size: 300 } }, { id: "c", type: "region", value: "x" }] });
+    expect(f.fields[0]).toMatchObject({ type: "region", region: { lat: 47.6, lon: -122.3, size: 300 }, section: "Where" });
+    expect(f.fields[1].region).toBeNull();
+    expect(f.fields[2].region).toBeNull();
+  });
   it("makes an unknown type text and a missing value empty", () => {
     const f = cleanForm({ fields: [{ id: "a", type: "slider" }, { id: "b" }] });
     expect(f.fields.map((x) => [x.type, x.value])).toEqual([["text", ""], ["text", ""]]);

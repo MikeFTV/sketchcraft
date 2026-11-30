@@ -52,10 +52,219 @@
 
 .sheet.plugin-form {
   width: min(460px, calc(100vw - 32px));
+
+  &.wide {
+    width: min(480px, calc(100vw - 32px));
+  }
 }
 
 .plugin-fields {
-  row-gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plugin-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* a small heading that starts a part of the form */
+.plugin-section {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.plugin-field {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  align-items: center;
+  gap: 10px;
+
+  > span {
+    color: var(--muted);
+  }
+}
+
+.plugin-hint {
+  margin-left: calc(9.5em + 10px);
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* check boxes side by side, each a tile that shows when it's on */
+.plugin-checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.plugin-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+
+  &.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  input {
+    margin: 0;
+  }
+}
+
+/* the map region picker */
+.region-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.region-map {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #e9e5dc;
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  img,
+  .region-tile-empty {
+    position: absolute;
+    width: 256px;
+    height: 256px;
+    pointer-events: none;
+  }
+
+  .region-tile-empty {
+    background:
+      linear-gradient(#d9d4c9 1px, transparent 1px) 0 0 / 32px 32px,
+      linear-gradient(90deg, #d9d4c9 1px, transparent 1px) 0 0 / 32px 32px;
+  }
+}
+
+.region-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+
+  path {
+    fill: rgba(20, 22, 30, 0.3);
+  }
+}
+
+/* the square that will be built */
+.region-square {
+  position: absolute;
+  z-index: 1;
+  border: 2px solid var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+
+  span {
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+}
+
+.region-zoom {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    background: var(--bg) !important;
+    border: 1px solid var(--line);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    font-size: 16px;
+    line-height: 1;
+  }
+}
+
+.region-credit {
+  position: absolute;
+  z-index: 2;
+  right: 4px;
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #333;
+  font-size: 10px;
+}
+
+.region-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.region-size {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+
+  > span {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  input[type="range"] {
+    flex: 1;
+  }
+
+  .region-size-text {
+    width: 6.5em;
+  }
+}
+
+.region-goto {
+  flex: 1;
+}
+
+.region-at {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .plugin-form .warn {

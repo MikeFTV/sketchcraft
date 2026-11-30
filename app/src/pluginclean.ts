@@ -21,9 +21,13 @@ export interface PluginField {
   label: string;
   /** "length" (typed in the model's units, answered in meters), "number", "text", "choice", "check", or "file" (the
    * person picks one; answered as { name, bytes }, never a path) */
-  type?: "length" | "number" | "text" | "choice" | "check" | "file";
+  type?: "length" | "number" | "text" | "choice" | "check" | "file" | "region";
   /** a file field's extensions, without dots ("gif") */
   accept?: string[];
+  /** a small heading shown above this field (it starts a section of the form) */
+  section?: string;
+  /** a "region" field's starting square on the map ({ lat, lon, size } in meters); answered the same way */
+  region?: { lat: number; lon: number; size: number } | null;
   value?: string | number | boolean;
   options?: string[];
   min?: number;
@@ -67,7 +71,8 @@ export function cleanResult(r: unknown): PluginResult {
 /** A plugin's form, cleaned the same way. */
 export function cleanForm(f: unknown): PluginForm {
   const o = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
-  const types = ["length", "number", "text", "choice", "check", "file"];
+  const types = ["length", "number", "text", "choice", "check", "file", "region"];
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
   const fields: PluginField[] = (Array.isArray(o.fields) ? o.fields : [])
     .slice(0, 40)
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).id === "string")
@@ -81,6 +86,13 @@ export function cleanForm(f: unknown): PluginForm {
       max: typeof x.max === "number" && Number.isFinite(x.max) ? x.max : undefined,
       hint: x.hint == null ? undefined : cleanLabel(x.hint, 200),
       // plain extensions only (letters and digits, up to 8), at most 10
+      section: x.section == null ? undefined : cleanLabel(x.section, 60),
+      region: (() => {
+        const v = x.value as Record<string, unknown> | null;
+        if (x.type !== "region" || !v || typeof v !== "object") return null;
+        const lat = num(v.lat, -85, 85), lon = num(v.lon, -180, 180), size = num(v.size, 1, 100000);
+        return lat == null || lon == null || size == null ? null : { lat, lon, size };
+      })(),
       accept: Array.isArray(x.accept) ? x.accept.map((a) => String(a).toLowerCase().replace(/^\./, "")).filter((a) => /^[a-z0-9]{1,8}$/.test(a)).slice(0, 10) : undefined,
     }));
   return { title: o.title == null ? undefined : cleanLabel(o.title, 120), text: str(o.text, 2000), ok: o.ok == null ? undefined : cleanLabel(o.ok, 30), fields };

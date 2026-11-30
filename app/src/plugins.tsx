@@ -17,6 +17,24 @@ export type { ToolPoint, ToolSession } from "./pluginhost";
 export type { PluginField, PluginForm, PluginResult };
 import { formatLength, parseLength } from "./units";
 import { Sheet, SheetHead, useEscapeToClose } from "./sheet";
+import { RegionPicker, type Region } from "./regionpicker";
+
+/** where the last map region was picked (so the next one starts there) */
+const lastRegion = (): Region | null => {
+  try {
+    const r = JSON.parse(localStorage.getItem("sketchcraft.region") ?? "null");
+    return r && [r.lat, r.lon, r.size].every((v) => typeof v === "number" && Number.isFinite(v)) && Math.abs(r.lat) <= 85 && Math.abs(r.lon) <= 180 ? r : null;
+  } catch {
+    return null;
+  }
+};
+const saveRegion = (r: Region) => {
+  try {
+    localStorage.setItem("sketchcraft.region", JSON.stringify(r));
+  } catch {
+    /* private mode: the next one starts at the default */
+  }
+};
 
 export interface PluginCommand {
   id: string;
@@ -349,6 +367,12 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
     const out: Record<string, unknown> = {};
     for (const f of fields) {
       const v = vals[f.id];
+      if (f.type === "region") {
+        const r = regions[f.id];
+        out[f.id] = { lat: r.lat, lon: r.lon, size: r.size };
+        saveRegion(r);
+        continue;
+      }
       if (f.type === "file") {
         const file = files[f.id];
         if (!file) return setBad(t("plugins.pickAFile").replace("{label}", () => String(f.label)));
@@ -367,11 +391,43 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
     }
     done(out);
   };
+  // a region field starts where the plugin says, else where the last one was left, else London Bridge
+  const [regions, setRegions] = useState<Record<string, Region>>(() =>
+    Object.fromEntries(fields.filter((f) => f.type === "region").map((f) => [f.id, f.region ?? lastRegion() ?? { lat: 51.5079, lon: -0.0877, size: 300 }])),
+  );
+  // the fields as shown: each on its own, except check boxes in a row, which share a grid
+  const blocks: ({ checks: PluginField[]; field?: undefined } | { field: PluginField; checks?: undefined })[] = [];
+  for (const f of fields) {
+    const last = blocks[blocks.length - 1];
+    if (f.type === "check" && last?.checks && !f.section) last.checks.push(f);
+    else blocks.push(f.type === "check" ? { checks: [f] } : { field: f });
+  }
+  const fieldInput = (f: PluginField) =>
+    f.type === "file" ? (
+      // the person's own click opens the file chooser: the plugin never sees a path, only what's picked
+      <input type="file" className="plugin-file" accept={f.accept?.length ? f.accept.map((a) => `.${a}`).join(",") : undefined} onChange={(e) => setFiles((v) => ({ ...v, [f.id]: e.target.files?.[0] ?? null }))} />
+    ) : f.type === "choice" ? (
+      <select value={String(vals[f.id])} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}>
+        {(f.options ?? []).map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <input
+        type="text"
+        inputMode={f.type === "number" ? "decimal" : undefined}
+        value={String(vals[f.id])}
+        placeholder={f.type === "length" ? t("plugins.eg").replace("{value}", () => String(exactLength(1, units))) : undefined}
+        onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}
+      />
+    );
   useEscapeToClose(() => done(null));
   return (
     <div className="sheet-backdrop" onClick={() => done(null)}>
       <form
-        className="sheet plugin-form"
+        className={`sheet plugin-form${fields.some((f) => f.type === "region") ? " wide" : ""}`}
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
@@ -385,42 +441,36 @@ export function PluginFormDialog({ form, plugin, units, done }: { form: PluginFo
           <b>{form.title ?? plugin.name}</b>
           <span className="muted">{plugin.builtin ? t("plugins.builtinLabel") : t("plugins.pluginLabel").replace("{name}", () => String(plugin.name))}</span>
         </div>
-        <PluginBanner plugin={plugin} form />
+        {/* a built-in plugin's form is the app's own (the heading says so); others carry the warning */}
+        {!plugin.builtin && <PluginBanner plugin={plugin} form />}
         {form.text && <p className="plugin-text">{form.text}</p>}
-        <div className="kv plugin-fields">
-          {fields.map((f) =>
-            f.type === "file" ? (
-              <label key={f.id} className="plugin-field" title={f.hint} style={{ display: "contents" }}>
-                <span>{f.label}</span>
-                {/* the person's own click opens the file chooser: the plugin never sees a path, only what's picked */}
-                <input type="file" className="plugin-file" accept={f.accept?.length ? f.accept.map((a) => `.${a}`).join(",") : undefined} onChange={(e) => setFiles((v) => ({ ...v, [f.id]: e.target.files?.[0] ?? null }))} />
-              </label>
-            ) : f.type === "check" ? (
-              <label key={f.id} className="field check" style={{ gridColumn: "1 / -1" }} title={f.hint}>
-                <input type="checkbox" checked={!!vals[f.id]} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.checked }))} />
-                <span>{f.label}</span>
-              </label>
+        <div className="plugin-fields">
+          {blocks.map((b) =>
+            b.checks ? (
+              <div key={b.checks[0].id} className="plugin-block">
+                {b.checks[0].section && <div className="plugin-section">{b.checks[0].section}</div>}
+                <div className="plugin-checks">
+                  {b.checks.map((f) => (
+                    <label key={f.id} className={`plugin-check${vals[f.id] ? " on" : ""}`} title={f.hint}>
+                      <input type="checkbox" checked={!!vals[f.id]} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.checked }))} />
+                      <span>{f.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
             ) : (
-              <label key={f.id} className="plugin-field" title={f.hint} style={{ display: "contents" }}>
-                <span>{f.label}</span>
-                {f.type === "choice" ? (
-                  <select value={String(vals[f.id])} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}>
-                    {(f.options ?? []).map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
+              <div key={b.field.id} className="plugin-block">
+                {b.field.section && <div className="plugin-section">{b.field.section}</div>}
+                {b.field.type === "region" ? (
+                  <RegionPicker value={regions[b.field.id]} min={b.field.min ?? 10} max={b.field.max ?? 5000} units={units} onChange={(r) => setRegions((v) => ({ ...v, [b.field.id]: r }))} />
                 ) : (
-                  <input
-                    type="text"
-                    inputMode={f.type === "number" ? "decimal" : undefined}
-                    value={String(vals[f.id])}
-                    placeholder={f.type === "length" ? t("plugins.eg").replace("{value}", () => String(exactLength(1, units))) : undefined}
-                    onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}
-                  />
+                  <label className="plugin-field">
+                    <span>{b.field.label}</span>
+                    {fieldInput(b.field)}
+                  </label>
                 )}
-              </label>
+                {b.field.hint && b.field.type !== "region" && <span className="plugin-hint">{b.field.hint}</span>}
+              </div>
             ),
           )}
         </div>

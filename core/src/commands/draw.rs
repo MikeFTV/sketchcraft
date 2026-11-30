@@ -43,6 +43,26 @@ impl Engine {
                 let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
                 json!({"face": m.add_polygon(&pts)?})
             }
+            Command::Polygons { items } => {
+                if items.len() > 20_000 {
+                    bail!("polygons takes at most 20000 items");
+                }
+                let mut failed = 0;
+                let faces: Vec<Value> = items
+                    .into_iter()
+                    .map(|points| {
+                        let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
+                        match m.add_polygon(&pts) {
+                            Ok(f) => json!(f),
+                            Err(_) => {
+                                failed += 1;
+                                Value::Null
+                            }
+                        }
+                    })
+                    .collect();
+                json!({"faces": faces, "failed": failed})
+            }
             Command::Line { points } => {
                 if points.len() < 2 {
                     bail!("a line needs 2 points");
