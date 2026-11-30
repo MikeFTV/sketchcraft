@@ -67,7 +67,9 @@ fn stopped_in_time(live: &mut Live, cmd: Value, faces: usize) {
     deadline::set_limits_for_tests(None, None);
     assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
     assert_eq!(r["ok"], false, "{cmd} ran to the end: {r}");
-    assert!(r["error"].as_str().unwrap().contains("too long"), "{r}");
+    // stopped by the command's own check ("too long") or by the engine's poll ("took longer"): either way, cleanly
+    let why = r["error"].as_str().unwrap();
+    assert!(why.contains("too long") || why.contains("took longer"), "{r}");
     assert_eq!(live.engine.model.faces.len(), faces, "nothing was changed");
 }
 

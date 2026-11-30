@@ -152,15 +152,57 @@ pub fn start(s: Setup) -> Result<Job> {
     for out in [child.stdout.take().map(|o| Box::new(o) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|o| Box::new(o) as Box<dyn std::io::Read + Send>)].into_iter().flatten() {
         let p = progress.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(out).lines().map_while(|l| l.ok()) {
+            for_each_line(BufReader::new(out), MAX_LINE, |line| {
                 let mut g = p.lock().unwrap_or_else(|e| e.into_inner());
-                read_line(&mut g, &line);
-            }
+                read_line(&mut g, line);
+            });
         });
     }
     // the Job owns the folder from here (its Drop removes it)
     tmp.keep();
     Ok(Job { child, dir, png, blend, progress, started: crate::clock::Instant::now(), ended: None })
+}
+
+/// The most of one line of Blender's output that is kept (the rest of a longer line is read and dropped).
+pub const MAX_LINE: usize = 8 * 1024;
+
+/// Call `f` with each line of `r` (lossy UTF-8), keeping at most `cap` bytes of any one line: what is past that is
+/// read and thrown away as it comes, so output with no line breaks takes no more memory than output with them.
+pub fn for_each_line(mut r: impl std::io::BufRead, cap: usize, mut f: impl FnMut(&str)) {
+    use std::io::Read;
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        buf.clear();
+        let got = match (&mut r).take(cap as u64).read_until(b'\n', &mut buf) {
+            Ok(n) => n,
+            Err(_) => return,
+        };
+        if got == 0 {
+            return;
+        }
+        if buf.last() == Some(&b'\n') {
+            buf.pop();
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+        } else if buf.len() >= cap {
+            // too long: drop the rest of this line
+            loop {
+                let (used, done) = match r.fill_buf() {
+                    Ok([]) | Err(_) => (0, true),
+                    Ok(chunk) => match chunk.iter().position(|&b| b == b'\n') {
+                        Some(i) => (i + 1, true),
+                        None => (chunk.len(), false),
+                    },
+                };
+                r.consume(used);
+                if done {
+                    break;
+                }
+            }
+        }
+        f(&String::from_utf8_lossy(&buf));
+    }
 }
 
 /// Take what a line of Blender's output says about progress.
