@@ -248,6 +248,42 @@ await story('the Modeler tools on it: an edge loop round the base', async () => 
   check((await scene()).faces.length === before, 'and one Undo takes the whole loop back');
 });
 
+await story('from straight above, a typed Push/Pull goes up (#350)', async () => {
+  // the mouse can't say in or out when you look straight down: a typed distance goes toward you, every time
+  for (const [dx, dy] of [[0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]]) {
+    await fresh(async () => {
+      await X({ cmd: 'rect', from: [0, 0, 0], to: [0.4, 0.4, 0] });
+    });
+    await camera([0.2, 0.2 - 0.0005, 1.3], [0.2, 0.2, 0]);
+    await key('p');
+    await click([0.2, 0.2, 0]);
+    await move([0.2 + dx, 0.2 + dy, 0]);
+    await type('0.03');
+    const s = await until((s) => s.faces.length > 1);
+    const zs = s.faces.flatMap((f) => f.outer.map((v) => v[2]));
+    check(near(Math.max(...zs), 0.03, 0.002) && Math.min(...zs) > -0.001, `P from the Top, a nudge ${dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'up' : 'down'}, "0.03": up 3 cm (z ${Math.min(...zs).toFixed(3)} to ${Math.max(...zs).toFixed(3)})`);
+  }
+});
+
+await story('Insert Loop: a count typed first, no Enter (#352)', async () => {
+  await fresh(async () => {
+    const c = await X({ cmd: 'circle', center: [0, 0, 0], radius: 0.5, segments: 24 });
+    await X({ cmd: 'pushpull', face: c.face, distance: 1.2, toward: [0, 0, 1] });
+  });
+  await camera([2.6, -2.9, 1.9], [0, 0, 0.6]);
+  await p.locator('.menubar').getByText('Tools', { exact: true }).click();
+  await p.locator('.menu-pop, [role=menu]').getByText('Insert Loop', { exact: true }).first().click();
+  await wait(200);
+  const before = (await scene()).faces.length;
+  const e = [0.5 * Math.cos(-Math.PI / 4), 0.5 * Math.sin(-Math.PI / 4), 0.6];
+  await move(e);
+  await p.keyboard.type('3', { delay: 20 });
+  await click(e);
+  const s = await until((s) => s.faces.length > before, 3000);
+  check(s.faces.length === before + 72, `Insert Loop, type "3" (no Enter), click a side edge: three loops (+${s.faces.length - before} faces, 24 a loop)`);
+  check((await p.locator('.measure input').inputValue()) === '', 'and the Value box is empty again');
+});
+
 await story('Four Views: draw in Top, push in Perspective', async () => {
   await fresh();
   await iso();

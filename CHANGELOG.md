@@ -7,6 +7,8 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Learn: "Copies that line up: a chess board"**, a lesson on components and Move copies with x3, which also
+  says to build a part beside the model (a part drawn on another surface joins it). (#351)
 - **Car model example.** A four-door sedan made of SubD panels (hood, fenders, bumpers, A/B/C-pillars, front and rear
   doors, roof, trunk, glass, lights, wheels) with real shut lines between them, in **Starters and examples**. Open a
   panel to reshape its cage. It loads when you pick it, so it doesn't slow the app's start.
@@ -65,6 +67,9 @@ What changed in each SketchCraft release, newest first. The format follows
   paints with are together. (#338)
 
 ### Fixed
+- **Push/Pull from straight above**: a typed distance goes toward you (up for a face on the ground) every time;
+  seen square on, a tiny mouse wobble had sent it into the face half the time. (#350)
+- **Insert Loop**: a count typed first is used by the next click without Enter, as the tool's hint says. (#352)
 - **Submenus show again in the desktop app.** In 0.3.12 the View menu grew taller than a laptop-height window, so it
   scrolls, and the Mac app's web view (WebKit, as in Safari) didn't draw a submenu opened from a scrolled menu. Every
   View submenu stayed invisible, so **View › Language** couldn't be changed, nor Workspaces, Face style, Background,

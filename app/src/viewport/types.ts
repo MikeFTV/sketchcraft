@@ -170,6 +170,10 @@ export interface Props {
   paused?: boolean;
   /** View › Four Views: Top, Perspective, Front and Right side by side (viewport/quad.ts) */
   quad?: boolean;
+  /** what's typed in the Value box and not yet entered: Insert Loop takes a count from it on the next click (#352) */
+  typedDraft?: string;
+  /** the draft was used: empty the Value box */
+  onTypedUsed?: () => void;
   /** View › Scroll wheel: what a wheel event is (auto: worked out from the events, viewport/wheel.ts) */
   wheelMode?: import("./wheel").WheelMode;
   api: React.MutableRefObject<ViewportApi | null>;

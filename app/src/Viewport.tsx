@@ -2690,7 +2690,11 @@ export default function Viewport(props: Props) {
         if (!lens.length) return;
         // no clear drag either way (a face seen square on, from above): toward the viewer, as SketchUp does
         const toEye = t.current ? Math.sign(t.current.camera.position.clone().sub(op.origin).dot(op.n)) || 1 : 1;
-        const way = Math.abs(op.d) > 1e-3 ? Math.sign(op.d) : toEye;
+        // seen nearly along the face's normal (a face on the ground from the Top view), the mouse can't say in or out:
+        // a pixel's wobble reads as a big push either way, so a typed distance went up or down by chance (#350)
+        const look = t.current ? t.current.camera.getWorldDirection(new THREE.Vector3()) : null;
+        const squareOn = !!look && Math.abs(look.dot(op.n)) > Math.cos(THREE.MathUtils.degToRad(12));
+        const way = !squareOn && Math.abs(op.d) > 1e-3 ? Math.sign(op.d) : toEye;
         op.d = way * lens[0];
         return void (await commitPush());
       }
@@ -4405,6 +4409,12 @@ export default function Viewport(props: Props) {
     const downInsertLoop = async ({ e, L }: DownArgs) => {
       const he = pickEdge(e);
       if (he == null) return L.onToast(tl("vp.clickLoopEdge"), true);
+      // "type a count first": a count typed and not yet entered counts for this click, as SketchUp's box takes it (#352)
+      const draft = L.typedDraft?.trim();
+      if (draft && Number(draft) > 0) {
+        await applyTyped(draft);
+        L.onTypedUsed?.();
+      }
       const { loop, loopT } = st.current.segs;
       st.current.loopRing = null;
       await run(loopT != null ? { cmd: "insert_loop", edge: he, t: loopT } : { cmd: "insert_loop", edge: he, count: loop });

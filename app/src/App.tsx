@@ -1446,6 +1446,8 @@ function ModelingApp() {
           api={api}
           paused={inLayout}
           quad={fourViews}
+          typedDraft={typed}
+          onTypedUsed={() => setTyped("")}
           wheelMode={wheelMode}
           pluginTool={
             tool === "plugin" && pluginTool
