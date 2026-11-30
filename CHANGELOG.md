@@ -151,6 +151,10 @@ file or download from the sites they name, starting with Map region.
   open goes to the window already open. .sketchcraft files are also registered with the app when it's installed.
   Thanks to bigstation17 for the careful report. (#377)
 
+- **SketchCraft opens on macOS 12.** On a Mac whose Safari is older than 16.4 (as macOS 12 Monterey can be), the
+  window stayed white: one pattern for reading typed lengths used something that older web view can't read, and
+  that stopped the whole app from loading. It's written another way now, and the app is built for that web view.
+
 ### Security
 - Hardening for 0.3.13.
 

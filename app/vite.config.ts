@@ -39,6 +39,10 @@ export default defineConfig({
   // the app's version, shown in the File menu (kept equal to tauri.conf.json's)
   // and the people thanked in Help > About, read from git history (contributors.mjs; [] without history)
   define: { __APP_VERSION__: JSON.stringify(pkg.version), __CONTRIBUTORS__: JSON.stringify(readContributors()) },
+  // The desktop app runs in the system's web view: on macOS 12 that can be WebKit from Safari 15, so the script is
+  // lowered for it (newer syntax there is a parse error and a white window). tests/oldwebkit.test.ts keeps out
+  // what can't be lowered, such as regex lookbehind.
+  build: { target: ["safari15", "chrome100", "firefox100"] },
   clearScreen: false,
   // templates import ../examples from the repo root
   server: { port: PORT, strictPort: true, host: "127.0.0.1", fs: { allow: [".."] } },
