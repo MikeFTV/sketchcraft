@@ -14,8 +14,13 @@ saved with. (Choose **Default** for the earlier look: a plain grid, no profiles,
 
 ## Painting (B)
 
+![Add your own picture as a texture and paint it on](../demos/own-texture.gif)
+
 Pick a color or a texture on the right, then click a face or a group with the
-**Paint Bucket**. Modifier keys reach further, as in SketchUp:
+**Paint Bucket**. The paint color sits beside the Paint Bucket in the tool bar.
+To use your own picture, add it with the **+** under **Textures** and paint with it. On the
+**Design** tab, the model's textures also show in the **Library** on the left: click one to paint the picked
+faces with it, or to pick up the Paint Bucket loaded with it. Modifier keys reach further, as in SketchUp:
 
 | Hold | What gets painted |
 | --- | --- |
@@ -88,7 +93,8 @@ The picture is saved inside the model and goes into glTF / GLB; OBJ, FBX and Col
 
 In the **Views** tab, name the view and click **Save**: it remembers the camera,
 and the style, hidden things, tags and section cut that go with it (in the
-Previz strip, **+ Scene** does the same). Click a saved view to glide back.
+Previz strip, **+ Scene** does the same). Click a saved view to glide back. **Save showing only the selection** (in the **Views** tab,
+grayed out until you pick something) saves a scene that shows just the picked groups or objects.
 
 ## Sections and plans
 
@@ -108,11 +114,22 @@ model on a suburban lot, a city block, a park, a desert or a waterfront.
 ![Studio renders](../demos/studio-render.gif)
 
 **Render** (top right) makes a photoreal picture that sharpens while you
-watch. Pick a quality, place the sun (for this view, by hand, or the real sun at
+watch. Pick a quality (**Preview**, **Good** or **Final**), place the sun (for this view, by hand, or the real sun at
 a date and time), and **More settings** has size (HD, 4K, square, portrait,
 custom), exposure, sunlight, sky light, sun color, light bounces, a plain
 background color and the ground. **Finish** in the right panel sets each
 material: matte, satin, gloss, metal, glass, glow.
+
+### Render with Blender
+
+The Render window also has **Render with Blender**. It renders the same view, size, quality and sun with Blender's
+Cycles, in the background (on the graphics card when there is one). **File › Render with Blender…** opens the Render
+window and starts it at once. The window shows progress, a **Stop** button while it
+runs, and **Save PNG…** when it is done; **Render again** runs it again.
+
+SketchCraft looks for Blender in the usual places. Without it, the button says where to get it. The script it hands
+Blender, `blender_render.py`, comes with the app. Glass and glowing materials go out in a .glb as glass and lights,
+so they look right in Blender and other glTF viewers.
 
 ## Video and sun studies
 
@@ -120,6 +137,10 @@ The **Timeline** (Previz workspace) makes turntables, walkthroughs and sun
 studies, exported as MP4.
 
 ## Drawings
+
+The **Layout** tab (or **File › Open in Layout**) is a sheet of paper with views of your model on it: plans,
+elevations and 3D views, to scale. **+ Add page** adds another page of the same paper. The pages stay live: change the
+model and they follow, and your 3D model stays open, so switch back to **Model** any time.
 
 **File › Make blueprint (PDF)** and **Drawing sheets (PDF)** lay out views at
 true scale with a title block. Plans, elevations, sections and parallel 3D views are

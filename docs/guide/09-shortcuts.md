@@ -27,6 +27,9 @@ full list, and **Shift+S** to find any command by name.
 | Shift (while drawing) | hold the current lock |
 | Esc | cancel, or close a group |
 | ⌘[ / ⌘] | previous / next view |
+| Option/Alt + click an edge | add its edge loop to the selection (add Shift for its ring) |
+| ⌘= / ⌘- | grow / shrink the selection by a step of neighbours |
+| Shift+H | show hidden geometry as faint dashed lines |
 
 On Windows and Linux, ⌘ is Ctrl.
 

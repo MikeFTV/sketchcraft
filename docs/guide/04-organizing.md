@@ -20,6 +20,14 @@ A component is a group that's reused: edit one, and every copy changes. Select
 and right-click › **Make component…** (or press **G**). Doors, windows, trees, cars and people
 in the **Library** are components.
 
+![A chess board: one square, made a component and copied](../demos/chess-board.gif)
+
+Copies that line up: make one part a component, then copy it with **Move**
+(hold Option/Ctrl at the click) and type `x3` for three more, the same step
+apart. Build the part beside the model, not on it: a part drawn on another surface
+joins that surface, and picking it then takes the whole board. The Learn lesson
+**Copies that line up: a chess board** walks through it.
+
 - **Cuts an opening where placed**: doors and windows cut their hole in the wall
   you place them on.
 - **Always faces the camera**: flat figures (people, trees) turn to face you.
