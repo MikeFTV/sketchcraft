@@ -6,17 +6,23 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-11-30
+
+The Modeler: mesh tools (select loops and rings, Insert Loop, Inset, Knife, merge and dissolve), Four Views,
+workspace tabs with panels for their job (Model, Design), one-click Blender renders, and plugins that can take a
+file or download from the sites they name, starting with Map region.
+
 ### Added
-- **Map region plugin: a real place from OpenStreetMap.** **Plugins › Map region…**: paste a latitude and longitude,
-  pick 50 m to 1 km across, and get buildings at their heights (OpenStreetMap's height, else floors × 3 m, else a
-  guess), courtyards cut out, roads and paths as strips by type, water and green areas, each on its own tag. With a
-  location from **Model › Add location** it starts there and sits on that terrain, lined up with its map. Downloads
-  from overpass-api.de only (retrying once when it's busy, waiting up to two minutes for a busy city centre), cached
-  for a month. **Pick the area on a map**: drag the map under a square, size it, or paste coordinates (decimal or
-  37.7749° N, 122.4194° W); plugin forms get a `region` field for it, section headings, hints under fields and check
-  boxes side by side. Plugin runs no longer reload the whole model after every command (big runs were slowing to a
-  crawl), and a run cut off inside a group leaves you outside it. New engine command `polygons`: many
-  faces in one command. `info` now says where the model is (`location`). Map data © OpenStreetMap contributors. (#362)
+- **Map region plugin: a real place from OpenStreetMap.** **Plugins › Map region…**: drag a map so the square sits over
+  the place you want (or paste coordinates, decimal or 37.7749° N, 122.4194° W), size it from 50 m to 1 km, pick what
+  to bring in, and get buildings at their heights (OpenStreetMap's height, else floors × 3 m, else a guess) with
+  courtyards cut out, roads and paths as strips by type, and water and green areas, each on its own tag. With a
+  location from **Model › Add location** it sits on that terrain, lined up with its map. Downloads from
+  overpass-api.de only (waiting up to two minutes for a busy city centre, retrying once when it's busy), cached for a
+  month. Map data © OpenStreetMap contributors. (#362)
+- **Plugin forms can show a map, section headings and hints.** A `region` field (the map picker above), a `section`
+  heading over a field, a field's hint under it, and check boxes side by side. New engine command `polygons` (many
+  faces in one command), and `info` says where the model is (`location`).
 - **Plugins can take a file you pick, and download from sites they name.** A plugin's form can have a **file** field
   (or call `ctx.pickFile`): your own click opens the chooser, and the plugin gets that file's contents only, never a
   path. A plugin that lists hosts under `"network"` in its plugin.json can download from those (`ctx.fetch`) and
@@ -39,6 +45,11 @@ What changed in each SketchCraft release, newest first. The format follows
   without something picked. Arrange actions and the model's settings are folded away. The paint tools lead its tool
   bar. The **Shape** strip (solids, bevel and round) moves to the Model tab, where modeling lives. Learn: **"The
   Design tab: materials and assets"**. (#353)
+- **Learn: six new demos**: Four Views, a chess board, your own texture, a roulette wheel, Insert Loop, and the
+  Design tab.
+- **SketchCraft in a browser tab.** The engine also builds as WebAssembly and runs in a web worker, so the website's
+  **Try it** page is the real app with no install (no files from your computer beyond what you open, no plugins'
+  downloads, no Blender).
 - **Learn: "Copies that line up: a chess board"**, a lesson on components and Move copies with x3, which also
   says to build a part beside the model (a part drawn on another surface joins it). (#351)
 - **Car model example.** A four-door sedan made of SubD panels (hood, fenders, bumpers, A/B/C-pillars, front and rear
@@ -100,6 +111,10 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ### Changed
 - **SketchCraft opens with Select**, as SketchUp does: a stray click picks something instead of starting a rectangle.
+- **Panels have no colored stripe down their left edge**: the accent shows where it means something (the active
+  tab, the picked tool), not on every panel.
+- **Plugins are quicker on big jobs.** The model on screen follows a plugin's work without being reloaded after every
+  one of its commands, and a plugin run that's cut off inside a group leaves you outside it.
 
 ### Fixed
 - **Push/Pull from straight above**: a typed distance goes toward you (up for a face on the ground) every time;
@@ -1344,7 +1359,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.13...HEAD
+[0.3.13]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.9...v0.3.10
