@@ -48,19 +48,26 @@ impl Engine {
                     bail!("polygons takes at most 20000 items");
                 }
                 let mut failed = 0;
-                let faces: Vec<Value> = items
-                    .into_iter()
-                    .map(|points| {
-                        let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
-                        match m.add_polygon(&pts) {
-                            Ok(f) => json!(f),
-                            Err(_) => {
-                                failed += 1;
-                                Value::Null
-                            }
+                // one lookup for the whole command (vertices, edges and nearby faces), so thousands of items cost
+                // little more than one; a cut face changes what it knows, so it starts over then
+                let mut look = crate::model::Lookup::with_faces();
+                let mut faces: Vec<Value> = Vec::with_capacity(items.len());
+                for (k, points) in items.into_iter().enumerate() {
+                    if k % 64 == 0 {
+                        m.check_deadline()?;
+                    }
+                    let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
+                    match m.add_polygon_with(&pts, &mut look) {
+                        Ok(f) => faces.push(json!(f)),
+                        Err(_) => {
+                            failed += 1;
+                            faces.push(Value::Null);
                         }
-                    })
-                    .collect();
+                    }
+                    if look.stale {
+                        look = crate::model::Lookup::with_faces();
+                    }
+                }
                 json!({"faces": faces, "failed": failed})
             }
             Command::Line { points } => {

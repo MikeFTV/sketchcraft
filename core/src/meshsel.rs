@@ -227,6 +227,10 @@ impl Model {
         let face_verts = |f: Id| -> Vec<Id> { self.faces[&f].loops().flatten().copied().collect() };
         let topo_of_v = |v: Id| -> &Topo { &topos[&self.vertices[&v].group] };
         for _ in 0..steps.max(1) {
+            // each step is a pass over the whole selection: stop at the clock, and once a step changes nothing (more
+            // steps can't either)
+            self.check_deadline()?;
+            let sizes = (faces.len(), edges.len(), verts.len());
             if !faces.is_empty() {
                 let pts: BTreeSet<Id> = faces.iter().flat_map(|&f| face_verts(f)).collect();
                 faces = if shrink {
@@ -252,6 +256,9 @@ impl Model {
                 } else {
                     verts.iter().flat_map(|&v| topo_of_v(v).edges_at(v).iter().map(move |&e| other(v, e))).chain(verts.iter().copied()).collect()
                 };
+            }
+            if sizes == (faces.len(), edges.len(), verts.len()) {
+                break;
             }
         }
         Ok((faces.into_iter().collect(), edges.into_iter().collect(), verts.into_iter().collect()))

@@ -605,6 +605,8 @@ impl Model {
         self.keep_sound(false, |m| {
             let (mut done, mut left) = (0, 0);
             for &id in ids {
+                // an agent's or plugin's clock: each pick can cost a pass over every edge
+                m.check_deadline()?;
                 if let Some(e) = m.edges.get(&id).cloned() {
                     let fs = m.faces_using_edge(e.a, e.b);
                     let flat = fs.len() == 2 && m.normal(fs[0]).dot(m.normal(fs[1])) > 1.0 - 1e-9 && {
@@ -680,7 +682,12 @@ impl Model {
             bail!("knife points are numbers");
         }
         // each point's faces, worked out before anything is cut
-        let on: Vec<Vec<Id>> = points.iter().map(|&p| self.faces_at(p)).collect();
+        let mut on: Vec<Vec<Id>> = Vec::with_capacity(points.len());
+        for &p in points {
+            // each point is a look at every face: stop at the clock
+            self.check_deadline()?;
+            on.push(self.faces_at(p));
+        }
         for (i, f) in on.iter().enumerate() {
             if f.is_empty() {
                 bail!("knife point {} ({:.3}, {:.3}, {:.3}) isn't on a face", i + 1, points[i].x, points[i].y, points[i].z);
@@ -722,13 +729,17 @@ impl Model {
             let g = self.active_group;
             let fids: Vec<Id> = self.faces.iter().filter(|(_, f)| f.group == g && !f.hidden).map(|(&k, _)| k).collect();
             for &(p, q) in &path {
+                self.check_deadline()?;
                 let along = q - p;
                 let n = along.cross(dir);
                 if n.length() < 1e-12 {
                     continue;
                 }
                 let u = along.normalize();
-                for &f in &fids {
+                for (k, &f) in fids.iter().enumerate() {
+                    if k % 256 == 0 {
+                        self.check_deadline()?;
+                    }
                     for (s, t) in self.sweep_cut(f, p, n.normalize(), u, along.length()) {
                         if !path.iter().any(|&(a, b)| (a.distance(s) < 1e-7 && b.distance(t) < 1e-7) || (a.distance(t) < 1e-7 && b.distance(s) < 1e-7)) {
                             extra.push((s, t));

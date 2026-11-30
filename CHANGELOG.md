@@ -137,6 +137,9 @@ file or download from the sites they name, starting with Map region.
 - **Zoom Extents shows loose lines too.** A line with no face near it (a path for Follow Me, a sketch) could end up
   off-screen after Zoom Extents, which only looked at faces. Lines now count, for the whole model and for a selection.
 
+### Security
+- Hardening for 0.3.13.
+
 ## [0.3.12] - 2026-11-28
 
 ### Added

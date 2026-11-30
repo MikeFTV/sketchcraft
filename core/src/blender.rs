@@ -111,14 +111,12 @@ pub struct Setup<'a> {
     pub extra: serde_json::Value,
 }
 
-static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// Write the model, the scene and the script to a new folder, and start Blender on them.
 pub fn start(s: Setup) -> Result<Job> {
-    let n = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("sketchcraft-blender-{}-{n}", crate::par::process_id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).with_context(|| format!("couldn't make a folder for the render in {}", dir.display()))?;
+    // a new folder only this user can open, with a name nobody can guess (the script put in it is run by Blender); it
+    // is removed again if the start fails, and by the Job when the render is over
+    let tmp = crate::safety::TempDir::new("sketchcraft-blender").with_context(|| "couldn't make a folder for the render")?;
+    let dir = tmp.path().to_path_buf();
     let glb = dir.join("model.glb");
     let png = dir.join("render.png");
     let blend = dir.join("scene.blend");
@@ -160,6 +158,8 @@ pub fn start(s: Setup) -> Result<Job> {
             }
         });
     }
+    // the Job owns the folder from here (its Drop removes it)
+    tmp.keep();
     Ok(Job { child, dir, png, blend, progress, started: crate::clock::Instant::now(), ended: None })
 }
 

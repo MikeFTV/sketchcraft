@@ -46,15 +46,15 @@ pub fn kill_all() {
     }
 }
 
-fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+fn drain(mut r: impl Read + Send + 'static, keep_at_most: usize) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let (mut keep, mut buf) = (Vec::new(), [0u8; 8192]);
         while let Ok(n) = r.read(&mut buf) {
             if n == 0 {
                 break;
             }
-            if keep.len() < KEEP {
-                keep.extend_from_slice(&buf[..n.min(KEEP - keep.len())]);
+            if keep.len() < keep_at_most {
+                keep.extend_from_slice(&buf[..n.min(keep_at_most - keep.len())]);
             }
         }
         keep
@@ -63,7 +63,14 @@ fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> 
 
 /// Run `c` for at most `limit`. On time-out the helper and its whole process tree are killed and the
 /// error says so (`ErrorKind::TimedOut`). Nothing is read from the keyboard.
-pub fn run(mut c: Command, limit: Duration) -> std::io::Result<Output> {
+pub fn run(c: Command, limit: Duration) -> std::io::Result<Output> {
+    run_keeping(c, limit, KEEP)
+}
+
+/// `run`, keeping up to `keep` bytes of each output stream instead of 1 MiB. For a helper whose output IS the result
+/// (a download): the caller sets the bound it can accept and treats output that reaches it as too big, so a cut copy is
+/// never taken for a whole one.
+pub fn run_keeping(mut c: Command, limit: Duration, keep: usize) -> std::io::Result<Output> {
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     {
@@ -73,8 +80,8 @@ pub fn run(mut c: Command, limit: Duration) -> std::io::Result<Output> {
     let mut child = c.spawn()?;
     let pid = child.id();
     running().push(pid);
-    let out = child.stdout.take().map(drain);
-    let err = child.stderr.take().map(drain);
+    let out = child.stdout.take().map(|r| drain(r, keep));
+    let err = child.stderr.take().map(|r| drain(r, keep.min(KEEP)));
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -119,6 +126,18 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(10));
         assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
         assert!(running().is_empty());
+    }
+
+    #[test]
+    fn a_helper_may_keep_more_than_the_usual_limit() {
+        // 3 MiB of output: `run` keeps the first MiB, `run_keeping` all of it
+        let say = || {
+            let mut c = Command::new("sh");
+            c.args(["-c", "head -c 3145728 /dev/zero"]);
+            c
+        };
+        assert_eq!(run(say(), Duration::from_secs(20)).unwrap().stdout.len(), KEEP);
+        assert_eq!(run_keeping(say(), Duration::from_secs(20), 4 << 20).unwrap().stdout.len(), 3 << 20);
     }
 
     #[test]
