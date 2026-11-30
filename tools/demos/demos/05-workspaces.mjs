@@ -4,7 +4,7 @@ export default {
   name: 'workspaces',
   title: 'Workspaces',
   topic: 'Basics',
-  about: 'Model, Arch, Design and Previz arrange the tools for the job: walls and plans, solids, scenes and renders.',
+  about: 'Model, Arch, Design and Previz arrange the app for the job: solids, walls and plans, materials, scenes and renders.',
   setup: townhouse,
   async steps(h) {
     const { page } = h;
@@ -14,7 +14,7 @@ export default {
     await h.caption('Arch: walls, stairs and roofs, plans by floor, blueprints');
     await h.click(page.locator('.ws-strip button', { hasText: 'Upper' }), { after: 1500 });
     await h.click(page.locator('.ws-strip button', { hasText: '3D' }));
-    await h.caption('Design: solids, bevels and rounds');
+    await h.caption('Design: colours, finishes, textures and the Library');
     await h.click(page.getByRole('tab', { name: 'Design' }));
     await h.caption('Previz: scenes, sun and photoreal renders');
     await h.click(page.getByRole('tab', { name: 'Previz' }));

@@ -110,9 +110,11 @@ export const WORKSPACES: Workspace[] = [
   {
     id: "design",
     name: "Design",
-    blurb: "Products and furniture: solids, booleans, bevels and rounds, exact sizes.",
-    tools: [["select"], ["line", "arc", "spline", "rect", "circle", "polygon"], ["push", "offset", "followme"], ["move", "rotate", "scale"], ["tape", "dimension", "paint", "erase"], NAV],
-    leftTab: "outliner",
+    blurb: "Materials and assets: colours, finishes and textures, placing pictures and UVs, with the Library at hand.",
+    // a materials studio: the painting tools up front, a few shaping tools for touch-ups
+    tools: [["select"], ["paint", "vpaint", "tpaint"], ["line", "rect", "circle", "push", "offset"], ["move", "rotate", "scale"], ["tape", "dimension", "erase"], NAV],
+    // the Library (components, prebuilt parts, the model's textures) on the left; Fill, Finish, Textures and UVs on the right
+    leftTab: "library",
     showLeft: true,
     showRight: true,
     dock: "left",

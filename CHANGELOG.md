@@ -16,6 +16,13 @@ What changed in each SketchCraft release, newest first. The format follows
   size along X, Y and Z (type a value and Enter to move or stretch it), turn by degrees, flip along an axis, and SubD
   smoothness for a SubD object. Below are the modeling actions and the **Layers** (tags); paint and textures are
   folded away. The other tabs keep their panels for now. (#353)
+- **The Design tab is a materials studio.** The **Library** opens on the left (components, prebuilt parts, and now
+  the model's own **textures**: click one to paint the picked faces, or to pick up the Paint Bucket with it). The
+  right panel gives the room to **Fill**, **Finish** and **Textures**, then **Placing the texture** (Position,
+  Project, New paint texture) and **UVs** (the UV editor, Export texture, a checker on unwrapped faces), with or
+  without something picked. Arrange actions and the model's settings are folded away. The paint tools lead its tool
+  bar. The **Shape** strip (solids, bevel and round) moves to the Model tab, where modeling lives. Learn: **"The
+  Design tab: materials and assets"**. (#353)
 - **Learn: "Copies that line up: a chess board"**, a lesson on components and Move copies with x3, which also
   says to build a part beside the model (a part drawn on another surface joins it). (#351)
 - **Car model example.** A four-door sedan made of SubD panels (hood, fenders, bumpers, A/B/C-pillars, front and rear

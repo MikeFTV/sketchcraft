@@ -50,7 +50,22 @@ interface LibEntry {
   collection: string;
 }
 
-export function Library({ scene, place, placing, run, onToast }: { scene: Scene; place: (k: string | null) => void; placing: string | null; run: Run; onToast: (t: string, bad?: boolean) => void }) {
+export function Library({
+  scene,
+  place,
+  placing,
+  run,
+  onToast,
+  textures,
+}: {
+  scene: Scene;
+  place: (k: string | null) => void;
+  placing: string | null;
+  run: Run;
+  onToast: (t: string, bad?: boolean) => void;
+  /** the model's textures as tiles too (the Design workspace): which one the paint bucket holds, and picking one */
+  textures?: { chosen: string | null; choose: (name: string) => void };
+}) {
   const { t } = useLocale();
   const [q, setQ] = useState("");
   const [lib, setLib] = useState<{ dir: string; entries: LibEntry[] } | null>(null);
@@ -82,6 +97,8 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
 
   // the texturing test set: found by name or by the collection name
   const setItems = TEXTURING_SET.filter((m) => match(t(`texset.${m.key}`)) || match(t("texset.title")));
+
+  const texTiles = textures ? scene.materials.filter((m) => m.texture && match(m.name)) : [];
 
   const tile = (key: string, name: string, thumbKey: string, req: Record<string, unknown>, title: string, extra?: React.ReactNode) => (
     <div key={key} className={`tile comp ${placing === key ? "on" : ""}`} title={title}>
@@ -148,6 +165,30 @@ export function Library({ scene, place, placing, run, onToast }: { scene: Scene;
         <p className="hint-text">{q ? t("library.noMatch") : t("library.emptyModel")}</p>
       )}
       {parts > 0 && !q && <p className="hint-text">{t("library.parts").replace("{n}", () => String(String(parts)))}</p>}
+
+      {textures && (
+        <>
+          <div className="section-title sub">
+            <span>{t("materials.textures")}</span>
+          </div>
+          {texTiles.length ? (
+            <div className="tiles">
+              {texTiles.map((m) => (
+                <div key={m.name} className={`tile comp ${textures.chosen === m.name ? "on" : ""}`} title={t("library.textureTip").replace("{name}", () => m.name)}>
+                  <button className="tile-hit" onClick={() => textures.choose(m.name)}>
+                    <span className="tile-art thumb-art">
+                      <img className="thumb" src={m.texture!.data} alt="" draggable={false} />
+                    </span>
+                    <span className="tile-name">{m.name}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="hint-text">{q ? t("library.noMatch") : t("library.noTextures")}</p>
+          )}
+        </>
+      )}
 
       <div className="section-title sub row-between">
         <span>{t("library.mine")}</span>

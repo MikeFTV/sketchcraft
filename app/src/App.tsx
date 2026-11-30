@@ -20,6 +20,7 @@ import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
 import { ModelPanel } from "./modelpanel";
+import { DesignPanel } from "./designpanel";
 import { RenderDialog } from "./renderdialog";
 import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
@@ -1116,6 +1117,20 @@ function ModelingApp() {
     <Library
       scene={scene}
       placing={placing}
+      // Design's Library carries the model's textures too: a click paints the picked faces, or picks up the paint bucket
+      textures={
+        wsId === "design"
+          ? {
+              chosen: paintMaterial,
+              choose: (n) => {
+                setPaintMaterial(n);
+                const ids = [...sel.faces, ...sel.groups];
+                if (ids.length) void run({ cmd: "paint", ids, material: n });
+                else chooseTool("paint");
+              },
+            }
+          : undefined
+      }
       run={run}
       onToast={say}
       place={(k) => {
@@ -1184,6 +1199,40 @@ function ModelingApp() {
       </button>
     </div>
   );
+  // the model's own numbers and view style, shown when nothing is picked
+  const documentSection = (
+    <>
+      <div className="section">
+        <div className="section-title">{tr("app.document")}</div>
+        <div className="kv">
+          <span>{tr("app.faces")}</span>
+          <b>{scene?.faces.length ?? 0}</b>
+          <span>{tr("app.groups")}</span>
+          <b>{scene?.groups.length ?? 0}</b>
+          <span>{tr("app.components")}</span>
+          <b>{scene?.instances.length ?? 0}</b>
+          <span>{tr("app.units")}</span>
+          <select className="units-select" value={scene?.units || "m"} onChange={(e) => run({ cmd: "units", units: e.target.value })}>
+            {UNIT_OPTIONS.map((u) => (
+              <option key={u.id} value={u.id}>
+                {tr(`units.${u.id}`)}
+              </option>
+            ))}
+          </select>
+          <span title={tr("app.scaleFigureTip")}>{tr("app.scaleFigure")}</span>
+          <select className="units-select" value={figure} onChange={(e) => setFigure(e.target.value as FigureChoice)} title={tr("app.scaleFigureSel")}>
+            <option value="person">{tr("app.figure.person")}</option>
+            <option value="beaver">{tr("app.figure.beaver")}</option>
+            <option value="none">{tr("app.figure.none")}</option>
+          </select>
+        </div>
+      </div>
+      <div className="section">
+        <div className="section-title">{tr("menu.style")}</div>
+        {styleControls}
+      </div>
+    </>
+  );
   const inspector = (
     <>
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
@@ -1207,41 +1256,26 @@ function ModelingApp() {
             component={<ComponentSettings scene={scene} sel={sel} run={run} help={false} />}
           />
         )}
-        {scene && wsId !== "model" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
-        {selCount === 0 && (
-          <div className="section">
-            <div className="section-title">{tr("app.document")}</div>
-            <div className="kv">
-              <span>{tr("app.faces")}</span>
-              <b>{scene?.faces.length ?? 0}</b>
-              <span>{tr("app.groups")}</span>
-              <b>{scene?.groups.length ?? 0}</b>
-              <span>{tr("app.components")}</span>
-              <b>{scene?.instances.length ?? 0}</b>
-              <span>{tr("app.units")}</span>
-              <select className="units-select" value={scene?.units || "m"} onChange={(e) => run({ cmd: "units", units: e.target.value })}>
-                {UNIT_OPTIONS.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {tr(`units.${u.id}`)}
-                  </option>
-                ))}
-              </select>
-              <span title={tr("app.scaleFigureTip")}>{tr("app.scaleFigure")}</span>
-              <select className="units-select" value={figure} onChange={(e) => setFigure(e.target.value as FigureChoice)} title={tr("app.scaleFigureSel")}>
-                <option value="person">{tr("app.figure.person")}</option>
-                <option value="beaver">{tr("app.figure.beaver")}</option>
-                <option value="none">{tr("app.figure.none")}</option>
-              </select>
-            </div>
-          </div>
+        {scene && wsId === "design" && (
+          <DesignPanel
+            picked={selCount}
+            header={<EntityInfo scene={scene} sel={sel} run={run} modeling />}
+            fill={paintSwatches}
+            materials={texturesPanel}
+            actions={arrangeButtons}
+            checker={!!styles.checker}
+            setChecker={(on) => setStyles((s) => ({ ...s, checker: on }))}
+            onPosition={askPosition}
+            onProject={askProjection}
+            onUv={askUv}
+            onNewPaint={askNewPaintTexture}
+            onExport={askExportTexture}
+            more={selCount === 0 ? documentSection : undefined}
+          />
         )}
-        {selCount === 0 && (
-          <div className="section">
-            <div className="section-title">{tr("menu.style")}</div>
-            {styleControls}
-          </div>
-        )}
-        {!(wsId === "model" && selCount > 0) && (
+        {scene && wsId !== "model" && wsId !== "design" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
+        {selCount === 0 && wsId !== "design" && documentSection}
+        {wsId !== "design" && !(wsId === "model" && selCount > 0) && (
           <>
             <div className="section">
               <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
@@ -1250,7 +1284,7 @@ function ModelingApp() {
             {texturesPanel}
           </>
         )}
-        {selCount > 0 && wsId !== "model" && (
+        {selCount > 0 && wsId !== "model" && wsId !== "design" && (
           <div className="section">
             <div className="section-title">{tr("app.arrange")}</div>
             {arrangeButtons}
