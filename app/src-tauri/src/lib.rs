@@ -28,6 +28,17 @@ struct App(Mutex<Live>);
 #[cfg(desktop)]
 struct HandoffGuard(handoff::Listener);
 
+/// The app is about to exit or relaunch (the updater calls this before it spawns the new process): stop handing off, so
+/// the new process never hands its file to the instance that is leaving.
+#[tauri::command]
+fn handoff_close(app: tauri::AppHandle) {
+    #[cfg(desktop)]
+    if let Some(g) = app.try_state::<HandoffGuard>() {
+        g.0.close();
+    }
+    let _ = app;
+}
+
 /// .sketchcraft files the system asked this app to open (a double-click in Explorer or Finder, "Open with", a second
 /// launch) that the page has not taken yet. The page opens them with File > Open's own path (#377).
 #[derive(Default)]
@@ -359,7 +370,7 @@ pub fn run() {
     // a second launch (double-clicking another file while SketchCraft is open) hands its file to the running one and
     // exits, instead of starting a second engine on the same live file; if that fails it starts normally (handoff.rs)
     #[cfg(desktop)]
-    let endpoint = handoff::endpoint_dir();
+    let endpoint = handoff::endpoint_for(handoff::endpoint_dir(), std::env::var_os("SKETCHCRAFT_DOC").as_deref(), &sketchcraft::live::default_doc());
     #[cfg(desktop)]
     if let Some(dir) = &endpoint {
         let cwd = std::env::current_dir().unwrap_or_default();
@@ -414,7 +425,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, spacemouse_enable, spacemouse_status])
+        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, spacemouse_enable, spacemouse_status])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {
@@ -430,7 +441,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 #[cfg(desktop)]
                 if let Some(g) = app.try_state::<HandoffGuard>() {
-                    g.0.cleanup();
+                    g.0.close();
                 }
                 sketchcraft::helper::kill_all();
             }

@@ -3,24 +3,35 @@
 //! second engine on the same live file.
 //!
 //! The listener is a local endpoint that any program on the machine can reach, so its input is untrusted:
-//!   * loopback only, and every message must carry a secret token that is in a file only this user can read;
-//!   * messages are capped at 8 KiB and must arrive within a couple of seconds, one connection at a time;
+//!   * loopback only; a connection must open with the protocol magic within a short budget or it is dropped, and
+//!     connections are served on a small, capped set of short-lived threads, so idle sockets can't block a real hand-off;
+//!   * the token (in a file only this user can read) never crosses the wire: the client sends a nonce, the server
+//!     answers with an HMAC of it that only a token holder can make, the client checks that, and only then does it send
+//!     its own HMAC proof and the file;
+//!   * messages are capped at 8 KiB and must arrive within a second or so;
 //!   * the only thing a message can do is name an existing .sketchcraft file for the page to open with File > Open's
-//!     own path (or ask for the window to come forward). Nothing is run, and nothing is read here.
-//! A second launch that finds no file, a dead port, a wrong token or no answer just starts normally.
+//!     own path (or ask for the window to come forward). Nothing is run, and nothing is read here;
+//!   * the endpoint file is per document (see `endpoint_file`), and a listener that is closing answers BUSY.
+//! A second launch that finds no file, a dead port, an unverified server, a refusal or no answer just starts normally.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const MAGIC: &str = "SKETCHCRAFT-OPEN-1";
 const MAX_MESSAGE: usize = 8 * 1024;
-/// How long a client gets to send its message, in all.
-const READ_BUDGET: Duration = Duration::from_millis(1500);
+/// How long a new connection gets to show the protocol header (the magic and a nonce).
+const HEADER_BUDGET: Duration = Duration::from_millis(400);
+/// How long it then gets to send its proof, and its whole message.
+const PROOF_BUDGET: Duration = Duration::from_millis(400);
+const BODY_BUDGET: Duration = Duration::from_millis(1000);
 /// How long a second launch waits to connect and to hear back before it starts normally.
 const CLIENT_BUDGET: Duration = Duration::from_millis(1500);
-const FILE_NAME: &str = "instance.endpoint";
+/// At most this many connections are handled at once; more are dropped on arrival.
+const MAX_CONNECTIONS: usize = 64;
 
 #[derive(Debug, PartialEq)]
 pub enum Reject {
@@ -52,14 +63,71 @@ pub fn endpoint_dir() -> Option<PathBuf> {
     env("XDG_RUNTIME_DIR").map(|d| d.join(ID)).or_else(|| env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join(ID)))
 }
 
+/// The endpoint file for one document: a hash of the document's canonical path is in the name, so a launch for another
+/// document never meets, or overwrites, this one's instance.
+pub fn endpoint_file(dir: &Path, doc: &Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let canon = doc.parent().and_then(|p| p.canonicalize().ok()).zip(doc.file_name()).map(|(p, n)| p.join(n)).unwrap_or_else(|| doc.to_path_buf());
+    let h = Sha256::digest(canon.to_string_lossy().as_bytes());
+    let hex: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    dir.join(format!("instance-{hex}.endpoint"))
+}
+
+/// Where this launch hands off, if anywhere. A launch with `SKETCHCRAFT_DOC` set (a dev, test or scratch profile) never
+/// hands off to, or advertises itself as, the person's real app.
+pub fn endpoint_for(dir: Option<PathBuf>, doc_env: Option<&std::ffi::OsStr>, doc: &Path) -> Option<PathBuf> {
+    if doc_env.is_some() {
+        return None;
+    }
+    dir.map(|d| endpoint_file(&d, doc))
+}
+
 /// The path a launch argument names, made absolute against the launching process's own working folder.
 pub fn resolve(arg: &str, cwd: &Path) -> PathBuf {
     let p = Path::new(arg);
     if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) }
 }
 
-pub fn encode(token: &str, request: Option<&Path>) -> String {
-    format!("{MAGIC}\n{token}\n{}", request.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default())
+/// HMAC-SHA256 (RFC 2104) over the sha2 crate the app already depends on. Hex output.
+fn hmac_hex(key: &[u8], msg: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha256::new();
+    inner.update(k.map(|b| b ^ 0x36));
+    inner.update(msg);
+    let mut outer = Sha256::new();
+    outer.update(k.map(|b| b ^ 0x5c));
+    outer.update(inner.finalize());
+    outer.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The server's proof that it knows the token: the client checks it before it sends anything.
+fn server_proof(token: &str, client_nonce: &str) -> String {
+    hmac_hex(token.as_bytes(), format!("server\n{client_nonce}").as_bytes())
+}
+
+/// The client's proof of the token, bound to the server's fresh nonce (so it can't be replayed).
+fn client_proof(token: &str, server_nonce: &str) -> String {
+    hmac_hex(token.as_bytes(), format!("client\n{server_nonce}").as_bytes())
+}
+
+fn nonce_ok(n: &str) -> bool {
+    n.len() == 32 && n.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The first message, client to server: the magic, then a fresh nonce. The token is never sent.
+fn hello(nonce: &str) -> String {
+    format!("{MAGIC}\n{nonce}\n")
+}
+
+/// The second message, client to server, once the server has proved itself: the proof, then the file (or nothing).
+pub fn encode(proof: &str, request: Option<&Path>) -> String {
+    format!("{proof}\n{}", request.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
 fn same_secret(a: &[u8], b: &[u8]) -> bool {
@@ -69,18 +137,16 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Check a received message against the token. Only an absolute path to an existing .sketchcraft file is accepted.
-pub fn parse(msg: &[u8], token: &str) -> Result<Request, Reject> {
+/// Check a received second message against the token and the nonce this connection's server chose. Only an absolute
+/// path to an existing .sketchcraft file is accepted.
+pub fn parse(msg: &[u8], token: &str, server_nonce: &str) -> Result<Request, Reject> {
     if msg.len() > MAX_MESSAGE {
         return Err(Reject::Oversize);
     }
     let text = std::str::from_utf8(msg).map_err(|_| Reject::Malformed)?;
-    let mut parts = text.splitn(3, '\n');
-    if parts.next() != Some(MAGIC) {
-        return Err(Reject::Malformed);
-    }
+    let mut parts = text.splitn(2, '\n');
     let (Some(sent), Some(path)) = (parts.next(), parts.next()) else { return Err(Reject::Malformed) };
-    if !same_secret(sent.as_bytes(), token.as_bytes()) {
+    if !same_secret(sent.as_bytes(), client_proof(token, server_nonce).as_bytes()) {
         return Err(Reject::BadToken);
     }
     if path.is_empty() {
@@ -114,6 +180,10 @@ fn new_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn new_nonce() -> String {
+    new_token()[..32].to_string()
+}
+
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -132,10 +202,13 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     f.write_all(text.as_bytes())
 }
 
-/// The running listener. Dropping it removes the endpoint file (if it is still this instance's).
+/// The running listener. `close` (or dropping it) stops it accepting and removes the endpoint file (if it is still
+/// this instance's).
 pub struct Listener {
     file: PathBuf,
     token: String,
+    port: u16,
+    stop: Arc<AtomicBool>,
 }
 
 impl Listener {
@@ -145,70 +218,177 @@ impl Listener {
             let _ = std::fs::remove_file(&self.file);
         }
     }
+
+    /// Stop handing off: remove the endpoint file, answer BUSY to anything in flight and close the port. Call it before
+    /// a relaunch spawns the new process, so the new one never hands its file to the instance that is leaving.
+    pub fn close(&self) {
+        self.cleanup();
+        if !self.stop.swap(true, Ordering::SeqCst) && self.port != 0 {
+            // wake the accept loop so it sees the flag and drops the port
+            let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)), Duration::from_millis(200));
+        }
+    }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.cleanup();
+        self.close();
     }
 }
 
-/// Listen for second launches. `on_request` runs on the listener's thread for each valid message. Returns None if the
-/// endpoint can't be set up (the app then simply has no hand-off).
-pub fn listen(dir: &Path, on_request: impl Fn(Request) + Send + 'static) -> Option<Listener> {
-    std::fs::create_dir_all(dir).ok()?;
+/// Listen for second launches, advertised in the endpoint file `file`. `on_request` runs on a connection thread for
+/// each valid message. Returns None if the endpoint can't be set up (the app then simply has no hand-off).
+pub fn listen(file: &Path, on_request: impl Fn(Request) + Send + Sync + 'static) -> Option<Listener> {
+    std::fs::create_dir_all(file.parent()?).ok()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
     let port = listener.local_addr().ok()?.port();
     let token = new_token();
-    let file = dir.join(FILE_NAME);
     // a stale file from a crash is simply replaced
-    write_private(&file, &format!("{port}\n{token}\n")).ok()?;
-    let tok = token.clone();
+    write_private(file, &format!("{port}\n{token}\n")).ok()?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tok, flag) = (token.clone(), stop.clone());
+    let on_request = Arc::new(on_request);
+    let active = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
         for conn in listener.incoming() {
-            let Ok(mut s) = conn else { continue };
+            if flag.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok(s) = conn else { continue };
             if !s.peer_addr().is_ok_and(|a| a.ip().is_loopback()) {
                 continue;
             }
-            // one connection at a time, each on a short clock
-            let reply = match read_message(&mut s).and_then(|m| parse(&m, &tok)) {
-                Ok(req) => {
-                    on_request(req);
-                    "OK"
-                }
-                Err(_) => "NO",
-            };
-            let _ = s.write_all(reply.as_bytes());
+            if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                active.fetch_sub(1, Ordering::SeqCst);
+                continue;
+            }
+            let (tok, flag, on_request, active) = (tok.clone(), flag.clone(), on_request.clone(), active.clone());
+            std::thread::spawn(move || {
+                serve(s, &tok, &flag, &*on_request);
+                active.fetch_sub(1, Ordering::SeqCst);
+            });
         }
     });
-    Some(Listener { file, token })
+    Some(Listener { file: file.to_path_buf(), token, port, stop })
 }
 
-fn read_message(s: &mut TcpStream) -> Result<Vec<u8>, Reject> {
-    let start = Instant::now();
-    let mut buf = Vec::new();
+#[derive(PartialEq)]
+enum ReadEnd {
+    Done,
+    Eof,
+    Fail,
+}
+
+/// Read from `s` into `buf` until `done(buf)` says so, the peer closes (Eof), or `deadline` passes (Fail, as do errors
+/// and oversize).
+fn read_until(s: &mut TcpStream, buf: &mut Vec<u8>, deadline: Instant, done: impl Fn(&[u8]) -> bool) -> ReadEnd {
     let mut chunk = [0u8; 1024];
     loop {
-        let left = READ_BUDGET.checked_sub(start.elapsed()).ok_or(Reject::Malformed)?;
-        s.set_read_timeout(Some(left.max(Duration::from_millis(1)))).map_err(|_| Reject::Malformed)?;
+        if done(buf) {
+            return ReadEnd::Done;
+        }
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else { return ReadEnd::Fail };
+        if s.set_read_timeout(Some(left.max(Duration::from_millis(1)))).is_err() {
+            return ReadEnd::Fail;
+        }
         match s.read(&mut chunk) {
-            Ok(0) => return Ok(buf),
+            Ok(0) => return ReadEnd::Eof,
             Ok(n) => {
                 buf.extend_from_slice(&chunk[..n]);
                 if buf.len() > MAX_MESSAGE {
-                    return Err(Reject::Oversize);
+                    return ReadEnd::Fail;
                 }
             }
-            Err(_) => return Err(Reject::Malformed),
+            Err(_) => return ReadEnd::Fail,
         }
     }
 }
 
+/// Could `got` be the start of a valid header (the magic, a newline, then hex digits)?
+fn header_prefix_ok(got: &[u8]) -> bool {
+    let want = hello(&"0".repeat(32));
+    let fixed = MAGIC.len() + 1;
+    got.iter().enumerate().take(want.len()).all(|(i, b)| if i < fixed { *b == want.as_bytes()[i] } else if i == want.len() - 1 { *b == b'\n' } else { b.is_ascii_hexdigit() })
+}
+
+/// One connection. Anything that does not open with the magic is refused as soon as its first bytes show it.
+fn serve(mut s: TcpStream, token: &str, stopping: &AtomicBool, on_request: &dyn Fn(Request)) {
+    let header_len = hello(&"0".repeat(32)).len();
+    let mut buf = Vec::new();
+    let t0 = Instant::now();
+    // header: reject on the first wrong byte, never wait out the budget for a stranger
+    let mut chunk = [0u8; 256];
+    while buf.len() < header_len {
+        if !header_prefix_ok(&buf) {
+            let _ = s.write_all(b"NO");
+            return;
+        }
+        let Some(left) = (t0 + HEADER_BUDGET).checked_duration_since(Instant::now()) else { return };
+        if s.set_read_timeout(Some(left.max(Duration::from_millis(1)))).is_err() {
+            return;
+        }
+        match s.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    }
+    if !header_prefix_ok(&buf[..header_len]) {
+        let _ = s.write_all(b"NO");
+        return;
+    }
+    if stopping.load(Ordering::SeqCst) {
+        let _ = s.write_all(b"BUSY\n");
+        return;
+    }
+    let client_nonce = String::from_utf8_lossy(&buf[MAGIC.len() + 1..header_len - 1]).into_owned();
+    let mut body = buf.split_off(header_len);
+    let server_nonce = new_nonce();
+    if s.write_all(format!("HELLO {server_nonce} {}\n", server_proof(token, &client_nonce)).as_bytes()).is_err() {
+        return;
+    }
+    // proof first (a stranger who got this far is dropped after a fraction of a second), then the rest of the message
+    let t1 = Instant::now();
+    if read_until(&mut s, &mut body, t1 + PROOF_BUDGET, |b| b.contains(&b'\n')) == ReadEnd::Fail {
+        let _ = s.write_all(b"NO");
+        return;
+    }
+    let first = body.split(|b| *b == b'\n').next().unwrap_or_default();
+    if !same_secret(first, client_proof(token, &server_nonce).as_bytes()) {
+        let _ = s.write_all(b"NO");
+        return;
+    }
+    let complete = read_until(&mut s, &mut body, t1 + BODY_BUDGET, |_| false) == ReadEnd::Eof;
+    let reply = match if complete { parse(&body, token, &server_nonce) } else { Err(Reject::Malformed) } {
+        Ok(req) if !stopping.load(Ordering::SeqCst) => {
+            on_request(req);
+            "OK"
+        }
+        Ok(_) => "BUSY",
+        Err(_) => "NO",
+    };
+    let _ = s.write_all(reply.as_bytes());
+}
+
+fn read_line(s: &mut TcpStream) -> Option<String> {
+    let mut out = Vec::new();
+    let mut b = [0u8; 1];
+    while out.len() < 200 {
+        match s.read(&mut b) {
+            Ok(1) if b[0] == b'\n' => return String::from_utf8(out).ok(),
+            Ok(1) => out.push(b[0]),
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// A second launch: hand `request` (a file, or None to just focus) to the running instance. True when it answered OK,
-/// and this process should exit. False for any failure, and this process starts normally.
-pub fn forward(dir: &Path, request: Option<&Path>) -> bool {
+/// and this process should exit. False for any failure (including a server that can't prove it knows the token, or one
+/// that is exiting), and this process starts normally. The token and the file are only sent once the server has proved
+/// itself.
+pub fn forward(file: &Path, request: Option<&Path>) -> bool {
     let go = || -> Option<bool> {
-        let text = std::fs::read_to_string(dir.join(FILE_NAME)).ok()?;
+        let text = std::fs::read_to_string(file).ok()?;
         let mut lines = text.lines();
         let port: u16 = lines.next()?.trim().parse().ok()?;
         let token = lines.next()?.trim();
@@ -218,7 +398,15 @@ pub fn forward(dir: &Path, request: Option<&Path>) -> bool {
         let mut s = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), CLIENT_BUDGET).ok()?;
         s.set_write_timeout(Some(CLIENT_BUDGET)).ok()?;
         s.set_read_timeout(Some(CLIENT_BUDGET)).ok()?;
-        s.write_all(encode(token, request).as_bytes()).ok()?;
+        let nonce = new_nonce();
+        s.write_all(hello(&nonce).as_bytes()).ok()?;
+        let line = read_line(&mut s)?;
+        let mut w = line.split(' ');
+        let (Some("HELLO"), Some(server_nonce), Some(proof), None) = (w.next(), w.next(), w.next(), w.next()) else { return None };
+        if !nonce_ok(server_nonce) || !same_secret(proof.as_bytes(), server_proof(token, &nonce).as_bytes()) {
+            return None;
+        }
+        s.write_all(encode(&client_proof(token, server_nonce), request).as_bytes()).ok()?;
         s.shutdown(std::net::Shutdown::Write).ok()?;
         let mut reply = String::new();
         s.take(16).read_to_string(&mut reply).ok()?;
@@ -239,6 +427,29 @@ mod tests {
         d
     }
 
+    fn port_of(file: &Path) -> u16 {
+        std::fs::read_to_string(file).unwrap().lines().next().unwrap().parse().unwrap()
+    }
+
+    /// A client that follows the protocol up to the server's HELLO and returns the stream and the server nonce.
+    fn handshake(port: u16, token: &str) -> (TcpStream, String) {
+        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let n = new_nonce();
+        s.write_all(hello(&n).as_bytes()).unwrap();
+        let line = read_line(&mut s).unwrap();
+        let sn = line.split(' ').nth(1).unwrap().to_string();
+        assert_eq!(line.split(' ').nth(2).unwrap(), server_proof(token, &n));
+        (s, sn)
+    }
+
+    #[test]
+    fn hmac_matches_the_published_test_vectors() {
+        // RFC 4231 test cases 1, 2 and 6 (a key longer than the block)
+        assert_eq!(hmac_hex(&[0x0b; 20], b"Hi There"), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+        assert_eq!(hmac_hex(b"Jefe", b"what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        assert_eq!(hmac_hex(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First"), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+    }
+
     #[test]
     fn a_message_is_checked_before_anything_happens() {
         let d = scratch("parse");
@@ -246,21 +457,25 @@ mod tests {
         std::fs::write(&model, "x").unwrap();
         let txt = d.join("n.txt");
         std::fs::write(&txt, "x").unwrap();
-        let t = "abc123";
-        assert_eq!(parse(encode(t, Some(&model)).as_bytes(), t), Ok(Request::Open(model.clone())));
-        assert_eq!(parse(encode(t, None).as_bytes(), t), Ok(Request::Focus));
-        assert_eq!(parse(encode("other", Some(&model)).as_bytes(), t), Err(Reject::BadToken));
-        assert_eq!(parse(encode("", Some(&model)).as_bytes(), t), Err(Reject::BadToken));
-        assert_eq!(parse(encode(t, Some(&txt)).as_bytes(), t), Err(Reject::NotAModel));
-        assert_eq!(parse(encode(t, Some(&d.join("gone.sketchcraft"))).as_bytes(), t), Err(Reject::NotAModel));
-        assert_eq!(parse(encode(t, Some(&d)).as_bytes(), t), Err(Reject::NotAModel));
-        assert_eq!(parse(format!("{MAGIC}\n{t}\nrel.sketchcraft").as_bytes(), t), Err(Reject::NotAModel));
-        assert_eq!(parse(format!("{MAGIC}\n{t}\n{}\0", model.display()).as_bytes(), t), Err(Reject::NotAModel));
-        assert_eq!(parse(b"hello", t), Err(Reject::Malformed));
-        assert_eq!(parse(format!("{MAGIC}\n{t}").as_bytes(), t), Err(Reject::Malformed));
-        assert_eq!(parse(&[0xff, 0xfe], t), Err(Reject::Malformed));
-        let big = format!("{MAGIC}\n{t}\n{}", "a".repeat(MAX_MESSAGE));
-        assert_eq!(parse(big.as_bytes(), t), Err(Reject::Oversize));
+        let (t, sn) = ("abc123", "00112233445566778899aabbccddeeff");
+        let good = client_proof(t, sn);
+        assert_eq!(parse(encode(&good, Some(&model)).as_bytes(), t, sn), Ok(Request::Open(model.clone())));
+        assert_eq!(parse(encode(&good, None).as_bytes(), t, sn), Ok(Request::Focus));
+        // a proof for another token, another nonce, or none
+        assert_eq!(parse(encode(&client_proof("other", sn), Some(&model)).as_bytes(), t, sn), Err(Reject::BadToken));
+        assert_eq!(parse(encode(&client_proof(t, "ffeeddccbbaa99887766554433221100"), Some(&model)).as_bytes(), t, sn), Err(Reject::BadToken));
+        assert_eq!(parse(encode("", Some(&model)).as_bytes(), t, sn), Err(Reject::BadToken));
+        // the token itself is not a proof
+        assert_eq!(parse(encode(t, Some(&model)).as_bytes(), t, sn), Err(Reject::BadToken));
+        assert_eq!(parse(encode(&good, Some(&txt)).as_bytes(), t, sn), Err(Reject::NotAModel));
+        assert_eq!(parse(encode(&good, Some(&d.join("gone.sketchcraft"))).as_bytes(), t, sn), Err(Reject::NotAModel));
+        assert_eq!(parse(encode(&good, Some(&d)).as_bytes(), t, sn), Err(Reject::NotAModel));
+        assert_eq!(parse(format!("{good}\nrel.sketchcraft").as_bytes(), t, sn), Err(Reject::NotAModel));
+        assert_eq!(parse(format!("{good}\n{}\0", model.display()).as_bytes(), t, sn), Err(Reject::NotAModel));
+        assert_eq!(parse(b"hello", t, sn), Err(Reject::Malformed));
+        assert_eq!(parse(&[0xff, 0xfe], t, sn), Err(Reject::Malformed));
+        let big = format!("{good}\n{}", "a".repeat(MAX_MESSAGE));
+        assert_eq!(parse(big.as_bytes(), t, sn), Err(Reject::Oversize));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -281,35 +496,38 @@ mod tests {
         assert!(!same_secret(b"abc", b"ab"));
         assert_ne!(new_token(), new_token());
         assert_eq!(new_token().len(), 64);
+        assert!(nonce_ok(&new_nonce()));
     }
 
     #[test]
     fn a_second_launch_reaches_the_first_over_loopback() {
         let d = scratch("roundtrip");
+        let file = d.join("instance-test.endpoint");
         let model = d.join("m.sketchcraft");
         std::fs::write(&model, "x").unwrap();
         let txt = d.join("n.txt");
         std::fs::write(&txt, "x").unwrap();
         // no listener yet: nothing to forward to, so the launch starts normally
-        assert!(!forward(&d, Some(&model)));
-        let (tx, rx) = mpsc::channel();
-        let l = listen(&d, move |r| tx.send(r).unwrap()).expect("listens");
+        assert!(!forward(&file, Some(&model)));
+        let (tx, rx) = mpsc::sync_channel(16);
+        let l = listen(&file, move |r| tx.send(r).unwrap()).expect("listens");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(d.join(FILE_NAME)).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        assert!(forward(&d, Some(&model)));
+        assert!(forward(&file, Some(&model)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::Open(model.clone()));
-        assert!(forward(&d, None));
+        assert!(forward(&file, None));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::Focus);
         // a file that isn't a model is refused, and the launch falls back to starting normally
-        assert!(!forward(&d, Some(&txt)));
+        assert!(!forward(&file, Some(&txt)));
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
-        // a wrong token is refused (a program that guessed the port)
-        let port: u16 = std::fs::read_to_string(d.join(FILE_NAME)).unwrap().lines().next().unwrap().parse().unwrap();
-        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-        s.write_all(encode("wrong", Some(&model)).as_bytes()).unwrap();
+        // a wrong proof is refused (a program that guessed the port but not the token)
+        let port = port_of(&file);
+        let token = std::fs::read_to_string(&file).unwrap().lines().nth(1).unwrap().to_string();
+        let (mut s, _sn) = handshake(port, &token);
+        s.write_all(encode(&client_proof("wrong", "00"), Some(&model)).as_bytes()).unwrap();
         s.shutdown(std::net::Shutdown::Write).unwrap();
         let mut r = String::new();
         s.read_to_string(&mut r).unwrap();
@@ -321,36 +539,180 @@ mod tests {
         let mut r = String::new();
         let _ = s.read_to_string(&mut r);
         assert_ne!(r, "OK");
-        assert!(forward(&d, Some(&model)));
+        assert!(forward(&file, Some(&model)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::Open(model.clone()));
         assert!(rx.try_recv().is_err());
         // the file goes with the listener
         drop(l);
-        assert!(!d.join(FILE_NAME).exists());
-        assert!(!forward(&d, Some(&model)));
+        assert!(!file.exists());
+        assert!(!forward(&file, Some(&model)));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
     fn a_stale_file_is_replaced_and_a_dead_port_falls_back() {
         let d = scratch("stale");
+        let file = d.join("instance-test.endpoint");
         let model = d.join("m.sketchcraft");
         std::fs::write(&model, "x").unwrap();
         // left by a crash: a port nobody listens on
         let dead = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
-        std::fs::write(d.join(FILE_NAME), format!("{dead}\nstaletoken\n")).unwrap();
-        assert!(!forward(&d, Some(&model)));
-        std::fs::write(d.join(FILE_NAME), "garbage").unwrap();
-        assert!(!forward(&d, Some(&model)));
-        let (tx, rx) = mpsc::channel();
-        let l = listen(&d, move |r| tx.send(r).unwrap()).unwrap();
-        assert!(forward(&d, Some(&model)));
+        std::fs::write(&file, format!("{dead}\nstaletoken\n")).unwrap();
+        assert!(!forward(&file, Some(&model)));
+        std::fs::write(&file, "garbage").unwrap();
+        assert!(!forward(&file, Some(&model)));
+        let (tx, rx) = mpsc::sync_channel(16);
+        let l = listen(&file, move |r| tx.send(r).unwrap()).unwrap();
+        assert!(forward(&file, Some(&model)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::Open(model));
         // an older instance's cleanup does not remove a newer instance's file
-        let old = Listener { file: d.join(FILE_NAME), token: "not-mine".into() };
+        let old = Listener { file: file.clone(), token: "not-mine".into(), port: 0, stop: Arc::new(AtomicBool::new(false)) };
         drop(old);
-        assert!(d.join(FILE_NAME).exists());
+        assert!(file.exists());
         drop(l);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // L1: idle or hostile connections cannot hold up a real hand-off
+    #[test]
+    fn idle_and_hostile_connections_do_not_block_a_real_handoff() {
+        let d = scratch("idle");
+        let file = d.join("instance-test.endpoint");
+        let model = d.join("m.sketchcraft");
+        std::fs::write(&model, "x").unwrap();
+        let (tx, rx) = mpsc::sync_channel(16);
+        let _l = listen(&file, move |r| tx.send(r).unwrap()).unwrap();
+        let port = port_of(&file);
+        // twenty sockets that connect and say nothing, and some that send half a header and stall
+        let mut idle: Vec<TcpStream> = (0..20).map(|_| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap()).collect();
+        for s in idle.iter_mut().take(5) {
+            s.write_all(b"SKETCHCRAFT-OP").unwrap();
+        }
+        let t = Instant::now();
+        assert!(forward(&file, Some(&model)));
+        assert!(t.elapsed() < Duration::from_millis(300), "took {:?}", t.elapsed());
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::Open(model));
+        // a web page's request is refused on its first bytes, without waiting for it to finish or close
+        let mut web = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        web.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let t = Instant::now();
+        web.write_all(b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut r = String::new();
+        let _ = web.read_to_string(&mut r);
+        assert_eq!(r, "NO");
+        assert!(t.elapsed() < Duration::from_millis(200), "took {:?}", t.elapsed());
+        // idle sockets are dropped on the short header budget, not held for seconds
+        let t = Instant::now();
+        let mut buf = [0u8; 8];
+        idle[10].set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        assert_eq!(idle[10].read(&mut buf).unwrap_or(0), 0);
+        assert!(t.elapsed() < Duration::from_millis(1200), "took {:?}", t.elapsed());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // L2: the client sends nothing secret to a listener that can't prove it knows the token
+    #[test]
+    fn the_client_does_not_send_the_token_or_file_to_an_unverified_listener() {
+        let d = scratch("impostor");
+        let file = d.join("instance-test.endpoint");
+        let model = d.join("m.sketchcraft");
+        std::fs::write(&model, "x").unwrap();
+        let token = "9f".repeat(32);
+        let fake = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        std::fs::write(&file, format!("{}\n{token}\n", fake.local_addr().unwrap().port())).unwrap();
+        // replies: a bare OK, and a HELLO with a made-up proof
+        for reply in ["OK", &format!("HELLO {} {}\n", "ab".repeat(16), "cd".repeat(32))] {
+            let reply = reply.to_string();
+            let f2 = fake.try_clone().unwrap();
+            let h = std::thread::spawn(move || {
+                let (mut s, _) = f2.accept().unwrap();
+                s.set_read_timeout(Some(Duration::from_millis(600))).unwrap();
+                let mut got = Vec::new();
+                let mut b = [0u8; 256];
+                // the client's first message, then our reply, then see whether anything more arrives
+                let _ = s.read(&mut b).map(|n| got.extend_from_slice(&b[..n]));
+                let first = got.len();
+                let _ = s.write_all(reply.as_bytes());
+                while let Ok(n) = s.read(&mut b) {
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&b[..n]);
+                }
+                (got, first)
+            });
+            assert!(!forward(&file, Some(&model)));
+            let (got, first) = h.join().unwrap();
+            let text = String::from_utf8_lossy(&got);
+            assert!(!text.contains(&token), "the token crossed the wire");
+            assert!(!text.contains("m.sketchcraft"), "the path crossed the wire");
+            assert_eq!(got.len(), first, "nothing more is sent after an unverified reply");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Windows relaunch: a closing listener is no instance at all
+    #[test]
+    fn a_closed_listener_is_no_instance_so_a_relaunch_starts() {
+        let d = scratch("close");
+        let file = d.join("instance-test.endpoint");
+        let model = d.join("m.sketchcraft");
+        std::fs::write(&model, "x").unwrap();
+        let (tx, rx) = mpsc::sync_channel(16);
+        let l = listen(&file, move |r| tx.send(r).unwrap()).unwrap();
+        assert!(forward(&file, Some(&model)));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::Open(model.clone()));
+        let port = port_of(&file);
+        let token = std::fs::read_to_string(&file).unwrap().lines().nth(1).unwrap().to_string();
+        // close it (the app is about to relaunch), while the old process is still alive
+        l.close();
+        assert!(!file.exists(), "the endpoint file goes before the new process starts");
+        assert!(!forward(&file, Some(&model)));
+        // even a client that kept the old file's port and token is not served
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::write(&file, format!("{port}\n{token}\n")).unwrap();
+        assert!(!forward(&file, Some(&model)));
+        assert!(rx.try_recv().is_err());
+        // and a connection already in flight when it closes is told BUSY, not OK
+        let stopping = AtomicBool::new(true);
+        let srv = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let p = srv.local_addr().unwrap().port();
+        let mut c = TcpStream::connect((Ipv4Addr::LOCALHOST, p)).unwrap();
+        let (s, _) = srv.accept().unwrap();
+        c.write_all(hello(&new_nonce()).as_bytes()).unwrap();
+        serve(s, &token, &stopping, &|_| panic!("must not run"));
+        let mut r = String::new();
+        c.read_to_string(&mut r).unwrap();
+        assert_eq!(r, "BUSY\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // L3: one endpoint per document, and none for a scratch profile
+    #[test]
+    fn the_endpoint_is_per_document_and_skipped_for_a_scratch_profile() {
+        let d = scratch("perdoc");
+        let a = d.join("a.sketchcraft");
+        let b = d.join("b.sketchcraft");
+        let dir = d.join("ep");
+        assert_eq!(endpoint_file(&dir, &a), endpoint_file(&dir, &a));
+        assert_ne!(endpoint_file(&dir, &a), endpoint_file(&dir, &b));
+        assert_eq!(endpoint_file(&dir, &a).parent().unwrap(), dir);
+        // the same document through a different spelling of its folder is the same endpoint
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        assert_eq!(endpoint_file(&dir, &a), endpoint_file(&dir, &d.join("sub/../a.sketchcraft")));
+        assert_eq!(endpoint_for(Some(dir.clone()), None, &a), Some(endpoint_file(&dir, &a)));
+        // SKETCHCRAFT_DOC set: no hand-off, so it neither forwards to nor overwrites the real app's endpoint
+        assert_eq!(endpoint_for(Some(dir.clone()), Some(a.as_os_str()), &a), None);
+        assert_eq!(endpoint_for(None, None, &a), None);
+        // two instances for different documents do not meet
+        let (fa, fb) = (endpoint_file(&d, &a), endpoint_file(&d, &b));
+        let model = d.join("m.sketchcraft");
+        std::fs::write(&model, "x").unwrap();
+        let (tx, rx) = mpsc::sync_channel(16);
+        let _la = listen(&fa, move |r| tx.send(r).unwrap()).unwrap();
+        assert!(forward(&fa, Some(&model)));
+        assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok());
+        assert!(!forward(&fb, Some(&model)));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

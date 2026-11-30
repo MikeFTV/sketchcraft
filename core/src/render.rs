@@ -58,6 +58,9 @@ const NEAR: f64 = 0.05;
 const DEFAULT_FRONT: [f32; 3] = [0.95, 0.94, 0.91];
 const BACK: [f32; 3] = [0.64, 0.68, 0.82];
 const EDGE: [f32; 3] = [0.13, 0.14, 0.17];
+/// The most grid lines drawn along one axis, and the model size beyond which there is no grid.
+const GRID_LINES: usize = 400;
+const GRID_MAX_EXTENT: f64 = 1.0e5;
 const GRID: [f32; 3] = [0.80, 0.82, 0.86];
 /// blueprint paper and ink
 pub const BLUEPRINT: [f32; 3] = [0.11, 0.31, 0.55];
@@ -333,7 +336,7 @@ impl Canvas {
                     if ((dx * dx + dy * dy) as f64).sqrt() > radius {
                         continue;
                     }
-                    let (xi, yi) = (x as isize + dx, y as isize + dy);
+                    let (xi, yi) = ((x as isize).saturating_add(dx), (y as isize).saturating_add(dy));
                     if xi < 0 || yi < 0 || xi >= self.w as isize || yi >= self.h as isize {
                         continue;
                     }
@@ -585,18 +588,28 @@ pub fn render(model: &Model, opts: &RenderOpts) -> RgbImage {
         let (lo, hi) = model.world_bounds().unwrap_or((DVec3::splat(-5.0), DVec3::splat(5.0)));
         let pad = ((hi - lo).length() * 0.35).max(4.0);
         let gz = lo.z.min(0.0);
-        let step = if (hi - lo).length() > 200.0 { 10.0 } else { 1.0 };
+        // the grid is a backdrop: at most GRID_LINES lines an axis (the spacing grows with the model), and none at all when
+        // the model reaches so far that the grid would be a wash of lines no one can see
+        let extent = (hi - lo).length();
+        let base = if extent > 200.0 { 10.0 } else { 1.0 };
+        let mut step = base;
+        while (extent + 2.0 * pad) / step > GRID_LINES as f64 {
+            step *= 10.0;
+        }
         let (x0, x1) = (((lo.x - pad) / step).floor() * step, ((hi.x + pad) / step).ceil() * step);
         let (y0, y1) = (((lo.y - pad) / step).floor() * step, ((hi.y + pad) / step).ceil() * step);
-        let mut x = x0;
-        while x <= x1 {
-            cv.line(DVec3::new(x, y0, gz), DVec3::new(x, y1, gz), GRID, 0.6, false);
-            x += step;
-        }
-        let mut y = y0;
-        while y <= y1 {
-            cv.line(DVec3::new(x0, y, gz), DVec3::new(x1, y, gz), GRID, 0.6, false);
-            y += step;
+        if extent.is_finite() && extent <= GRID_MAX_EXTENT && [x0, x1, y0, y1].iter().all(|v| v.is_finite()) {
+            let count = |a: f64, b: f64| (((b - a) / step).round() as usize + 1).min(GRID_LINES + 2);
+            for i in 0..count(x0, x1) {
+                crate::deadline::poll();
+                let x = x0 + i as f64 * step;
+                cv.line(DVec3::new(x, y0, gz), DVec3::new(x, y1, gz), GRID, 0.6, false);
+            }
+            for i in 0..count(y0, y1) {
+                crate::deadline::poll();
+                let y = y0 + i as f64 * step;
+                cv.line(DVec3::new(x0, y, gz), DVec3::new(x1, y, gz), GRID, 0.6, false);
+            }
         }
     }
 
