@@ -1,0 +1,15 @@
+[package]
+name = "sketchcraft-web"
+version = "0.3.13"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/jasonsutter87/sketchcraft"
+description = "SketchCraft's engine for a browser tab (WebAssembly): the /try page."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sketchcraft-core = { path = "../core" }
+serde_json = "1"

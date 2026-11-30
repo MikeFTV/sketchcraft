@@ -1,0 +1,7 @@
+# The browser build of the engine (web/, the /try page) only: WASI, so the page can give it an in-memory file system
+# for saves and exports. Nothing here changes a desktop build.
+[target.wasm32-wasip1]
+rustflags = [
+  # deep recursion (Solid Tools' BSP trees) needs more than the default 1 MB stack
+  '-C', 'link-arg=-zstack-size=33554432',
+]

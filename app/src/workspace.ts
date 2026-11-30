@@ -43,7 +43,7 @@ export const TOOL_INFO: Record<Exclude<Tool, "place" | "plugin">, { name: string
   polygon: { name: "Polygon", key: "N" },
   push: { name: "Push / Pull", key: "P" },
   offset: { name: "Offset", key: "F" },
-  followme: { name: "Follow Me", key: "J" },
+  followme: { name: "Follow Me: sweep (extrude) a profile along a path", key: "J" },
   move: { name: "Move (Option/Ctrl to copy)", key: "M" },
   rotate: { name: "Rotate (Option/Ctrl to copy)", key: "Q" },
   scale: { name: "Scale", key: "S" },
@@ -76,6 +76,9 @@ export const TOOL_INFO: Record<Exclude<Tool, "place" | "plugin">, { name: string
   stamp: { name: "Stamp a pad into terrain", key: "" },
   drape: { name: "Drape lines on terrain", key: "" },
   flipedge: { name: "Flip a terrain edge", key: "" },
+  knife: { name: "Knife: click points across faces, Enter cuts (Shift+Enter cuts through)", key: "" },
+  inset: { name: "Inset: click a face (or picked faces), move in, click", key: "" },
+  insertloop: { name: "Insert Loop: click an edge to cut loops across its strip of quads", key: "" },
 };
 
 const NAV: Tool[] = ["orbit", "pan", "zoom", "zoomwindow", "section"];
@@ -88,7 +91,9 @@ export const WORKSPACES: Workspace[] = [
     blurb: "Every modeling tool, the way SketchUp lays them out.",
     tools: [["select"], ["line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon"], ["push", "offset", "followme"], ["move", "rotate", "scale"], ["tape", "protractor", "axes", "dimension", "text", "paint", "vpaint", "tpaint", "erase"], NAV],
     leftTab: "outliner",
-    showLeft: true,
+    // the model gets the room: no navigation panel on the left (the Outliner is a click away in Customize workspace,
+    // and the right panel's layer list does what a modeler reaches for there)
+    showLeft: false,
     showRight: true,
     dock: "bottom",
   },
@@ -105,9 +110,11 @@ export const WORKSPACES: Workspace[] = [
   {
     id: "design",
     name: "Design",
-    blurb: "Products and furniture: solids, booleans, bevels and rounds, exact sizes.",
-    tools: [["select"], ["line", "arc", "spline", "rect", "circle", "polygon"], ["push", "offset", "followme"], ["move", "rotate", "scale"], ["tape", "dimension", "paint", "erase"], NAV],
-    leftTab: "outliner",
+    blurb: "Materials and assets: colours, finishes and textures, placing pictures and UVs, with the Library at hand.",
+    // a materials studio: the painting tools up front, a few shaping tools for touch-ups
+    tools: [["select"], ["paint", "vpaint", "tpaint"], ["line", "rect", "circle", "push", "offset"], ["move", "rotate", "scale"], ["tape", "dimension", "erase"], NAV],
+    // the Library (components, prebuilt parts, the model's textures) on the left; Fill, Finish, Textures and UVs on the right
+    leftTab: "library",
     showLeft: true,
     showRight: true,
     dock: "left",

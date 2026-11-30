@@ -1,5 +1,5 @@
 // The strip over the model with the quick actions for the workspace you're
-// in: floors and drawings for Arch, solid and edge tools for Design, scenes
+// in: floors and drawings for Arch, solid and edge tools for Model, scenes
 // and rendering for Previz. It says what to select when nothing fits yet.
 
 import { useEffect, useState } from "react";
@@ -38,7 +38,8 @@ interface Props {
 
 export function WorkspaceStrip(p: Props) {
   if (p.ws === "arch") return <ArchStrip {...p} />;
-  if (p.ws === "design") return <DesignStrip {...p} />;
+  // solids, bevels and rounds are modeling: the Model tab has them (Design is for materials, #353)
+  if (p.ws === "model") return <ShapeStrip {...p} />;
   if (p.ws === "previz") return <PrevizStrip {...p} />;
   return null;
 }
@@ -131,13 +132,13 @@ function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
 
 const DESIGN_ACTIONS = /^(Solid: |Bevel|Round|Divide|Slice|Intersect Faces|Flip Along)/;
 
-function DesignStrip({ scene, sel, setSel, run, api }: Props) {
+function ShapeStrip({ scene, sel, setSel, run, api }: Props) {
   const { t } = useLocale();
   const items = contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane() ?? undefined, undefined, undefined, undefined, undefined, t).filter((i) => i.label && DESIGN_ACTIONS.test(i.label));
   const solids = sel.groups.length + sel.instances.length;
   const hint = sel.edges.length ? "" : solids === 1 ? t("wsstrip.hint.second") : t("wsstrip.hint.two");
   return (
-    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.ws.design")}>
+    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.shape")}>
       <span className="lbl">{t("wsstrip.shape")}</span>
       {items.length === 0 && <span className="hint">{hint}</span>}
       {items.map((i) => (

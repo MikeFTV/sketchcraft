@@ -4,7 +4,7 @@
 /* ---------- SubD mode ---------- */
 
 .subd-bar {
-  bottom: 76px;
+  bottom: var(--toolbar-reach, 76px);
 }
 /* in SubD mode its bar takes the workspace strip's place */
 
@@ -26,9 +26,6 @@
   width: 90px;
 }
 
-.subd-coach {
-  border-left: 3px solid var(--accent);
-}
 /* 3D Text: a live preview of the font */
 
 .text3d-preview {
@@ -45,7 +42,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: 76px;
+  bottom: var(--toolbar-reach, 76px);
   z-index: 6;
   background: var(--panel);
   border: 1px solid var(--line);

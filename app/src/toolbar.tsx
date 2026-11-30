@@ -2,7 +2,7 @@ import { useLocale, translate, type Language } from "./locale";
 // The tool bar along the bottom of the model. When the window is too narrow
 // for every tool, the ones that don't fit go behind a "+N more" button; its
 // list can be searched by typing a tool's name or shortcut.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icons } from "./icons";
 import { TOOL_INFO } from "./workspace";
 import { keyText, useKeymap } from "./keymapstore";
@@ -10,6 +10,8 @@ import { skinIcon } from "./skins";
 import { verticalToolIcon } from "./vertical-tool-icons";
 
 type ToolId = keyof typeof TOOL_INFO;
+const ROWS_KEY = "sketchcraft.toolbarRows";
+const MAX_ROWS = 4;
 type ToolIconStyle = "default" | "workshop";
 
 /** Buttons plugins add (id "plugin:<plugin>:<command>"): set by the Toolbar each render. */
@@ -42,6 +44,7 @@ export function Toolbar({
   iconStyle = "default",
   oneColumn = false,
   reserve = 0,
+  grow = "down",
 }: {
   groups: string[][];
   tool: string;
@@ -49,7 +52,7 @@ export function Toolbar({
   /** docked down the left side: it wraps into columns instead */
   vertical: boolean;
   onCustomize: () => void;
-  /** after the tools (the paint color chip) */
+  /** the paint color chip: beside the Paint tool when that is on the bar (#338), else after the tools */
   children?: ReactNode;
   /** plugin buttons, in their own group at the end */
   extra?: ExtraButton[];
@@ -58,6 +61,8 @@ export function Toolbar({
   oneColumn?: boolean;
   /** px at the bar's right end that something else uses (the Desktop layout's buttons) */
   reserve?: number;
+  /** along the top or bottom: which way extra rows of tools go when the bar is made taller (#338) */
+  grow?: "up" | "down";
 }) {
   const { language, t } = useLocale();
   const info = (id: string) => toolInfo(id, language);
@@ -70,6 +75,22 @@ export function Toolbar({
   const [room, setRoom] = useState(Infinity);
   const [tall, setTall] = useState(Infinity);
   const [open, setOpen] = useState(false);
+  // along the top or bottom: how many rows of tools (#338); drag the bar's edge, or double-click it for every tool
+  const [rows, setRowsState] = useState(() => {
+    try {
+      return Math.max(1, Math.min(MAX_ROWS, Number(localStorage.getItem(ROWS_KEY)) || 1));
+    } catch {
+      return 1;
+    }
+  });
+  const setRows = (n: number) => {
+    setRowsState(n);
+    try {
+      localStorage.setItem(ROWS_KEY, String(n));
+    } catch {
+      /* private window: for this session */
+    }
+  };
 
   // how wide the model area is (the bar's parent)
   useLayoutEffect(() => {
@@ -108,12 +129,12 @@ export function Toolbar({
   }, [cols]);
 
   // which tools fit: sizes measured from the bar itself, so skins can differ
-  const { shown, hidden } = useMemo(() => {
+  const { shown, hidden, need, lines } = useMemo(() => {
     const all = groups.flat();
     // one column down the left measures the height it has; the bar along the bottom, its width
     const single = vertical && oneColumn;
     const space = single ? tall : room;
-    if (!Number.isFinite(space)) return { shown: groups, hidden: [] as string[] };
+    if (!Number.isFinite(space)) return { shown: groups, hidden: [] as string[], need: 1, lines: [groups] };
     const el = nav.current;
     const btn = el?.querySelector<HTMLElement>(".tool:not(.more)");
     const per = single ? (btn?.offsetHeight ?? 40) : (btn?.offsetWidth ?? 34) + 1;
@@ -122,9 +143,54 @@ export function Toolbar({
     const chrome = single ? 48 + 56 + 50 : 14 + 44 + 32;
     const moreW = single ? per + groupPad : 64;
     let left = space - chrome;
+    let needH = 1;
+    // along the top or bottom, in rows (#338): each row is filled in turn, a group going to the next row whole when it
+    // fits there; what's left after the last row goes under "more". Each row is drawn as its own strip, so what's
+    // counted here is what's shown.
+    if (!vertical) {
+      const width = space - 14 - 32 - (children ? 34 : 0);
+      const pack = (maxRows: number, keepMore: boolean) => {
+        const out: string[][][] = [[]];
+        const over: string[] = [];
+        let used = 0;
+        const cap = () => width - (keepMore && out.length === maxRows ? moreW : 0);
+        for (const g of groups) {
+          const gw = g.length * per + groupPad;
+          if (!over.length && used > 0 && used + gw > cap() && out.length < maxRows && gw <= width) {
+            out.push([]);
+            used = 0;
+          }
+          let keep: string[] = [];
+          for (const id of g) {
+            let cost = per + (keep.length === 0 ? groupPad : 0);
+            if (!over.length && used + cost > cap() && out.length < maxRows) {
+              if (keep.length) out[out.length - 1].push(keep);
+              keep = [];
+              out.push([]);
+              used = 0;
+              cost = per + groupPad;
+            }
+            if (!over.length && used + cost <= cap()) {
+              keep.push(id);
+              used += cost;
+            } else over.push(id);
+          }
+          if (keep.length) out[out.length - 1].push(keep);
+        }
+        return { lines: out.filter((r) => r.length), over };
+      };
+      while (needH < MAX_ROWS && pack(needH, false).over.length) needH++;
+      // one row: the bar as it always was (below); more: these rows
+      const n = Math.min(rows, needH);
+      if (n > 1) {
+        let res = pack(n, false);
+        if (res.over.length) res = pack(n, true);
+        return { shown: res.lines.flat(), hidden: res.over, need: needH, lines: res.lines };
+      }
+    }
     // everything fits?
     const full = all.length * per + groups.length * groupPad;
-    if (full <= left) return { shown: groups, hidden: [] as string[] };
+    if (full <= left) return { shown: groups, hidden: [] as string[], need: needH, lines: [groups] };
     left -= moreW;
     // plugin buttons are ones you chose to add: they stay, the built-in tools overflow
     const pinned = extra.length ? groups[groups.length - 1] : null;
@@ -144,25 +210,90 @@ export function Toolbar({
       if (keep.length) shown.push(keep);
     }
     if (pinned) shown.push(pinned);
-    return { shown, hidden };
-  }, [groups, room, tall, vertical, oneColumn, extra.length]);
+    return { shown, hidden, need: Math.max(needH, hidden.length ? 2 : 1), lines: [shown] };
+  }, [groups, room, tall, vertical, oneColumn, extra.length, rows, !!children]);
+  const shownRows = vertical ? 1 : Math.min(rows, need);
+
+  // How far up from the bottom of the model the tool bar reaches, for what floats just above it (the workspace strip,
+  // the SubD bar, the timeline): `--toolbar-reach` on the stage. A bar made taller (#338) grew up under them, covering
+  // its own drag edge. Only a bar floating along the bottom sets it; anywhere else they keep their usual place.
+  useLayoutEffect(() => {
+    const el = nav.current;
+    const stage = el?.closest<HTMLElement>(".stage") ?? el?.parentElement ?? null;
+    if (!el || !stage) return;
+    const place = () => {
+      const bar = el.getBoundingClientRect();
+      const box = stage.getBoundingClientRect();
+      const floatsAtBottom = !vertical && getComputedStyle(el).position === "absolute" && bar.top > box.top + box.height / 2;
+      if (floatsAtBottom) stage.style.setProperty("--toolbar-reach", `${Math.round(box.bottom - bar.top + 12)}px`);
+      else stage.style.removeProperty("--toolbar-reach");
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    ro.observe(stage);
+    return () => {
+      ro.disconnect();
+      stage.style.removeProperty("--toolbar-reach");
+    };
+  }, [vertical, shownRows]);
+
+  // dragging the bar's edge: one row per bar-height step
+  const dragRows = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const h = e.currentTarget;
+    h.setPointerCapture(e.pointerId);
+    const y0 = e.clientY;
+    const from = shownRows;
+    const step = (nav.current?.querySelector<HTMLElement>(".tool:not(.more)")?.offsetHeight ?? 34) + 6;
+    const move = (m: PointerEvent) => {
+      const dy = (m.clientY - y0) * (grow === "down" ? 1 : -1);
+      setRows(Math.max(1, Math.min(need, from + Math.round(dy / step))));
+    };
+    const up = () => {
+      h.removeEventListener("pointermove", move);
+      h.removeEventListener("pointerup", up);
+      h.removeEventListener("pointercancel", up);
+    };
+    h.addEventListener("pointermove", move);
+    h.addEventListener("pointerup", up);
+    h.addEventListener("pointercancel", up);
+  };
+  const rowKeys = (e: React.KeyboardEvent) => {
+    const more = grow === "down" ? "ArrowDown" : "ArrowUp";
+    const less = grow === "down" ? "ArrowUp" : "ArrowDown";
+    if (e.key === more || e.key === less) {
+      e.preventDefault();
+      setRows(Math.max(1, Math.min(need, shownRows + (e.key === more ? 1 : -1))));
+    }
+  };
+  const paintShown = !!children && shown.some((g) => g.includes("paint"));
+  // along the bottom in more than one row, the Value box (just above the bar) needs to know how tall the bar is
+  useLayoutEffect(() => {
+    const host = nav.current?.parentElement;
+    if (!host || vertical || grow !== "up" || shownRows < 2) return;
+    host.style.setProperty("--toolbar-h", `${nav.current!.offsetHeight}px`);
+    return () => void host.style.removeProperty("--toolbar-h");
+  }, [vertical, grow, shownRows, lines.length]);
 
   const activeHidden = hidden.includes(tool);
-  return (
-    <nav className="toolbar" ref={nav} aria-label={t("menu.tools")} data-cols={vertical ? cols : undefined}>
-      {shown.map((g, i) => (
+  const groupEl = (g: string[], i: number) => (
         <div key={i} className="tool-group">
           {g.map((id) => {
             const inf = info(id);
             return (
-              <button key={id} className={`tool ${tool === id ? "on" : ""}`} onClick={() => choose(id)} title={inf.key ? `${inf.name} (${inf.key})` : inf.name} aria-label={inf.name}>
-                {icon(id, iconStyle)}
-              </button>
+              <Fragment key={id}>
+                <button className={`tool ${tool === id ? "on" : ""}`} onClick={() => choose(id)} title={inf.key ? `${inf.name} (${inf.key})` : inf.name} aria-label={inf.name}>
+                  {icon(id, iconStyle)}
+                </button>
+                {id === "paint" && paintShown && children}
+              </Fragment>
             );
           })}
         </div>
-      ))}
-      {hidden.length > 0 && (
+      );
+  const moreEl = hidden.length > 0 && (
         <div className="tool-group more-wrap">
           <button
             className={`tool more ${activeHidden ? "on" : ""}`}
@@ -197,8 +328,40 @@ export function Toolbar({
             />
           )}
         </div>
+      );
+  return (
+    <nav className={`toolbar${shownRows > 1 ? " rows" : ""}`} ref={nav} aria-label={t("menu.tools")} data-cols={vertical ? cols : undefined} data-rows={vertical ? undefined : shownRows} data-grow={vertical ? undefined : grow}>
+      {shownRows > 1 ? (
+        lines.map((line, r) => (
+          <div key={r} className="tool-row">
+            {line.map(groupEl)}
+            {r === lines.length - 1 && moreEl}
+            {r === lines.length - 1 && !paintShown && children}
+          </div>
+        ))
+      ) : (
+        <>
+          {shown.map(groupEl)}
+          {moreEl}
+          {!paintShown && children}
+        </>
       )}
-      {children}
+      {!vertical && (need > 1 || shownRows > 1) && (
+        <div
+          className="toolbar-grip"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t("toolbar.rows")}
+          title={t("toolbar.rows")}
+          aria-valuenow={shownRows}
+          aria-valuemin={1}
+          aria-valuemax={need}
+          tabIndex={0}
+          onPointerDown={dragRows}
+          onDoubleClick={() => setRows(shownRows < need ? need : 1)}
+          onKeyDown={rowKeys}
+        />
+      )}
     </nav>
   );
 }

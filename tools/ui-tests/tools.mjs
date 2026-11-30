@@ -47,7 +47,7 @@ const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1700, heigh
 // every tool on the tool bar, in one group (the Model workspace shows most; Arch and the sandbox have the rest)
 await ctx.addInitScript((tools) => {
   try {
-    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { tools: [tools] } }));
+    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { tools: [tools], showLeft: true } }));
     localStorage.setItem('sketchcraft.help', 'off');
   } catch {}
 }, allTools);
@@ -566,6 +566,41 @@ await scenario('offset', ['offset'], async () => {
   check(s.faces.length === 2 && (near(areas[0], 36, 0.5) || near(areas[0], 36, 0.5)) , `Offset 1 m makes an inner face of 6 by 6 inside the 8 by 8 (areas ${areas.map((x) => x.toFixed(1))})`);
 });
 
+await scenario('inset', ['inset'], async () => {
+  await fresh((X) => X(RECT(0, 0, 8, 8)));
+  await tool('inset');
+  await click([4, 7.5, 0]);
+  await move([4, 5, 0]);
+  await typed('1');
+  const s = await until((s) => s.faces.length === 5);
+  const areas = s.faces.map(area).sort((a, c) => a - c);
+  check(s.faces.length === 5 && near(areas[4], 36, 0.5), `Inset 1 m: a 6 by 6 face inside a border of 4 (areas ${areas.map((x) => x.toFixed(1))})`);
+});
+
+await scenario('insertloop', ['insertloop'], async () => {
+  // a strip of three squares: a click on an edge across it cuts a loop along all three
+  await fresh(async (X) => {
+    await X(RECT(0, 0, 2, 2));
+    await X(RECT(2, 0, 4, 2));
+    await X(RECT(4, 0, 6, 2));
+  });
+  await tool('insertloop');
+  await move([2, 1, 0]);
+  await click([2, 1, 0]);
+  const s = await until((s) => s.faces.length === 6);
+  check(s.faces.length === 6, `Insert Loop: a click on an edge across a strip of 3 squares cuts each in two (${s.faces.length} faces)`);
+});
+
+await scenario('knife', ['knife'], async () => {
+  await fresh((X) => X(RECT(0, 0, 8, 8)));
+  await tool('knife');
+  await click([0, 0, 0]);
+  await click([8, 8, 0]);
+  await key('Enter');
+  const s = await until((s) => s.faces.length === 2);
+  check(s.faces.length === 2, `Knife: corner to corner, Enter: two triangles (${s.faces.length} faces)`);
+});
+
 await scenario('followme', ['followme'], async () => {
   // a 1 m square profile lying at the foot of a 5 m vertical path
   await fresh(async (X) => {
@@ -621,16 +656,21 @@ await scenario('move', ['move'], async () => {
   await typed('x3');
   s = await until((s) => s.faces.length >= 4);
   check(s.faces.length === 4, `x3 after a copy makes an array of 3 copies (${s.faces.length} faces)`);
-  // Ctrl copies too
-  await fresh((X) => X(RECT(0, 0, 4, 4)));
-  await tool('move');
-  await holding(['Control'], async () => {
-    await click([2, 2, 0]);
-    await move([2, 8, 0]);
-    await click([2, 8, 0]);
-  });
-  s = await until((s) => s.faces.length === 2);
-  check(s.faces.length === 2, `Ctrl-move copies too (${s.faces.length} faces)`);
+  // Ctrl copies too. On macOS, Chromium turns Ctrl+click into a right-click (a contextmenu event at the press, the
+  // way every Mac app treats it), so the press opens the menu and never reaches Move: Option is the Mac copy key.
+  // The Ctrl check runs where Ctrl+click is an ordinary click (Linux, Windows, CI).
+  if (process.platform === 'darwin') console.log('note: Ctrl+click is a right-click on macOS; the Ctrl-copy check runs on Linux/Windows (CI)');
+  else {
+    await fresh((X) => X(RECT(0, 0, 4, 4)));
+    await tool('move');
+    await holding(['Control'], async () => {
+      await click([2, 2, 0]);
+      await move([2, 8, 0]);
+      await click([2, 8, 0]);
+    });
+    s = await until((s) => s.faces.length === 2);
+    check(s.faces.length === 2, `Ctrl-move copies too (${s.faces.length} faces)`);
+  }
   // Esc cancels
   await fresh((X) => X(RECT(0, 0, 4, 4)));
   await tool('move');
@@ -1227,6 +1267,20 @@ await scenario('place', ['place'], async () => {
 });
 
 await scenario('plugin', ['plugin'], async () => {
+  // a plugin that is not built in (installed in the Plugins folder, as a person would), to compare its form with the built-in one
+  const dir = path.join(path.dirname(process.env.SKETCHCRAFT_DOC), 'Plugins', 'thirdparty'); // the Plugins folder sits beside the model file
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'plugin.json'),
+    JSON.stringify({
+      name: 'Third party',
+      version: '1.0.0',
+      author: 'Someone else',
+      description: 'A form from a plugin that is not built in.',
+      commands: [{ id: 'ask', label: 'Third party form', icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#6b6f7d" stroke-width="1.6"><circle cx="12" cy="12" r="8"/></svg>' }],
+    }),
+  );
+  fs.writeFileSync(path.join(dir, 'main.js'), 'sketchcraft.command("ask", async (ctx) => { await ctx.ask({ title: "Third party form", ok: "Go third", fields: [{ id: "n", label: "Count", type: "number", value: 1 }] }); });\n');
   await fresh();
   const btn = p.locator('nav.toolbar button[aria-label="Stud wall (plugin)"]');
   await btn.waitFor({ timeout: 6000 }).catch(() => {});
@@ -1235,7 +1289,9 @@ await scenario('plugin', ['plugin'], async () => {
   const draw = p.getByRole('button', { name: 'Draw walls' });
   await draw.waitFor({ timeout: 5000 }).catch(() => {});
   check(await draw.isVisible().catch(() => false), 'it asks for the wall sizes (a form from the plugin, marked as one)');
-  check(/built-in plugin/.test(await p.locator('.plugin-banner').innerText().catch(() => '')), 'and the form says whose it is (a built-in plugin)');
+  // a built-in plugin's form is the app's own: the heading says whose it is, and there is no warning banner
+  check(/built-in plugin/i.test(await p.locator('.plugin-form .sheet-head').innerText().catch(() => '')), 'and the form says whose it is (a built-in plugin)');
+  check((await p.locator('.plugin-form .plugin-banner').count()) === 0, "a built-in plugin's form carries no warning banner");
   await draw.click();
   await wait(500);
   await click([0, 0, 0]);
@@ -1248,6 +1304,17 @@ await scenario('plugin', ['plugin'], async () => {
   // 4 m at 0.4064 m: a bottom plate, a double top plate and eleven studs
   check(s.groups.length >= 12, `two clicks build a stud wall: plates and studs, every board its own group (${s.groups.length} groups)`);
   await key('Escape');
+  // ...while a plugin that is not built in still gets the warning banner on its form
+  const other = p.locator('nav.toolbar button[aria-label="Third party form (plugin)"]');
+  await other.waitFor({ timeout: 6000 }).catch(() => {});
+  if ((await other.count()) === 1) {
+    await other.click();
+    await p.getByRole('button', { name: 'Go third' }).waitFor({ timeout: 5000 }).catch(() => {});
+    const banner = await p.locator('.plugin-form .plugin-banner').innerText().catch(() => '');
+    check(banner.length > 0, `a plugin that is not built in still shows the warning banner on its form (${banner.slice(0, 60)})`);
+    check(!/built-in plugin/i.test(await p.locator('.plugin-form .sheet-head').innerText().catch(() => 'built-in plugin')), 'and its heading does not call it built in');
+    await key('Escape');
+  } else check(false, 'the installed third-party plugin puts its tool on the tool bar');
 });
 
 /** a close-up of whatever is in the model, from the front: it fills the view */

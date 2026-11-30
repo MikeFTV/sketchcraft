@@ -215,7 +215,7 @@ function MoreSettings({ adv, setAdv, busy }: { adv: RenderSettings; setAdv: (pat
   );
 }
 
-export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camera: () => Cam; aspect: number; name: string; onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
+export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlender }: { camera: () => Cam; aspect: number; name: string; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean }) {
   const { t } = useLocale();
   const QUALITY = [
     { id: "preview", label: t("render.q.preview"), samples: 16, long: 960, about: t("render.q.preview.about") },
@@ -257,6 +257,7 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camer
       ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}),
     };
     stopRef.current = false;
+    setViaBlender(false);
     setBusy(true);
     const sun = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
     const t0 = performance.now();
@@ -280,6 +281,60 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camer
       if (done >= goal) break;
       // bigger passes as it goes (fewer round trips), never past the goal
       per = Math.max(1, Math.min(16, goal - done, Math.max(2, done)));
+    }
+    setBusy(false);
+  };
+  // Blender (#318): the same view, size, quality and sun, rendered by Blender's Cycles in the background
+  const [blender, setBlender] = useState<{ found: boolean; version?: string } | null>(null);
+  useEffect(() => {
+    void exec({ cmd: "blender_info" }).then((r) => setBlender(r.ok ? { found: !!r.found, version: r.version as string | undefined } : { found: false }));
+  }, []);
+  // File › Render with Blender…: once we know whether Blender is there, start it (or say it's missing)
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!startBlender || blender == null || autoStarted.current) return;
+    autoStarted.current = true;
+    void goBlender();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startBlender, blender]);
+  const [viaBlender, setViaBlender] = useState(false);
+  const goBlender = async () => {
+    if (!blender?.found) return onToast(t("render.blender.missing"), true);
+    const preset = QUALITY.find((x) => x.id === q)!;
+    const size = RENDER_SIZES.find((x) => x.id === adv.size);
+    const [w, h] =
+      adv.size === "custom"
+        ? [clampSize(adv.width), clampSize(adv.height)]
+        : size?.w
+          ? [size.w, size.h]
+          : aspect >= 1
+            ? [preset.long, Math.round(preset.long / aspect)]
+            : [Math.round(preset.long * aspect), preset.long];
+    const samples = { preview: 32, good: 128, final: 512 }[preset.id as "preview" | "good" | "final"] ?? 64;
+    const sunArgs = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
+    const started = await exec({ cmd: "render_blender", width: w, height: h, samples, camera: cam.current, exposure: Math.pow(2, adv.ev), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs });
+    if (!started.ok) return onToast(started.error ?? t("render.failed"), true);
+    stopRef.current = false;
+    setViaBlender(true);
+    setBusy(true);
+    setProgress({ done: 0, goal: samples });
+    const t0 = performance.now();
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 500));
+      if (stopRef.current) {
+        await exec({ cmd: "blender_stop" });
+        break;
+      }
+      const s = await exec({ cmd: "blender_status" });
+      if (!s.ok) break;
+      setSecs((performance.now() - t0) / 1000);
+      if (typeof s.sample === "number" && typeof s.samples === "number" && s.samples > 0) setProgress({ done: s.sample as number, goal: s.samples as number });
+      if (s.running) continue;
+      if (typeof s.image === "string") {
+        setImg(s.image);
+        setProgress({ done: samples, goal: samples });
+      } else onToast(String(s.error ?? t("render.failed")), true);
+      break;
     }
     setBusy(false);
   };
@@ -333,7 +388,10 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast }: { camer
                 <button className="btn small" onClick={() => go(false)} disabled={sunDown}>
                   {img ? t("render.again") : t("render.go")}
                 </button>
-                {img && progress && (
+                <button className="btn small ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : t("render.blender.missing")}>
+                  {t("render.blender")}
+                </button>
+                {img && progress && !viaBlender && (
                   <button className="btn small ghost" onClick={() => go(true)} disabled={sunDown} title={t("render.sharpen.tip")}>
                     {t("render.sharpen")}
                   </button>

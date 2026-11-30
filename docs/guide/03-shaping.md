@@ -6,6 +6,12 @@ Click a face and move: it grows into a solid, or cuts in when you push. Push
 a window outline right through a wall to make a hole. Type a distance for an
 exact one.
 
+To push several faces at once, pick them first (a loop, a ring, every other side
+of a cylinder), then Push/Pull one of them. They all go together as one block,
+along their average direction, with walls only round the block's outline. Hold
+**Shift** at that click to push each face along its own direction instead. Typed
+distances work as for one face.
+
 ## Move, Rotate, Scale
 
 | Tool | Key | Notes |
@@ -14,7 +20,29 @@ exact one.
 | Rotate | Q | click the center, a start direction, then the angle (snaps to 15°) |
 | Scale | S | drag a handle; type `2` for twice the size |
 | Offset | F | a face's outline, moved in or out |
-| Follow Me | J | sweep a shape along a path: trim, cornices, gutters |
+| Follow Me | J | sweep (extrude) a shape along a path: trim, cornices, gutters, pipes (see below) |
+
+### Follow Me: sweep a shape along a path
+
+**Follow Me** (**J**, or **Tools › Follow Me**; search for "sweep" or "extrude" and it
+shows up too) pulls a flat shape along a line.
+
+1. With nothing picked, press **J** and click the **profile** (the shape).
+2. Click the **path**: a line, arc or curve. It doesn't have to touch the profile.
+   If it is a loose line, every line joined to it is taken too.
+
+The profile moves to the start of the path, square to it, so a circle drawn
+anywhere and a 3D polyline make a clean closed pipe. Picking the path first, then
+the profile, works as it does in SketchUp.
+
+### Type a position or size
+
+Pick something on the **Model** tab and the right panel starts with **Transform**:
+its **Position** and **Size** along X, Y and Z, in the model's units. Type a number
+and press Enter to move it or stretch it. **Turn by** rotates it by that many
+degrees around X, Y or Z, and **Flip** mirrors it along an axis. Below are
+**Make group**, **Make component**, **Hide** and **Delete**, then **Layers**
+(tags). Paint and textures are folded away under **Paint and textures**.
 
 ### Move a single corner
 
@@ -24,12 +52,66 @@ With nothing selected, Move grabs the corner under the cursor. Its edges
 stretch as you go, and the faces around it fold so every face stays flat. Good
 for roofs, ramps and tapered shapes.
 
+## Mesh tools
+
+For shaping surfaces face by face, the way a mesh modeler does. All are one Undo
+step, and closed solids stay closed.
+
+### Pick loops and rings
+
+![Insert Loop](../demos/insert-loop.gif)
+
+With **Select**, **Option/Alt + click** an edge to add its **edge loop**: round a
+cylinder's rim, along a row of a grid, the four top edges of a box.
+**Option/Alt + Shift + click** adds its **ring**, the edges across a strip of
+four-sided faces. **Edit › Grow selection** (**⌘=**, Ctrl+= on Windows and
+Linux) adds a step of neighbours to what is picked, and **Edit › Shrink
+selection** (**⌘-**) takes a step back.
+
+### Insert Loop
+
+**Tools › Insert Loop**: hover an edge and the loop it would cut across its strip of
+four-sided faces shows. Click to cut it. Type a count first (`3`) for that many
+evenly spaced loops, or a fraction (`0.25`) for one loop that far along. Paint
+follows the split faces.
+
+### Inset
+
+![Inset with a depth sinks the bowl of a roulette wheel](../demos/roulette-wheel.gif)
+
+**Tools › Inset**: click a face, move in and click, or type a distance (`0.1`). Type a
+distance and a depth (`0.1, -0.05`) to inset and sink the face in one step:
+panels, window frames, buttons, recesses. With several faces picked, click one
+of them to inset them as one region, with no wall between neighbours; hold
+**Option/Alt** at that click to inset each on its own. Paint carries to the border.
+
+### Knife
+
+**Tools › Knife**: click points across faces (they snap to corners, midpoints and
+edges), then press **Enter** to cut. A cut runs straight across each face and on
+over the edge into the next. **Shift+Enter** cuts through, splitting every face
+behind it along your view too. **Backspace** takes the last point back, **Esc**
+cancels.
+
+### Merge and dissolve
+
+**Tools › Mesh** has four commands:
+
+- **Merge points**: join the picked points (or the ends of picked edges) at their center.
+- **Merge by distance**: join every point within 0.1 mm of another. Good for messy
+  SketchUp, OBJ and FBX imports.
+- **Collapse edge**: squeeze an edge to a point.
+- **Dissolve edges**: remove picked edges so the flat faces on either side become one.
+
+Faces left with no area are removed, and bent ones are folded flat.
+
 ## Solids and more
 
 Select two solids (closed groups or components) and right-click: **Union**,
 **Subtract**, **Intersect**, **Trim**, **Split** or **Outer shell**. Also:
-**Intersect Faces**, **Flip Along**, **Soften** edges, and **Bevel** in the
-Design workspace.
+**Intersect Faces**, **Flip Along**, **Soften** edges, and **Bevel**. On the **Model** tab,
+the **Shape** strip under the view bar has the solid tools: it tells you what to pick (two solids to
+combine them, or edges to bevel or round).
 
 ### Joinery (dado, rabbet, tenon)
 

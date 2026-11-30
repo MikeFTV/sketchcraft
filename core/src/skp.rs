@@ -341,15 +341,21 @@ impl<'a> Reader<'a> {
                 for v in &mut m {
                     *v = self.f64()?;
                 }
-                for _ in 0..2 {
+                let mut pins = vec![];
+                for side in 0..2 {
                     let n = self.u32()? as usize;
                     if n > 4096 {
                         return Err(Fail);
                     }
-                    self.skip(n * 32)?;
+                    for _ in 0..n {
+                        let pin = [self.f64()?, self.f64()?, self.f64()?, self.f64()?];
+                        if side == 0 {
+                            pins.push(pin);
+                        }
+                    }
                 }
                 self.skip(8)?;
-                self.tex = m.iter().all(|v| v.is_finite() && v.abs() < 1e9).then(|| Box::new(TexRec { m }));
+                self.tex = m.iter().all(|v| v.is_finite() && v.abs() < 1e9).then(|| Box::new(TexRec { m, pins }));
                 continue;
             }
             // a named set: its name, [key, type, value]... up to an empty key, a u32
@@ -841,14 +847,16 @@ pub struct SkpDim {
     pub layer: u32,
 }
 
-/// Where a face's picture sits (the face's CAttributeTexCoords). The first 9 doubles map a point of the face's
-/// plane, (a, b) in inches along SketchUp's axes for that plane (`texture_axes`), to the picture, in inches:
-/// [u, v, w] = a * m[0..3] + b * m[3..6] + m[6..9], u and v divided by w. (The rest of the record: the back's mapping,
+/// Where a face's picture sits (the face's CAttributeTexCoords). The first 9 doubles map a point of the picture, in
+/// inches, to the face's plane, (a, b) in inches along SketchUp's axes for that plane (`texture_axes`):
+/// [a, b, w] = u * m[0..3] + v * m[3..6] + m[6..9], a and b divided by w (`texture_map` goes back the other way). (The rest of the record: the back's mapping,
 /// and Position Texture's pins, the corners of one tile, which the mapping already holds.) Worked out from SketchUp 6
 /// and 8 furniture (#201): with these axes a plank's grain runs along the board on 89 of 98 of them.
 #[derive(Debug, Clone)]
 pub struct TexRec {
     pub m: [f64; 24],
+    /// the front's pins (Position Texture's): each [x, y, z, ?] in inches, in the face's definition
+    pub pins: Vec<[f64; 4]>,
 }
 
 #[derive(Debug, Clone)]
@@ -860,6 +868,8 @@ pub struct SkpFace {
     pub normal: DVec3,
     /// where the picture sits on the front (the file's 2D mapping; None: SketchUp's default place). See `texture_map`.
     pub map: Option<[f64; 9]>,
+    /// the file's whole texture record (mapping and pins), when it has one
+    pub tex: Option<Box<TexRec>>,
     /// its tag, by map index (0: the default)
     pub layer: u32,
 }
@@ -879,6 +889,35 @@ pub struct SkpFile {
     /// the tags drawing elements name, by map index: (name, hidden in SketchUp). Empty when the reader couldn't number
     /// them; the default tag (Layer0) isn't in it.
     pub layers: HashMap<u32, (String, bool)>,
+    /// where SketchUp's view stood when the file was saved (`camera`)
+    pub camera: Option<SkpCamera>,
+}
+
+/// SketchUp's camera as the file keeps it (inches): the view it opens on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkpCamera {
+    pub eye: DVec3,
+    pub target: DVec3,
+    pub up: DVec3,
+    /// the field of view, degrees (SketchUp's, up and down the view)
+    pub fov: f64,
+    pub perspective: bool,
+}
+
+/// The file's camera: the first CCamera after its class header (the model's own view; scenes keep theirs later).
+/// Its body is the eye, the target and the up direction (9 doubles, inches), two doubles, a perspective flag (a byte)
+/// and the field of view (a double), read from SketchUp 6, 7 and 8 and 2017 files (#343).
+fn camera(d: &[u8]) -> Option<SkpCamera> {
+    let at = class_headers(d).into_iter().find(|(_, n)| n == "CCamera")?.0;
+    let body = at + 6 + "CCamera".len();
+    let f = |k: usize| -> Option<f64> { Some(f64::from_le_bytes(d.get(body + k..body + k + 8)?.try_into().ok()?)) };
+    let v = |k: usize| -> Option<DVec3> { Some(DVec3::new(f(k)?, f(k + 8)?, f(k + 16)?)) };
+    let (eye, target, up) = (v(0)?, v(24)?, v(48)?);
+    let fov = f(89)?;
+    let perspective = *d.get(body + 88)? == 1;
+    let sane = |p: DVec3| p.is_finite() && p.abs().max_element() < 1e7;
+    let ok = sane(eye) && sane(target) && eye.distance(target) > 1e-6 && up.is_finite() && (up.length() - 1.0).abs() < 1e-3 && (1.0..=170.0).contains(&fov);
+    ok.then_some(SkpCamera { eye, target, up, fov, perspective })
 }
 
 /// A placement's transform as the file stores it: the basis as three rows (checked on a 2016 file: read as columns, a
@@ -950,7 +989,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                         m.copy_from_slice(&t.m[..9]);
                         m
                     });
-                    out.faces.push(SkpFace { outer, holes: rings, material: *material, layer: *layer, normal: *normal, map });
+                    out.faces.push(SkpFace { outer, holes: rings, material: *material, layer: *layer, normal: *normal, map, tex: tex.clone() });
                 }
             }
             Some(Obj::Text { screen, text, anchor, path, leader }) => {
@@ -1359,7 +1398,7 @@ fn gave_up() -> bool {
 // How long one file may take: a damaged file sends the look-ahead searching
 // everywhere, so the whole parse has a deadline (real files take well under a second).
 thread_local! {
-    static DEADLINE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    static DEADLINE: std::cell::Cell<Option<crate::clock::Instant>> = const { std::cell::Cell::new(None) };
 }
 
 /// The look-ahead attempts one file may make in all (real files use under a
@@ -1372,7 +1411,7 @@ thread_local! {
 }
 
 pub(crate) fn out_of_time() -> bool {
-    DEADLINE.with(|d| d.get().is_some_and(|t| std::time::Instant::now() > t))
+    DEADLINE.with(|d| d.get().is_some_and(|t| crate::clock::Instant::now() > t))
 }
 
 /// Parse `n` list items. When an item can't be decoded (a dimension, a text
@@ -1470,7 +1509,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
     if String::from_utf16_lossy(&head) != "SketchUp Model" {
         bail!("not a SketchUp file");
     }
-    let mut file = SkpFile::default();
+    let mut file = SkpFile { camera: camera(d), ..Default::default() };
     let mut r = Reader { d, p: 0x20, counter: 0, classes: HashMap::new(), names: HashMap::new(), objects: HashMap::new(), depth: 0, newf: false, old: false, log: false, jc: Vec::new(), jo: Vec::new(), tex: None };
     file.version = r.cstring().unwrap_or_default();
     let major: u32 = file.version.trim_start_matches('{').split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -1479,7 +1518,7 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
     let old = major <= 12;
     // How long the whole read may take, either kind of file: 4 s, plus 4 s per megabyte, never more than 30 s.
     let allowed = std::time::Duration::from_millis((4000 + (d.len() as u64 * 4000 >> 20)).min(30_000));
-    let deadline = std::time::Instant::now() + allowed;
+    let deadline = crate::clock::Instant::now() + allowed;
     DEADLINE.with(|c| c.set(Some(deadline)));
     WORK.with(|w| w.set(0));
     PROBED.with(|w| w.set(0));
@@ -1895,12 +1934,93 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
             summary.labels += 1;
         }
     }
+    summary.openings_cut = cut_glued_openings(m);
+    summary.camera = file.camera.map(|c| ((at + c.eye * INCH).to_array(), (at + c.target * INCH).to_array(), c.fov));
     summary.report = build_report(&file, &summary, dims_skipped, texts);
     // drop definitions nothing uses (SketchUp keeps unused ones in the file)
     summary.components = m.definitions.len();
     summary.placed = placed;
     summary.group = gid;
     Ok(summary)
+}
+
+/// SketchUp's "cut opening" components glued to a face (a bench dog hole, a socket): SketchUp shows the face with the
+/// component's outline cut out of it, so the hole can be seen into (#344). A component whose base is an open ring (see
+/// `openings::open_rim`) sitting flat on a face in the same group or component has that ring cut out of the face, as
+/// the Line tool would: the face keeps its paint and texture, and the component brings the hole's sides. Returns how
+/// many openings were cut. (The file's own "cuts opening" flag isn't read: the ring and the face say the same.)
+fn cut_glued_openings(m: &mut Model) -> usize {
+    let rims: HashMap<Id, Vec<DVec3>> = m.definitions.iter().filter_map(|(&id, d)| crate::openings::open_rim(&d.model).map(|r| (id, r))).collect();
+    if rims.is_empty() {
+        return 0;
+    }
+    let mut cut = cut_rims_in(m, &rims);
+    let inside: Vec<Id> = m.definitions.iter().filter(|(_, d)| d.model.instances.values().any(|i| rims.contains_key(&i.def))).map(|(&id, _)| id).collect();
+    for id in inside {
+        let mut inner: Model = (*m.definitions[&id].model).clone();
+        let n = cut_rims_in(&mut inner, &rims);
+        if n > 0 {
+            cut += n;
+            if let Some(d) = m.definitions.get_mut(&id) {
+                d.model = std::sync::Arc::new(inner);
+            }
+        }
+    }
+    cut
+}
+
+/// The most "cut opening" components one import cuts holes for.
+const MAX_OPENINGS: usize = 5_000;
+
+/// The most candidate faces the openings of one model may look at in all (see `cut_rims_in`); the rest stay uncut.
+const MAX_OPENING_WORK: usize = 20_000_000;
+
+/// `cut_glued_openings` in one model (the import's, or a component's own).
+fn cut_rims_in(m: &mut Model, rims: &HashMap<Id, Vec<DVec3>>) -> usize {
+    // every opening is a look at the faces of its group, so a file placing very many can't make the import run for
+    // minutes: past the cap the rest stay as they are (their component still draws the hole's sides)
+    let jobs: Vec<(Vec<DVec3>, Option<Id>)> = m.instances.values().filter_map(|i| rims.get(&i.def).map(|r| (r.iter().map(|p| i.transform.transform_point3(*p)).collect(), i.parent))).take(MAX_OPENINGS).collect();
+    let mut cut = 0;
+    // faces and points by place, so one opening looks at what is near it, not at every face of its group; a cut face
+    // changes what the index knows, so it starts over then
+    let mut look = crate::model::Lookup::with_faces();
+    // candidate faces looked at in all: the cap on openings bounds their number, this bounds the work they make
+    let mut work = 0usize;
+    for (ring, group) in jobs {
+        crate::deadline::poll();
+        if work > MAX_OPENING_WORK {
+            break;
+        }
+        let n = geom::newell(&ring).normalize_or_zero();
+        if n == DVec3::ZERO {
+            continue;
+        }
+        let w = n.dot(ring[0]);
+        if ring.iter().any(|p| (n.dot(*p) - w).abs() > 1e-5) {
+            continue;
+        }
+        let mid = geom::centroid(&ring);
+        // the face it sits on: in the same group, in the ring's plane, holding the ring's middle
+        let near = look.faces_near(m, mid, mid).unwrap_or_default();
+        work += near.len() + 1;
+        let host = near.into_iter().find(|&id| m.faces.get(&id).is_some_and(|f| f.group == group && !f.outer.is_empty() && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() < 1e-5 && m.contains(id, mid)));
+        let Some(host) = host else { continue };
+        // drawn as a face inside the host, the ring cuts a hole in it; the piece inside goes (its edges stay, the hole's)
+        let keep = m.active_group;
+        m.active_group = group;
+        let made = m.add_polygon_with(&ring, &mut look);
+        m.active_group = keep;
+        if look.stale {
+            look = crate::model::Lookup::with_faces();
+        }
+        if let Ok(inner) = made {
+            if inner != host && m.faces.get(&host).is_some_and(|f| !f.holes.is_empty()) {
+                m.faces.remove(&inner);
+                cut += 1;
+            }
+        }
+    }
+    cut
 }
 
 /// The most faces an import may make in groups and component copies (a group SketchUp copied many times is a copy of
@@ -2110,6 +2230,10 @@ pub struct ImportSummary {
     pub hidden_dimensions: usize,
     /// placed parts left out past the most one import makes (`MAX_PLACEMENTS`)
     pub parts_left_out: usize,
+    /// openings cut where a hole-shaped component sits on a face (`cut_glued_openings`)
+    pub openings_cut: usize,
+    /// the view the file was saved with, placed like the model (metres): eye, target, field of view (degrees)
+    pub camera: Option<([f64; 3], [f64; 3], f64)>,
     /// the words of the text labels left out (the first `MAX_LISTED_LABELS`), so they can be added by hand
     pub skipped_labels: Vec<String>,
     /// what came across and what did not, for the person to read (the app's report after an import)
@@ -2256,9 +2380,19 @@ pub fn texture_axes(n: DVec3) -> (DVec3, DVec3) {
 
 /// Where a point (metres, in the face's own definition) lands on the picture, in tiles: SketchUp's axes for the face's
 /// plane, then its mapping when the file gives one (in inches; see `TexRec`), over the tile's size (metres).
+///
+/// The file's mapping takes a point of the picture to the face, so a point of the face goes back through its inverse
+/// (#343). Read the other way, the picture sat shifted: on the Rustic Pine Bed 96 of 101 mapped faces crossed a tile's
+/// edge (and its white seam), inverted 18, as SketchUp shows them.
 pub fn texture_map(normal: DVec3, map: Option<[f64; 9]>, tile: (f64, f64)) -> impl Fn(DVec3) -> [f32; 2] {
     let (u_ax, v_ax) = texture_axes(normal);
-    let m = map.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    let m = map
+        .and_then(|m| {
+            let a = glam::DMat3::from_cols_array(&m);
+            let d = a.determinant();
+            (d.is_finite() && d.abs() > 1e-12).then(|| a.inverse().to_cols_array())
+        })
+        .unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
     let (w, h) = (tile.0.max(1e-9), tile.1.max(1e-9));
     move |p: DVec3| {
         let (a, b) = (p.dot(u_ax) / INCH, p.dot(v_ax) / INCH);
@@ -2369,13 +2503,46 @@ mod tests {
         mesh.finish();
         let mut m = Model::default();
         let gid = m.begin_group("g".into());
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         merge_into(&mut m, &src, gid, DMat4::IDENTITY, &mut Weld::default());
         assert_eq!(m.faces.len(), 20_000);
         // shared corners and edges stay shared, as `vertex_in` and `edge` would have kept them
         assert_eq!(m.vertices.len(), src.vertices.len());
         assert_eq!(m.edges.len(), src.edges.len());
         assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    }
+
+    /// Cutting the openings of a file with many "hole" components on a big flat group costs the work of the openings that
+    /// are there, not (openings x faces of the group): a thousand openings among twenty thousand other faces took
+    /// half a minute. Hardening for 0.3.13.
+    #[test]
+    fn many_openings_on_a_big_group_are_cut_quickly() {
+        // a hole's mouth: a tube open at the bottom (z = 0) and the top, 10 cm square
+        let mut tube = Model::default();
+        let (a, b) = (0.0, 0.1);
+        for (p, q) in [((a, a), (b, a)), ((b, a), (b, b)), ((b, b), (a, b)), ((a, b), (a, a))] {
+            tube.add_polygon(&[DVec3::new(p.0, p.1, 0.0), DVec3::new(q.0, q.1, 0.0), DVec3::new(q.0, q.1, 0.1), DVec3::new(p.0, p.1, 0.1)]).unwrap();
+        }
+        assert!(crate::openings::open_rim(&tube).is_some());
+        let mut m = Model::default();
+        let mut look = crate::model::Lookup::with_faces();
+        // filler far above, then the big face the holes sit on (added last)
+        for i in 0..20_000 {
+            let (x, y) = ((i % 141) as f64, (i / 141) as f64);
+            m.add_polygon_with(&[DVec3::new(x, y, 50.0), DVec3::new(x + 0.5, y, 50.0), DVec3::new(x, y + 0.5, 50.0)], &mut look).unwrap();
+        }
+        m.add_polygon_with(&[DVec3::new(0.0, 0.0, 0.0), DVec3::new(20.0, 0.0, 0.0), DVec3::new(20.0, 20.0, 0.0), DVec3::new(0.0, 20.0, 0.0)], &mut look).unwrap();
+        let def = m.new_id();
+        m.definitions.insert(def, crate::model::Definition { name: "hole".into(), model: std::sync::Arc::new(tube), ..Default::default() });
+        for k in 0..1000 {
+            let at = DVec3::new((k % 32) as f64 * 0.5 + 0.2, (k / 32) as f64 * 0.5 + 0.2, 0.0);
+            let id = m.new_id();
+            m.instances.insert(id, crate::model::Instance { def, name: String::new(), transform: DMat4::from_translation(at), tag: None, hidden: false, attrs: Default::default(), parent: None });
+        }
+        let started = crate::clock::Instant::now();
+        let cut = cut_glued_openings(&mut m);
+        assert_eq!(cut, 1000);
+        assert!(started.elapsed().as_secs() < 6, "{:?}", started.elapsed());
     }
 
     fn text(s: &str) -> Vec<u8> {

@@ -48,6 +48,10 @@
   .ws-strip {
     order: 3;
     padding: 3px 6px;
+    /* as tall with its hint as with buttons: picking something mustn't shift the model under the mouse
+       (a triple-click's later clicks would land off the thing the first one picked) */
+    min-height: 33px;
+    align-items: center;
   }
   /* the Value box sits in the corner like a status bar */
 

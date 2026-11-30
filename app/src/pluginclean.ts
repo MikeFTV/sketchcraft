@@ -19,8 +19,15 @@ export interface PluginForm {
 export interface PluginField {
   id: string;
   label: string;
-  /** "length" (typed in the model's units, answered in meters), "number", "text", "choice" or "check" */
-  type?: "length" | "number" | "text" | "choice" | "check";
+  /** "length" (typed in the model's units, answered in meters), "number", "text", "choice", "check", or "file" (the
+   * person picks one; answered as { name, bytes }, never a path) */
+  type?: "length" | "number" | "text" | "choice" | "check" | "file" | "region";
+  /** a file field's extensions, without dots ("gif") */
+  accept?: string[];
+  /** a small heading shown above this field (it starts a section of the form) */
+  section?: string;
+  /** a "region" field's starting square on the map ({ lat, lon, size } in meters); answered the same way */
+  region?: { lat: number; lon: number; size: number } | null;
   value?: string | number | boolean;
   options?: string[];
   min?: number;
@@ -64,7 +71,8 @@ export function cleanResult(r: unknown): PluginResult {
 /** A plugin's form, cleaned the same way. */
 export function cleanForm(f: unknown): PluginForm {
   const o = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
-  const types = ["length", "number", "text", "choice", "check"];
+  const types = ["length", "number", "text", "choice", "check", "file", "region"];
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
   const fields: PluginField[] = (Array.isArray(o.fields) ? o.fields : [])
     .slice(0, 40)
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).id === "string")
@@ -77,9 +85,21 @@ export function cleanForm(f: unknown): PluginForm {
       min: typeof x.min === "number" && Number.isFinite(x.min) ? x.min : undefined,
       max: typeof x.max === "number" && Number.isFinite(x.max) ? x.max : undefined,
       hint: x.hint == null ? undefined : cleanLabel(x.hint, 200),
+      // plain extensions only (letters and digits, up to 8), at most 10
+      section: x.section == null ? undefined : cleanLabel(x.section, 60),
+      region: (() => {
+        const v = x.value as Record<string, unknown> | null;
+        if (x.type !== "region" || !v || typeof v !== "object") return null;
+        const lat = num(v.lat, -85, 85), lon = num(v.lon, -180, 180), size = num(v.size, 1, 100000);
+        return lat == null || lon == null || size == null ? null : { lat, lon, size };
+      })(),
+      accept: Array.isArray(x.accept) ? x.accept.map((a) => String(a).toLowerCase().replace(/^\./, "")).filter((a) => /^[a-z0-9]{1,8}$/.test(a)).slice(0, 10) : undefined,
     }));
   return { title: o.title == null ? undefined : cleanLabel(o.title, 120), text: str(o.text, 2000), ok: o.ok == null ? undefined : cleanLabel(o.ok, 30), fields };
 }
+
+/** The biggest file a plugin's form takes. */
+export const MAX_PLUGIN_FILE = 25 << 20;
 
 // ---- tool previews -----------------------------------------------------------------
 
@@ -132,6 +152,30 @@ export function cleanLabel(v: unknown, max = 80): string {
     return "";
   }
   return s.replace(/[\t\n\r]/g, " ").replace(HIDDEN, "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** The longest host the engine accepts (253) with a "*." in front. */
+const MAX_HOST = 256;
+
+/**
+ * A download host as shown for the person's consent: all of it. Hosts come cleaned from the engine (letters, digits,
+ * dots, dashes, at most 253 characters), so nothing is cut; if something longer ever arrives it is cut at the FRONT,
+ * with an ellipsis, because the part that says whose site it is comes last.
+ */
+export function hostLabel(h: unknown): string {
+  const s = cleanLabel(h, 4096);
+  return s.length > MAX_HOST ? `…${s.slice(-(MAX_HOST - 1))}` : s;
+}
+
+/**
+ * The hosts line of the install confirmation: every host in full, and which ones a replacement adds. The comparison
+ * is on the whole strings, so a host that only differs after its first characters still counts as new.
+ */
+export function installHosts(now: unknown, was: unknown, replacing: boolean): { hosts: string[]; added: string[] } {
+  const list = (v: unknown) => (Array.isArray(v) ? v : []).map(hostLabel).filter(Boolean);
+  const hosts = list(now);
+  const old = new Set(list(was));
+  return { hosts, added: replacing ? hosts.filter((h) => !old.has(h)) : [] };
 }
 
 /** Most menu items one extension may add, and the longest label. */

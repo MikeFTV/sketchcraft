@@ -5,7 +5,7 @@ import { Icons, Logo } from "./icons";
 import { useLocale } from "./locale";
 import { Sheet } from "./sheet";
 import { CLASSIC_STYLE, STYLE_PRESETS } from "./styledefaults";
-import { EXAMPLES, STARTER_KEYS, TEMPLATES } from "./templates";
+import { EXAMPLES, type ExampleData, STARTER_KEYS, TEMPLATES } from "./templates";
 import type { RecentFile } from "./recent";
 import type { Styles } from "./viewport/types";
 
@@ -114,7 +114,7 @@ export function Welcome({
   recent: RecentFile[];
   onStart: (s: Start) => void;
   onStarter: (lines: string[]) => void;
-  onExample: (name: string, data: string) => void;
+  onExample: (name: string, data: ExampleData) => void;
   onOpen: () => void;
   onRecent: (path: string) => void;
   onLearn: () => void;

@@ -9,6 +9,33 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Weld { edges } => json!({"curve": m.weld(&edges)?}),
+            Command::MergeVertices { ids, at } => merged(m.merge_vertices(&ids, at.as_deref().unwrap_or("center"))?),
+            Command::MergeByDistance { ids, distance } => merged(m.merge_by_distance(ids.as_deref(), distance.unwrap_or(crate::meshedit::MERGE_DISTANCE))?),
+            Command::CollapseEdge { edge } => merged(m.collapse_edge(edge)?),
+            Command::Knife { points, through, direction } => {
+                let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
+                json!({"edges": m.knife(&pts, through, direction.map(v3))?})
+            }
+            Command::Dissolve { ids } => {
+                let (dissolved, left) = m.dissolve(&ids)?;
+                json!({"dissolved": dissolved, "left": left})
+            }
+            Command::ExtrudeFaces { faces, distance, mode } => {
+                let individual = match mode.as_deref() {
+                    None | Some("region") => false,
+                    Some("individual") => true,
+                    Some(o) => bail!("mode is region or individual (got {o:?})"),
+                };
+                json!({"walls": m.extrude_faces(&faces, distance, individual)?, "faces": faces})
+            }
+            Command::Inset { faces, distance, depth, individual } => {
+                let (faces, border) = m.inset(&faces, distance, depth, individual)?;
+                json!({"faces": faces, "border": border})
+            }
+            Command::InsertLoop { edge, t, count } => {
+                m.check_unlocked(&[edge])?;
+                json!({"edges": m.insert_loop(edge, t, count)?})
+            }
             Command::ExplodeCurve { edges } => json!({"edges": m.explode_curve(&edges)}),
             Command::OrientFaces { face } => json!({"flipped": m.orient_faces(face)?}),
             Command::Text3d { rings, at, right, up, depth, name } => {
@@ -169,4 +196,8 @@ impl Engine {
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
     }
+}
+
+fn merged(r: crate::meshedit::Merged) -> Value {
+    json!({"merged": r.points, "faces_removed": r.faces_removed, "edges_removed": r.edges_removed})
 }

@@ -5,6 +5,8 @@
 //! all drive exactly the same thing.
 
 pub mod anchors;
+pub mod clock;
+pub mod par;
 pub mod text;
 pub mod animate;
 pub mod backups;
@@ -45,6 +47,9 @@ pub mod library;
 pub mod live;
 pub mod mcp;
 pub mod mesh;
+pub mod meshsel;
+pub mod meshedit;
+pub mod blender;
 pub mod matchphoto;
 pub mod model;
 pub mod nesting;
@@ -73,6 +78,7 @@ pub mod cnc;
 pub mod cutplan;
 pub mod joinery;
 pub mod plugins;
+pub mod plugnet;
 pub mod policy;
 pub mod section;
 pub mod shapes;

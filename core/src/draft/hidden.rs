@@ -367,7 +367,7 @@ impl View<'_> {
         }
         let per = edges.len().div_ceil(threads);
         let lim = crate::deadline::current();
-        std::thread::scope(|s| {
+        crate::par::scope(|s| {
             let hs: Vec<_> = edges.chunks(per).enumerate().map(|(i, c)| s.spawn(move || {
                 if self.inject_panic && i == 0 {
                     panic!("injected");

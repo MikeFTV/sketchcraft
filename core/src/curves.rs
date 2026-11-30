@@ -195,7 +195,7 @@ impl Model {
             if n > MAX_EXISTING_CROSSINGS {
                 bail!("that crosses or touches what is already drawn more than {MAX_EXISTING_CROSSINGS} times; draw it in smaller parts");
             }
-            self.deadline = Some(std::time::Instant::now() + DRAW_SECONDS);
+            self.deadline = Some(crate::clock::Instant::now() + DRAW_SECONDS);
         }
         let mut out = crate::topology::LineResult { edges: vec![], faces: vec![] };
         let mut res = Ok(());

@@ -120,3 +120,21 @@ describe("formatLength", () => {
     }
   });
 });
+
+describe("parseLength on pasted junk", () => {
+  it("is not NaN-slow on thousands of spaces", () => {
+    for (const n of [300, 5000, 10_000]) {
+      const t0 = performance.now();
+      expect(parseLength("1'" + " ".repeat(n) + "x", "m")).toBeNaN();
+      expect(parseLength("1'" + " ".repeat(n) + "x", "ft")).toBeNaN();
+      expect(parseLength("1 ".repeat(n) + "x", "m")).toBeNaN();
+      expect(parseLength("1" + " ".repeat(n) + "2/3" + " ".repeat(n) + "x", "m")).toBeNaN();
+      expect(performance.now() - t0).toBeLessThan(50);
+    }
+  });
+  it("still reads lengths with odd spacing", () => {
+    close(parseLength("10'   6 1/2\"", "m"), (10 * 12 + 6.5) * 0.0254);
+    close(parseLength("  2.5   m ", "ft"), 2.5);
+    close(parseLength("6   1/2 in", "m"), 6.5 * 0.0254);
+  });
+});

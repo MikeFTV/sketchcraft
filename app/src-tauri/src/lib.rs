@@ -17,10 +17,58 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod ai;
+#[cfg(desktop)]
+mod handoff;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod spacemouse;
 
 struct App(Mutex<Live>);
+
+/// Keeps the hand-off listener's endpoint file until the app exits.
+#[cfg(desktop)]
+struct HandoffGuard(handoff::Listener);
+
+/// The app is about to exit or relaunch (the updater calls this before it spawns the new process): stop handing off, so
+/// the new process never hands its file to the instance that is leaving.
+#[tauri::command]
+fn handoff_close(app: tauri::AppHandle) {
+    #[cfg(desktop)]
+    if let Some(g) = app.try_state::<HandoffGuard>() {
+        g.0.close();
+    }
+    let _ = app;
+}
+
+/// .sketchcraft files the system asked this app to open (a double-click in Explorer or Finder, "Open with", a second
+/// launch) that the page has not taken yet. The page opens them with File > Open's own path (#377).
+#[derive(Default)]
+struct OpenQueue(Mutex<Vec<String>>);
+
+/// The first argument that names an existing .sketchcraft file; the program name (the first argument), flags and
+/// anything else are skipped.
+fn model_arg<I: IntoIterator<Item = String>>(args: I) -> Option<std::path::PathBuf> {
+    args.into_iter().skip(1).filter(|a| !a.starts_with('-')).map(std::path::PathBuf::from).find(|p| is_model_file(p))
+}
+
+fn is_model_file(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sketchcraft")) && p.is_file()
+}
+
+/// Queue a file for the page and tell it to look (it also looks once when it starts, so an early file isn't lost).
+fn queue_open(app: &tauri::AppHandle, path: &std::path::Path) {
+    use tauri::Emitter;
+    // an absolute path: a second launch's working folder is not this process's
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    app.state::<OpenQueue>().0.lock().unwrap_or_else(|p| p.into_inner()).push(path.to_string_lossy().into_owned());
+    let _ = app.emit("open-file", ());
+}
+
+/// The next file waiting to be opened, if any.
+#[tauri::command]
+fn take_open_file(state: tauri::State<OpenQueue>) -> Option<String> {
+    let mut q = state.0.lock().unwrap_or_else(|p| p.into_inner());
+    if q.is_empty() { None } else { Some(q.remove(0)) }
+}
 
 /// The engine, even if an earlier call panicked while holding it (a bug in one
 /// command shouldn't lock you out of the rest of the app).
@@ -275,6 +323,25 @@ mod tests {
     }
 
     #[test]
+    fn the_first_existing_model_argument_is_the_one_to_open() {
+        let dir = std::env::temp_dir().join(format!("sc377-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, other) = (dir.join("a.sketchcraft"), dir.join("B.SKETCHCRAFT"), dir.join("c.txt"));
+        for f in [&a, &b, &other] {
+            std::fs::write(f, "x").unwrap();
+        }
+        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let argv = |rest: Vec<String>| std::iter::once("sketchcraft.exe".to_string()).chain(rest);
+        assert_eq!(model_arg(argv(vec![])), None);
+        assert_eq!(model_arg(argv(vec!["--flag".into(), s(&other), s(&dir.join("missing.sketchcraft"))])), None);
+        assert_eq!(model_arg(argv(vec!["--x".into(), s(&other), s(&b), s(&a)])), Some(b.clone()));
+        assert_eq!(model_arg(argv(vec![s(&a), s(&b)])), Some(a.clone()));
+        // the program's own name is never taken, even if it looks like a model
+        assert_eq!(model_arg(vec![s(&a)]), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     #[cfg(desktop)]
     fn downloads_come_from_their_own_release() {
         assert!(release_url_ok("0.3.6", "https://github.com/jasonsutter87/sketchcraft/releases/download/v0.3.6/SketchCraft.app.tar.gz"));
@@ -300,6 +367,18 @@ fn doc_for(app: &tauri::App) -> std::path::PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // a second launch (double-clicking another file while SketchCraft is open) hands its file to the running one and
+    // exits, instead of starting a second engine on the same live file; if that fails it starts normally (handoff.rs)
+    #[cfg(desktop)]
+    let endpoint = handoff::endpoint_for(handoff::endpoint_dir(), &sketchcraft::live::default_doc());
+    #[cfg(desktop)]
+    if let Some(dir) = &endpoint {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let file = model_arg(std::env::args().enumerate().map(|(i, a)| if i == 0 { a } else { handoff::resolve(&a, &cwd).to_string_lossy().into_owned() }));
+        if handoff::forward(dir, file.as_deref()) {
+            return;
+        }
+    }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init());
@@ -309,7 +388,29 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().default_version_comparator(|current, release| release.version > current && release_files_ok(&release)).build());
     builder
-        .setup(|app| {
+        .manage(OpenQueue::default())
+        .setup(move |app| {
+            // Windows and Linux hand the double-clicked file over as an argument (macOS sends an Opened event, below)
+            #[cfg(desktop)]
+            if let Some(p) = model_arg(std::env::args()) {
+                queue_open(app.handle(), &p);
+            }
+            // later launches hand their file to this one (the Drop removes the endpoint file on a normal exit)
+            #[cfg(desktop)]
+            if let Some(dir) = &endpoint {
+                let handle = app.handle().clone();
+                if let Some(l) = handoff::listen(dir, move |req| {
+                    if let handoff::Request::Open(p) = req {
+                        queue_open(&handle, &p);
+                    }
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                }) {
+                    app.manage(HandoffGuard(l));
+                }
+            }
             let mut live = Live::open(doc_for(app));
             // this is the person's window: it says what an agent changed while it was closed
             live.as_person_view();
@@ -324,12 +425,24 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, spacemouse_enable, spacemouse_status])
+        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, spacemouse_enable, spacemouse_status])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
-        .run(|_, event| {
+        .run(|app, event| {
+            // macOS: Finder sends the file as an event, at launch and while running
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                for p in urls.iter().filter_map(|u| u.to_file_path().ok()).filter(|p| is_model_file(p)) {
+                    queue_open(app, &p);
+                }
+            }
+            let _ = app;
             // a helper program (ffmpeg, Python, a DWG converter) still running goes with the app
             if let tauri::RunEvent::Exit = event {
+                #[cfg(desktop)]
+                if let Some(g) = app.try_state::<HandoffGuard>() {
+                    g.0.close();
+                }
                 sketchcraft::helper::kill_all();
             }
         });

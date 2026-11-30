@@ -13,7 +13,8 @@
 //! Threads a command starts for itself pick the limit up with `current()` and `adopt()`.
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// How long one command from an agent or a plugin may run, whatever it is.
 pub const AGENT_COMMAND_SECONDS: Duration = Duration::from_secs(10);

@@ -27,7 +27,7 @@ thread_local! {
     static PIECES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static PIECE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(MAX_PIECES) };
     /// When the boolean running on this thread must stop (an agent's or a plugin's call has a time limit), and the work since the clock was last read.
-    static STOP_AT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    static STOP_AT: std::cell::Cell<Option<crate::clock::Instant>> = const { std::cell::Cell::new(None) };
     static WORK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
@@ -37,7 +37,7 @@ fn tick() {
         w.set(w.get().wrapping_add(1));
         w.get()
     });
-    if n.is_multiple_of(1024) && STOP_AT.with(|s| s.get()).is_some_and(|t| std::time::Instant::now() >= t) {
+    if n.is_multiple_of(1024) && STOP_AT.with(|s| s.get()).is_some_and(|t| crate::clock::Instant::now() >= t) {
         panic!("{TOO_SLOW}");
     }
 }
@@ -250,11 +250,9 @@ pub fn boolean(a: Vec<Poly>, b: Vec<Poly>, op: Op) -> Result<Vec<Poly>> {
 
 /// `boolean`, stopped (with an error, nothing kept) when `stop_at` passes or it would split into more than `max_pieces`:
 /// one boolean of big solids can take gigabytes and a minute, so a call with a time limit can't wait for it to finish.
-pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<std::time::Instant>, max_pieces: usize) -> Result<Vec<Poly>> {
+pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate::clock::Instant>, max_pieces: usize) -> Result<Vec<Poly>> {
     // deep trees recurse deeply: give the work a big stack
-    std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(move || {
+    crate::par::with_big_stack(256 << 20, move || {
             PIECES.with(|c| c.set(0));
             PIECE_LIMIT.with(|c| c.set(max_pieces));
             STOP_AT.with(|c| c.set(stop_at));
@@ -292,7 +290,6 @@ pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<std::t
             a.all()
         })
         .map_err(|e| anyhow::anyhow!("couldn't start the boolean: {e}"))?
-        .join()
         .map_err(|e| {
             let slow = e.downcast_ref::<&str>().is_some_and(|s| *s == TOO_SLOW) || e.downcast_ref::<String>().is_some_and(|s| s == TOO_SLOW);
             if slow {

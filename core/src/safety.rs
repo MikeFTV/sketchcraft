@@ -29,7 +29,7 @@ pub fn cache_dir(name: &str) -> PathBuf {
     let base = {
         #[cfg(unix)]
         {
-            std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| if crate::live::running_as_cargo_test() { Some(std::env::temp_dir().join(format!("sketchcraft-test-cache-{}", std::process::id()))) } else { std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")) }).map(|d| d.join("sketchcraft"))
+            std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| if crate::live::running_as_cargo_test() { Some(std::env::temp_dir().join(format!("sketchcraft-test-cache-{}", crate::par::process_id()))) } else { std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")) }).map(|d| d.join("sketchcraft"))
         }
         #[cfg(not(unix))]
         {
@@ -43,7 +43,7 @@ pub fn cache_dir(name: &str) -> PathBuf {
     // make it private; if something odd (a symlink) is in the way, use a fresh temp one
     let is_link = std::fs::symlink_metadata(&dir).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     if is_link || std::fs::create_dir_all(&dir).is_err() {
-        return std::env::temp_dir().join(format!("sketchcraft-{name}-{}", std::process::id()));
+        return std::env::temp_dir().join(format!("sketchcraft-{name}-{}", crate::par::process_id()));
     }
     #[cfg(unix)]
     {
@@ -104,8 +104,8 @@ impl TempDir {
         let base = std::env::temp_dir();
         for _ in 0..64 {
             let n = TMP_N.fetch_add(1, Ordering::Relaxed);
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-            let p = base.join(format!("{prefix}-{}-{n}-{nanos:x}", std::process::id()));
+            let nanos = crate::clock::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+            let p = base.join(format!("{prefix}-{}-{n}-{nanos:x}", crate::par::process_id()));
             // create_new semantics: fails if anything is already there
             match std::fs::create_dir(&p) {
                 Ok(()) => {
@@ -124,6 +124,11 @@ impl TempDir {
     }
     pub fn path(&self) -> &Path {
         &self.0
+    }
+    /// Hand the folder over: it is no longer removed when this is dropped (its new owner removes it).
+    pub fn keep(self) -> PathBuf {
+        let me = std::mem::ManuallyDrop::new(self);
+        me.0.clone()
     }
 }
 
@@ -257,12 +262,12 @@ pub fn lock_for_why(path: &Path, wait: std::time::Duration) -> Result<(Option<Fi
             }
         }
     };
-    let until = std::time::Instant::now() + wait;
+    let until = crate::clock::Instant::now() + wait;
     loop {
         match f.try_lock() {
             Ok(()) => return Ok((Some(FileLock(f)), None)),
             Err(std::fs::TryLockError::WouldBlock) => {
-                if std::time::Instant::now() >= until {
+                if crate::clock::Instant::now() >= until {
                     return Err(());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -306,7 +311,7 @@ pub fn write_atomic_guarded(path: impl AsRef<Path>, bytes: &[u8], guard: impl Fn
     };
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
-    let tmp = dir.join(format!(".{name}.tmp-{}-{}", std::process::id(), TMP_N.fetch_add(1, Ordering::Relaxed)));
+    let tmp = dir.join(format!(".{name}.tmp-{}-{}", crate::par::process_id(), TMP_N.fetch_add(1, Ordering::Relaxed)));
     let result = (|| {
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         f.write_all(bytes)?;
