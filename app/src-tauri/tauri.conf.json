@@ -38,7 +38,15 @@
     "macOS": {
       "signingIdentity": "-"
     },
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "fileAssociations": [
+      {
+        "ext": ["sketchcraft"],
+        "name": "SketchCraft model",
+        "description": "SketchCraft model",
+        "role": "Editor"
+      }
+    ]
   },
   "plugins": {
     "updater": {
