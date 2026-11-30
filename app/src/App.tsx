@@ -9,6 +9,9 @@ import { ClassicTray } from "./classictray";
 import { saveTrayOpen, toggleTrayPanel, trayShown, type TrayPanel } from "./tray";
 import { UpdateCard, checkForUpdatesNow } from "./updater";
 import { ask, AskHost } from "./ask";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { drainOpenRequests } from "./openrequest";
 import { exec, execPlugin, inTauri, loadScene, sync, type Reply, type Scene, type Vec3 } from "./engine";
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
@@ -409,6 +412,33 @@ function ModelingApp() {
   useEffect(() => keymap.setExtra(pluginCommandDefs));
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
   const { file, importFile, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport });
+
+  // a .sketchcraft file double-clicked in Explorer or Finder (or "Open with", or a second launch): the backend queues
+  // it and the page opens it like File > Open, so the title, currentFile and ⌘S all follow the loaded document (#377)
+  const openPathRef = useRef(openPath);
+  openPathRef.current = openPath;
+  useEffect(() => {
+    if (!inTauri) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    const drain = () =>
+      drainOpenRequests(
+        () => invoke<string | null>("take_open_file"),
+        (path) => openPathRef.current(path),
+        (path) => {
+          // the Welcome card covers the toast, so a file that can't be opened closes it to let the message show
+          setShowWelcome(false);
+          say(tr("app.cantOpen").replace("{name}", () => String(path.split(/[\\/]/).pop() ?? path)), true);
+        }
+      ).then((n) => n > 0 && setShowWelcome(false));
+    void listen("open-file", () => void drain()).then((u) => (gone ? u() : (off = u)));
+    void drain();
+    return () => {
+      gone = true;
+      off?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // SubD: make one from a group or component (Subdivide…) or from a cube cage (SubD box); both end in SubD mode
   const [subdividing, setSubdividing] = useState<{ id: number; component: boolean } | null>(null);
