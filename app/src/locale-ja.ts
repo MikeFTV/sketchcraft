@@ -2563,6 +2563,8 @@ export default {
   "tpl.townhouse.about": "設備も備えた 2 階建てのタウンハウス。開いて、歩き回って、分解してみましょう",
   "tpl.car": "車のモデル",
   "tpl.car.about": "SubD パネルでできたセダン：ボンネット、フェンダー、ドア、ルーフ、トランク、バンパー。パネルを開いて形を変えられます",
+  "tpl.dresser": "チェスト",
+  "tpl.dresser.about": "7段の素朴なパイン材チェスト。板一枚一枚が部品：引き出しを引き出したり、木取り表を作ったり",
   "model.transform": "変形",
   "model.position": "位置",
   "model.size": "サイズ",

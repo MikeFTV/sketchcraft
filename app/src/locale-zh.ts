@@ -2563,6 +2563,8 @@ export default {
   "tpl.townhouse.about": "带有各类配件的两层城市住宅：打开它，走进去，拆开看看",
   "tpl.car": "汽车模型",
   "tpl.car.about": "由 SubD 面板组成的轿车：引擎盖、翼子板、车门、车顶、后备箱、保险杠。打开一个面板即可重新塑形",
+  "tpl.dresser": "五斗柜",
+  "tpl.dresser.about": "一个七抽屉的乡村松木柜，每块木板都是一个零件：拉出抽屉，或生成下料单",
   "model.transform": "变换",
   "model.position": "位置",
   "model.size": "尺寸",
