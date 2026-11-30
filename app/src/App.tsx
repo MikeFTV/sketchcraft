@@ -166,7 +166,8 @@ export default function App() {
 
 function ModelingApp() {
   const [scene, setScene] = useState<Scene | null>(null);
-  const [tool, setTool] = useState<Tool>("rect");
+  // a new window starts with Select, as SketchUp does: a stray click picks, it never starts drawing
+  const [tool, setTool] = useState<Tool>("select");
   const [sel, setSel] = useState<Sel>(EMPTY);
   const [color, setColorState] = useState<[number, number, number]>(SWATCHES[1]);
   const [paintMaterial, setPaintMaterial] = useState<string | null>(null);

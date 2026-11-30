@@ -71,6 +71,9 @@ What changed in each SketchCraft release, newest first. The format follows
 - **The paint color sits beside the Paint Bucket** in the tool bar, in every layout, so the tool and the color it
   paints with are together. (#338)
 
+### Changed
+- **SketchCraft opens with Select**, as SketchUp does: a stray click picks something instead of starting a rectangle.
+
 ### Fixed
 - **Push/Pull from straight above**: a typed distance goes toward you (up for a face on the ground) every time;
   seen square on, a tiny mouse wobble had sent it into the face half the time. (#350)
