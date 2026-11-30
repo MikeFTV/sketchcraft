@@ -168,6 +168,8 @@ export interface Props {
   onHideHelp?: () => void;
   /** the view is put away (the Layout workspace covers it): it keeps everything but draws nothing and takes no keys */
   paused?: boolean;
+  /** View › Four Views: Top, Perspective, Front and Right side by side (viewport/quad.ts) */
+  quad?: boolean;
   /** View › Scroll wheel: what a wheel event is (auto: worked out from the events, viewport/wheel.ts) */
   wheelMode?: import("./wheel").WheelMode;
   api: React.MutableRefObject<ViewportApi | null>;

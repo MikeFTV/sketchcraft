@@ -204,6 +204,7 @@ export const MENU_COMMANDS: CommandDef[] = [
   c("view.edges", "Edges", "View"),
   c("view.vertexcolors", "Vertex colours", "View"),
   c("view.parallel", "Parallel projection", "View"),
+  c("view.quad", "Four views", "View"),
   c("view.hiderest", "Hide rest of model", "View"),
   c("view.laidout", "Lay out parts", "View"),
   c("ws.model", "Model workspace", "Window"),

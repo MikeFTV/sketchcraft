@@ -166,6 +166,7 @@ export const MENUS: Menu[] = [
       act("view.perspective", "menu.perspective", "radio"),
       act("view.parallel", "menu.parallel", "radio"),
       act("view.glide", "menu.glide", "check"),
+      act("view.quad", "menu.fourViews", "check"),
       SEP,
       tool("orbit"),
       tool("pan"),

@@ -40,6 +40,7 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { FrameWatch } from "./viewport/framewatch";
+import { PANES, PANE_DIRS, paneAt, paneBox, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR,MAX_PERSPECTIVE_NEAR, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
 import { styledEdges, averagedNormals, smoothNormals } from "./viewport/edges";
@@ -220,6 +221,9 @@ export default function Viewport(props: Props) {
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
+  /** Four Views: each pane's own camera and target (the active pane's live in t.camera and t.controls while it's active) */
+  const quad = useRef<{ on: boolean; active: number; panes: { name: PaneName; cam: THREE.PerspectiveCamera | THREE.OrthographicCamera; target: THREE.Vector3 }[] }>({ on: false, active: 1, panes: [] });
+  const [quadActive, setQuadActive] = useState(1);
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
   // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
@@ -252,6 +256,19 @@ export default function Viewport(props: Props) {
     controls.zoomToCursor = true;
     controls.minDistance = FIT_RADIUS_FLOOR;
     controls.enableZoom = false; // our own wheel handler: trackpads orbit, pinch zooms
+    // Four Views: OrbitControls measures a drag against the whole canvas, and a pane is half as wide and high, so the
+    // model would slide at half the pointer's speed
+    const orbitPan = controls as unknown as { _pan: (dx: number, dy: number) => void };
+    const panWhole = orbitPan._pan.bind(controls);
+    orbitPan._pan = (dx, dy) => (quad.current.on ? panWhole(dx * 2, dy * 2) : panWhole(dx, dy));
+    // Four Views: the pane under the pointer is the one the tools and the camera work in (not mid-drag: an orbit or a
+    // drag that crosses into the next pane stays in its own)
+    const paneUnder = (e: PointerEvent | WheelEvent) => {
+      if (!quad.current.on || ("pointerType" in e && e.type === "pointermove" && e.buttons)) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      activatePane(paneAt(e.clientX - r.left, e.clientY - r.top, r.width, r.height));
+    };
+    for (const k of ["pointerdown", "pointermove", "wheel"] as const) el.addEventListener(k, paneUnder, { capture: true, passive: true });
 
     // Orbit about the surface point under the cursor when an orbit starts (SketchUp's way); off with sketchcraft.orbitPivot=off.
     // Nothing under the cursor: the view's centre, as before. The camera's eye never moves at the start, so the view does not jump.
@@ -323,7 +340,7 @@ export default function Viewport(props: Props) {
         // zoom toward what's under the cursor
         const f = Math.exp(pinch ? e.deltaY * 0.012 : notch(e) * 0.12);
         const rc = new THREE.Raycaster();
-        const rect = renderer.domElement.getBoundingClientRect();
+        const rect = viewRect();
         rc.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), cam);
         const focus = rc.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()).negate(), target), new THREE.Vector3()) ?? target.clone();
         if (cam === T.ortho) {
@@ -443,6 +460,16 @@ export default function Viewport(props: Props) {
       persp.aspect = w / Math.max(h, 1);
       persp.updateProjectionMatrix();
       syncOrtho(false);
+      // Four Views: the panes waiting their turn take the new shape too
+      for (const p of quad.current.panes) {
+        const c = p.cam;
+        if (c instanceof THREE.PerspectiveCamera) c.aspect = persp.aspect;
+        else {
+          c.left = -c.top * persp.aspect;
+          c.right = c.top * persp.aspect;
+        }
+        c.updateProjectionMatrix();
+      }
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
@@ -460,7 +487,7 @@ export default function Viewport(props: Props) {
       const cam = t.current!.camera;
       // orbited away from a standard view that turned Parallel on: back to perspective
       const ap = autoParallel.current;
-      if (ap && cam.getWorldDirection(new THREE.Vector3()).dot(ap) < Math.cos(THREE.MathUtils.degToRad(1))) {
+      if (ap && !quad.current.on && cam.getWorldDirection(new THREE.Vector3()).dot(ap) < Math.cos(THREE.MathUtils.degToRad(1))) {
         autoParallel.current = null;
         live.current.onParallel?.(false);
       }
@@ -487,10 +514,29 @@ export default function Viewport(props: Props) {
       }
       turnFigures();
       // render on demand: a frame only when the picture would change (see viewport/framewatch.ts)
-      const extra = [live.current.styles.ao ? 1 : 0];
+      const q = quad.current;
+      const extra = [live.current.styles.ao ? 1 : 0, q.on ? q.active + 1 : 0];
       const draw = frames.shouldDraw(performance.now(), renderer, world, cam, extra);
       if (!draw) {
         // nothing to draw
+      } else if (q.on) {
+        // Four Views: each pane with its own camera (the active one's is the live camera); no ambient occlusion here
+        const size = renderer.getSize(new THREE.Vector2());
+        renderer.setScissorTest(true);
+        for (let i = 0; i < 4; i++) {
+          const b = paneBox(i, size.x, size.y);
+          const y = size.y - b.y - b.h; // WebGL counts from the bottom
+          renderer.setViewport(b.x, y, b.w, b.h);
+          renderer.setScissor(b.x, y, b.w, b.h);
+          const c = i === q.active ? cam : q.panes[i].cam;
+          if (sky.visible) {
+            sky.position.copy(c.position);
+            sky.scale.setScalar(Math.max(c.near * 10, Math.min(c.far * 0.5, 5000)));
+          }
+          renderer.render(world, c);
+        }
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, size.x, size.y);
       } else if (live.current.styles.ao) {
         // ambient occlusion: render through a post-processing chain (built on first use)
         if (ao.current && ao.current.composer.renderer !== renderer) {
@@ -525,6 +571,7 @@ export default function Viewport(props: Props) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.removeEventListener("change", syncControlsNear);
+      for (const k of ["pointerdown", "pointermove", "wheel"] as const) el.removeEventListener(k, paneUnder, { capture: true });
       unwatchGlide();
       controls.dispose();
       // the AO chain draws with this renderer: it goes with it (kept, the next view drew AO into a dead canvas)
@@ -557,6 +604,7 @@ export default function Viewport(props: Props) {
   }
 
   // ---------------------------------------------------------------- styles
+  // Parallel on or off: only the camera changes (the model isn't rebuilt; Four Views switches it on every pane change)
   useEffect(() => {
     const T = t.current;
     if (!T) return;
@@ -574,12 +622,24 @@ export default function Viewport(props: Props) {
       T.controls.object = want;
       T.controls.update();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styles.parallel]);
+
+  useEffect(() => {
+    const T = t.current;
+    if (!T) return;
     T.renderer.shadowMap.enabled = styles.shadows;
     T.sun.castShadow = styles.shadows;
     T.catcher.visible = styles.shadows;
     buildModel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [styles.xray, styles.shadows, styles.edges, styles.parallel, styles.backEdges, styles.face, styles.profiles, styles.vertexColors, styles.checker, styles.sketchy, styles.extensions, styles.background, styles.byTag, styles.notes, styles.hideRest, styles.lineWeights, styles.showHidden]);
+  }, [styles.xray, styles.shadows, styles.edges, styles.backEdges, styles.face, styles.profiles, styles.vertexColors, styles.checker, styles.sketchy, styles.extensions, styles.background, styles.byTag, styles.notes, styles.hideRest, styles.lineWeights, styles.showHidden]);
+
+  useEffect(() => {
+    if (props.quad) enterQuad();
+    else if (quad.current.on) leaveQuad();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.quad]);
 
   // ---------------------------------------------------------------- labels
   /** Keep one DOM label per spec; positions are updated every frame. */
@@ -627,16 +687,17 @@ export default function Viewport(props: Props) {
   function placeLabels() {
     const T = t.current;
     if (!T || !st.current.labelEls.size) return;
-    const r = T.renderer.domElement;
-    const w = r.clientWidth;
-    const h = r.clientHeight;
+    const { x: ox, y: oy } = paneOffset();
+    const r = viewRect();
+    const w = r.width;
+    const h = r.height;
     for (const spec of [...st.current.labels, ...st.current.liveLabels]) {
       const el = st.current.labelEls.get(spec.key);
       if (!el) continue;
       const q = spec.p.clone().project(T.camera);
       const hidden = q.z > 1 || (st.current.section != null && !spec.live && st.current.section.distanceToPoint(spec.p) < -0.01);
       el.style.display = hidden ? "none" : "";
-      el.style.transform = `translate(${(q.x * 0.5 + 0.5) * w}px, ${(-q.y * 0.5 + 0.5) * h}px) translate(-50%, -50%)`;
+      el.style.transform = `translate(${ox + (q.x * 0.5 + 0.5) * w}px, ${oy + (-q.y * 0.5 + 0.5) * h}px) translate(-50%, -50%)`;
     }
   }
 
@@ -1335,7 +1396,88 @@ export default function Viewport(props: Props) {
   const groupOfFace = (id: number) => faceById(id)?.group ?? null;
 
   function rect() {
-    return t.current!.renderer.domElement.getBoundingClientRect();
+    return viewRect();
+  }
+
+  /** Where the view the tools work in is on screen: the whole canvas, or with Four Views the active pane. */
+  function viewRect(): DOMRect {
+    const r = t.current!.renderer.domElement.getBoundingClientRect();
+    const q = quad.current;
+    if (!q.on) return r;
+    const b = paneBox(q.active, r.width, r.height);
+    return new DOMRect(r.left + b.x, r.top + b.y, b.w, b.h);
+  }
+
+  /** The active pane's corner from the view's own corner (snap hints and the selection box are placed in the pane). */
+  function paneOffset(): { x: number; y: number } {
+    const el = host.current;
+    if (!quad.current.on || !el) return { x: 0, y: 0 };
+    const b = paneBox(quad.current.active, el.clientWidth, el.clientHeight);
+    return { x: b.x, y: b.y };
+  }
+
+  /** Four Views: keep the active pane's camera, then make pane `i` the one the tools and the camera controls work in. */
+  function activatePane(i: number) {
+    const T = t.current;
+    const q = quad.current;
+    if (!T || !q.on || i === q.active || !q.panes[i]) return;
+    const was = q.panes[q.active];
+    was.cam = T.camera.clone();
+    was.target.copy(T.controls.target);
+    const p = q.panes[i];
+    const flat = p.cam instanceof THREE.OrthographicCamera;
+    if (flat) {
+      T.ortho.copy(p.cam as THREE.OrthographicCamera);
+      // the parallel camera is framed from the perspective one (syncOrtho): keep them together
+      T.persp.position.copy(T.ortho.position);
+      T.persp.quaternion.copy(T.ortho.quaternion);
+    } else T.persp.copy(p.cam as THREE.PerspectiveCamera);
+    T.camera = flat ? T.ortho : T.persp;
+    T.controls.object = T.camera;
+    T.controls.target.copy(p.target);
+    // Top, Front and Right stay square to their axis (pan and zoom only), as in Maya and Blender
+    T.controls.enableRotate = p.name === "persp";
+    T.controls.update();
+    autoParallel.current = null;
+    q.active = i;
+    setQuadActive(i);
+    if (!!live.current.styles.parallel !== flat) live.current.onParallel?.(flat);
+    frameWatch.current?.invalidate();
+  }
+
+  /** Four Views on: Top, Front and Right framed on the whole model; the view as it was becomes the Perspective pane. */
+  function enterQuad() {
+    const T = t.current;
+    const el = host.current;
+    if (!T || !el) return;
+    const q = quad.current;
+    const b = modelBox();
+    const c = b.getCenter(new THREE.Vector3());
+    const dist = fitDistance(fitRadius(b.getSize(new THREE.Vector3())), 40);
+    const h = Math.max(dist, FIT_RADIUS_FLOOR) * Math.tan(THREE.MathUtils.degToRad(20));
+    const aspect = el.clientWidth / Math.max(el.clientHeight, 1);
+    const flat = (name: Exclude<PaneName, "persp">) => {
+      const o = new THREE.OrthographicCamera(-h * aspect, h * aspect, h, -h, -10000, 10000);
+      o.up.set(0, 0, 1);
+      o.position.copy(c).addScaledVector(V(PANE_DIRS[name]).normalize(), dist);
+      o.lookAt(c);
+      o.updateProjectionMatrix();
+      return { name, cam: o, target: c.clone() };
+    };
+    q.panes = PANES.map((name) => (name === "persp" ? { name, cam: T.camera.clone(), target: T.controls.target.clone() } : flat(name)));
+    q.active = 1;
+    q.on = true;
+    setQuadActive(1);
+    T.controls.enableRotate = true;
+    frameWatch.current?.invalidate();
+  }
+
+  /** Four Views off: the active pane fills the view. */
+  function leaveQuad() {
+    const T = t.current;
+    quad.current.on = false;
+    if (T) T.controls.enableRotate = true;
+    frameWatch.current?.invalidate();
   }
 
   function env(): InferEnv {
@@ -1987,6 +2129,11 @@ export default function Viewport(props: Props) {
 
   // ---------------------------------------------------------------- camera
   function fit(owners?: Set<number>) {
+    fitTo(modelBox(owners));
+  }
+
+  /** What Zoom Extents frames: the model (or the things `owners` names), its loose lines and its scans. */
+  function modelBox(owners?: Set<number>): THREE.Box3 {
     const s = live.current.scene;
     const b = new THREE.Box3();
     const pos = owners ? trianglesOf(owners) : s?.positions ?? [];
@@ -2002,7 +2149,7 @@ export default function Viewport(props: Props) {
     // scans count too (when not fitting a selection)
     if (!owners) for (const c of s?.clouds ?? []) if (!c.hidden) b.expandByPoint(V(c.lo)).expandByPoint(V(c.hi));
     if (b.isEmpty()) b.set(new THREE.Vector3(-5, -5, 0), new THREE.Vector3(5, 5, 3));
-    fitTo(b);
+    return b;
   }
 
   function fitTo(b: THREE.Box3) {
@@ -2605,7 +2752,7 @@ export default function Viewport(props: Props) {
     editCage: (id: number) => enterCage(id),
     toClient: (p: Vec3) => {
       const T = t.current!;
-      const r = T.renderer.domElement.getBoundingClientRect();
+      const r = rect();
       const q = V(p).project(T.camera);
       return q.z > 1 || !Number.isFinite(q.x) ? null : ([r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height] as [number, number]);
     },
@@ -4922,10 +5069,19 @@ export default function Viewport(props: Props) {
           {(Icons as unknown as Record<string, () => React.ReactNode>)[tool]?.()}
         </div>
       )}
+      {props.quad && (
+        <div className="quad-panes" aria-hidden>
+          {PANES.map((name, i) => (
+            <div key={name} className={`quad-pane${i === quadActive ? " active" : ""}`} data-pane={name}>
+              <span>{tl(name === "persp" ? "menu.perspective" : `menu.view.${name}`)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="labels" ref={labelLayer} />
       {cageUi && cageEd.current && <CageBar ui={cageUi} ed={cageEd.current} onDone={exitCage} />}
       {hint && (
-        <div className="snap" style={{ left: hint.x, top: hint.y }}>
+        <div className="snap" style={{ left: hint.x + paneOffset().x, top: hint.y + paneOffset().y }}>
           <span className={`snap-dot ${hint.kind}`} />
           {hint.label && <span className="snap-label">{snapLabel(hint.label, tl)}</span>}
         </div>
@@ -4933,7 +5089,7 @@ export default function Viewport(props: Props) {
       {box && (
         <div
           className={`select-box ${box.x1 < box.x0 ? "crossing" : ""}`}
-          style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
+          style={{ left: Math.min(box.x0, box.x1) + paneOffset().x, top: Math.min(box.y0, box.y1) + paneOffset().y, width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
       {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " ")))}</div>}

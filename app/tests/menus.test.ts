@@ -44,6 +44,8 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     setStyles: rec("setStyles"),
     glide: true,
     toggleGlide: rec("toggleGlide"),
+    fourViews: false,
+    toggleFourViews: rec("toggleFourViews"),
     workspaceTo: rec("workspaceTo"),
     showTab: rec("showTab"),
     showRightPanel: rec("showRightPanel"),

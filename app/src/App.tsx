@@ -2,6 +2,7 @@ import { LocaleProvider, useLocale } from "./locale";
 import { Welcome, startWords, welcomeAtStart } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
+import { readFourViews, saveFourViews } from "./viewport/quad";
 import { groupRepairNotice, groupRepairOf } from "./grouprepair";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ClassicTray } from "./classictray";
@@ -296,6 +297,12 @@ function ModelingApp() {
   const setGlide = (on: boolean) => {
     setGlideState(on);
     saveGlide(on);
+  };
+  /** View › Four Views: Top, Perspective, Front and Right (viewport/quad.ts); kept for next time */
+  const [fourViews, setFourViewsState] = useState(readFourViews);
+  const setFourViews = (on: boolean) => {
+    setFourViewsState(on);
+    saveFourViews(on);
   };
   /** the view bar's style toggles, unfolded on a narrow model view */
   const [viewsMore, setViewsMore] = useState(false);
@@ -811,6 +818,7 @@ function ModelingApp() {
       toggle("edges", tr("menu.edges"), "view.edges"),
       { id: "view.backedges", label: tr("menu.backEdges"), hint: tr("menu.view"), run: () => setStyles((s) => ({ ...s, backEdges: !s.backEdges, xray: false })) },
       toggle("parallel", tr("menu.parallel"), "view.parallel"),
+      { id: "view.quad", label: tr("menu.fourViews"), hint: tr("menu.view"), run: () => setFourViews(!fourViews) },
       { id: "view.glide", label: tr(glide ? "palette.glideOff" : "palette.glideOn"), hint: hn("menu.camera", "palette.d.glide"), run: () => setGlide(!glide) },
       { id: "view.vertexcolors", label: tr("menu.vertexColors"), hint: hn("menu.view", "palette.d.vertexColors"), run: () => setStyles((s) => ({ ...s, vertexColors: s.vertexColors === false })) },
       toggle("hideRest", tr("palette.hideRest"), "view.hiderest"),
@@ -890,6 +898,8 @@ function ModelingApp() {
     },
     glide,
     toggleGlide: () => setGlide(!glide),
+    fourViews,
+    toggleFourViews: () => setFourViews(!fourViews),
     laidOut: !!scene?.laid_out,
     layOutParts: () => (scene?.laid_out ? backFromLaidOut() : void run({ cmd: "lay_out_parts", on: true })),
     toggleStyle: (k) =>
@@ -1421,6 +1431,7 @@ function ModelingApp() {
           onParallel={(on) => setStyles((s) => (!!s.parallel === on ? s : { ...s, parallel: on }))}
           api={api}
           paused={inLayout}
+          quad={fourViews}
           wheelMode={wheelMode}
           pluginTool={
             tool === "plugin" && pluginTool
@@ -1522,6 +1533,9 @@ function ModelingApp() {
           </button>
           <button onClick={() => api.current?.nextView()} title={tr("app.nextTip")} aria-label={tr("menu.nextView")}>
             ›
+          </button>
+          <button className={fourViews ? "on" : ""} title={tr("app.fourViewsTip")} onClick={() => setFourViews(!fourViews)}>
+            {tr("app.fourViews")}
           </button>
           <span className="vsep" />
           {/* on a narrow model view these fold behind ⋯ (they're in the View and Camera menus too), so the bar stays one row, #226 */}

@@ -7,6 +7,11 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Four views.** **View › Four views**, or **4 Views** on the view bar: Top, Perspective, Front and Right side by
+  side, as in Maya or Blender. The pane under the pointer is the one you work in (it's outlined), so you can start a
+  line in Top and finish it in Front. Top, Front and Right pan and zoom but don't orbit; each pane keeps its own
+  camera, Zoom Extents and the standard views work on the active pane, and turning it off leaves that pane filling the
+  view. Remembered for next time.
 - **Select edge loops and rings, grow and shrink the selection.** With Select, **Option/Alt+click** an edge to add its
   edge loop (round a cylinder's rim, along a row of a grid, the four top edges of a box) and **Option/Alt+Shift+click**
   to add its ring (the edges across a strip of quads). **Edit › Grow selection** (⌘= / Ctrl+=) and **Shrink
