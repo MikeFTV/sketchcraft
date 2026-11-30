@@ -230,3 +230,48 @@ fn a_forgotten_batch_is_closed_and_what_it_did_is_one_saved_step() {
     ok(&mut live, &ai, json!({"cmd": "end_batch"}));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A plugin that deletes the group the person had open must not leave the person "in" a group that is gone.
+#[test]
+fn a_plugin_that_deletes_the_open_group_leaves_no_dangling_group() {
+    let dir = scratch("dangling-group");
+    let mut live = Live::open(dir.join("m.sketchcraft"));
+    let me = Caller::Ui;
+    ok(&mut live, &me, json!({"cmd": "begin_group", "name": "G"}));
+    ok(&mut live, &me, json!({"cmd": "rect", "from": [0, 0, 0], "to": [4, 4, 0]}));
+    let g = live.engine.model.active_group.expect("a group is open");
+    ok(&mut live, &me, json!({"cmd": "begin_batch"}));
+    ok(&mut live, &Caller::Plugin, rect_at(20));
+    ok(&mut live, &Caller::Plugin, json!({"cmd": "delete", "ids": [g]}));
+    ok(&mut live, &me, json!({"cmd": "end_batch"}));
+    assert_eq!(live.engine.model.active_group, None, "the group is gone, so nobody is inside it");
+    let r = ok(&mut live, &me, rect_at(40));
+    assert_eq!(live.engine.model.faces[&(r["face"].as_u64().unwrap() as u32)].group, None);
+    ok(&mut live, &me, json!({"cmd": "check_solid"}));
+    // a group that is still there is still put back
+    ok(&mut live, &me, json!({"cmd": "begin_group", "name": "H"}));
+    let h = live.engine.model.active_group;
+    ok(&mut live, &me, json!({"cmd": "begin_batch"}));
+    ok(&mut live, &Caller::Plugin, json!({"cmd": "end_group"}));
+    ok(&mut live, &me, json!({"cmd": "end_batch"}));
+    assert_eq!(live.engine.model.active_group, h);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A component a plugin opened for editing is closed again when its run ends.
+#[test]
+fn a_plugin_run_leaves_the_person_outside_the_component_it_opened() {
+    let dir = scratch("plugin-edit");
+    let mut live = Live::open(dir.join("m.sketchcraft"));
+    let me = Caller::Ui;
+    ok(&mut live, &me, rect_at(0));
+    let face = live.engine.model.faces.keys().next().copied().unwrap();
+    ok(&mut live, &me, json!({"cmd": "begin_batch"}));
+    let c = ok(&mut live, &Caller::Plugin, json!({"cmd": "make_component", "ids": [face]}));
+    let inst = c["instance"].as_u64().or(c["id"].as_u64()).expect("an id back");
+    ok(&mut live, &Caller::Plugin, json!({"cmd": "edit", "id": inst}));
+    assert!(live.engine.ctx.is_some(), "the plugin is editing it");
+    ok(&mut live, &me, json!({"cmd": "end_batch"}));
+    assert_eq!(live.engine.ctx, None, "the person is back where they were");
+    std::fs::remove_dir_all(&dir).ok();
+}

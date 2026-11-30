@@ -254,6 +254,8 @@ pub struct Engine {
     batch_used: (usize, std::time::Duration),
     /// the open plugin batch used up its limits and was taken back: every command until it ends is refused
     batch_dead: bool,
+    /// the component being edited when the open batch began (put back when a plugin's run ends)
+    batch_ctx: Option<Id>,
     /// the seconds the command now running is allowed when an agent or a plugin runs it (for the message when it is cut off)
     limit_secs: u64,
     /// another client (the app, a plugin's run) was told to wait for an agent's batch and hasn't had its turn yet
@@ -675,9 +677,18 @@ impl Engine {
         if let Some((before, rev, _)) = self.batch.take() {
             // a plugin's run that was cut off (or forgot) between begin_group and end_group leaves the person where
             // they were, not inside its half-made group
-            if was_plugin && self.model.active_group != before.active_group {
-                self.model.active_group = before.active_group;
-                self.revision += 1;
+            // ... and only into what is still there: a group or component the run deleted is gone, not restored
+            if was_plugin {
+                let group = before.active_group.filter(|g| self.model.groups.contains_key(g));
+                if self.model.active_group != group {
+                    self.model.active_group = group;
+                    self.revision += 1;
+                }
+                let ctx = self.batch_ctx.filter(|d| self.model.definitions.contains_key(d));
+                if self.ctx != ctx {
+                    self.ctx = ctx;
+                    self.revision += 1;
+                }
             }
             // a batch whose commands were all refused (or changed nothing) is no step: Undo would do nothing visible
             // and every Undo after it would land one step later than the person expects

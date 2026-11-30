@@ -635,6 +635,59 @@ pub(crate) struct Lookup {
     edges_to: Option<Id>,
     ends: HashMap<(Id, Id), Id>,
     looks: u64,
+    /// faces by where they are (only when asked for, see `with_faces`)
+    faces: Option<FaceCells>,
+    /// set when a face was cut (edges and faces moved): this Lookup no longer matches the model
+    pub(crate) stale: bool,
+}
+
+/// Faces by the cells their bounding boxes touch, so a new face is compared with the faces near it, not every face.
+#[derive(Default)]
+struct FaceCells {
+    to: Option<Id>,
+    cells: HashMap<[i64; 3], Vec<Id>>,
+    /// faces too big to list in every cell they touch: always candidates
+    big: Vec<Id>,
+}
+
+impl FaceCells {
+    const CELL: f64 = 4.0;
+    /// Most cells one face is listed in.
+    const MAX_CELLS: i64 = 64;
+    const PAD: f64 = 0.05;
+
+    fn range(lo: DVec3, hi: DVec3) -> ([i64; 3], [i64; 3]) {
+        let f = |p: DVec3| ((p - DVec3::splat(Self::PAD)) / Self::CELL).floor().to_array().map(|x| x as i64);
+        let g = |p: DVec3| ((p + DVec3::splat(Self::PAD)) / Self::CELL).floor().to_array().map(|x| x as i64);
+        (f(lo), g(hi))
+    }
+
+    fn bounds(m: &Model, f: &Face) -> Option<(DVec3, DVec3)> {
+        let mut it = f.outer.iter().filter_map(|v| m.vertices.get(v)).map(|v| v.p);
+        let first = it.next()?;
+        Some(it.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p))))
+    }
+
+    fn take_in(&mut self, m: &Model) {
+        use std::ops::Bound::*;
+        for (&id, f) in m.faces.range((self.to.map_or(Unbounded, Excluded), Unbounded)) {
+            self.to = Some(id);
+            let Some((lo, hi)) = Self::bounds(m, f) else { continue };
+            let (a, b) = Self::range(lo, hi);
+            let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
+            if count > Self::MAX_CELLS {
+                self.big.push(id);
+                continue;
+            }
+            for x in a[0]..=b[0] {
+                for y in a[1]..=b[1] {
+                    for z in a[2]..=b[2] {
+                        self.cells.entry([x, y, z]).or_default().push(id);
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Lookup {
@@ -686,6 +739,35 @@ impl Lookup {
             }
         }
         Ok(best)
+    }
+
+    /// A Lookup that also finds faces by place (see `faces_near`), for a command that adds many faces.
+    pub(crate) fn with_faces() -> Self {
+        Lookup { faces: Some(FaceCells::default()), ..Default::default() }
+    }
+
+    /// The faces whose boxes touch the box `lo`..`hi`, in id order (None when this Lookup doesn't index faces).
+    fn faces_near(&mut self, m: &Model, lo: DVec3, hi: DVec3) -> Option<Vec<Id>> {
+        let cells = self.faces.as_mut()?;
+        cells.take_in(m);
+        let (a, b) = FaceCells::range(lo, hi);
+        let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
+        let mut out: Vec<Id> = cells.big.clone();
+        if count > FaceCells::MAX_CELLS {
+            // a big new face may touch anything
+            out = m.faces.keys().copied().collect();
+        } else {
+            for x in a[0]..=b[0] {
+                for y in a[1]..=b[1] {
+                    for z in a[2]..=b[2] {
+                        out.extend(cells.cells.get(&[x, y, z]).into_iter().flatten().copied());
+                    }
+                }
+            }
+            out.sort_unstable();
+            out.dedup();
+        }
+        Some(out)
     }
 
     fn edge(&mut self, m: &Model, a: Id, b: Id) -> Option<Id> {
@@ -1006,7 +1088,7 @@ impl Model {
 
     /// `add_face`, finding existing edges through `look` when the face goes in without cutting another (a cut moves
     /// edges, which a Lookup can't follow).
-    pub(crate) fn add_face_with(&mut self, mut lp: Vec<Id>, look: Option<&mut Lookup>) -> Result<Id> {
+    pub(crate) fn add_face_with(&mut self, mut lp: Vec<Id>, mut look: Option<&mut Lookup>) -> Result<Id> {
         lp.dedup();
         if lp.len() > 1 && lp.first() == lp.last() {
             lp.pop();
@@ -1023,7 +1105,16 @@ impl Model {
             bail!("points are not on one plane");
         }
         let group = self.active_group;
-        if let Some((&id, _)) = self.faces.iter().find(|(_, f)| {
+        // the faces worth comparing with: those near this one when the caller keeps a face index, else all
+        let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let near: Option<Vec<Id>> = look.as_deref_mut().and_then(|l| l.faces_near(self, lo, hi));
+        let candidates = || -> Box<dyn Iterator<Item = (&Id, &Face)> + '_> {
+            match &near {
+                Some(ids) => Box::new(ids.iter().filter_map(|id| self.faces.get_key_value(id))),
+                None => Box::new(self.faces.iter()),
+            }
+        };
+        if let Some((&id, _)) = candidates().find(|(_, f)| {
             crate::deadline::poll();
             f.group == group && same_set(&f.outer, &lp)
         }) {
@@ -1038,7 +1129,7 @@ impl Model {
         let mid = mine.iter().copied().sum::<glam::DVec2>() / mine.len() as f64;
         let mut hole_in = None;
         let mut split = None;
-        for (k, (&id, f)) in self.faces.iter().enumerate() {
+        for (k, (&id, f)) in candidates().enumerate() {
             if f.group != group {
                 continue;
             }
@@ -1107,6 +1198,11 @@ impl Model {
         }
         let around: Vec<DVec3> = if cutting { self.pts(&lp).into_iter().chain(parent_pts).collect() } else { vec![] };
         let face = Face { outer: lp, holes: inner_holes, group, ..Default::default() };
+        if cutting {
+            if let Some(l) = look.as_deref_mut() {
+                l.stale = true;
+            }
+        }
         let id = match look {
             Some(look) if !cutting => self.insert_face_with(face, look),
             _ => self.insert_face(face),
@@ -1318,6 +1414,12 @@ impl Model {
     /// Imported data is rarely perfectly flat: points within 1 cm of the
     /// best-fit plane are moved onto it before the face is made.
     pub fn add_polygon(&mut self, points: &[DVec3]) -> Result<Id> {
+        self.add_polygon_with(points, &mut Lookup::default())
+    }
+
+    /// `add_polygon` through `look`, which a command adding many faces keeps between them (replacing it once it says it
+    /// is `stale`, after a face was cut).
+    pub(crate) fn add_polygon_with(&mut self, points: &[DVec3], look: &mut Lookup) -> Result<Id> {
         let mut points = points.to_vec();
         let n = geom::newell(&points);
         if n != DVec3::ZERO {
@@ -1328,10 +1430,9 @@ impl Model {
                 }
             }
         }
-        let mut look = Lookup::default();
         let g = self.active_group;
-        let lp: Vec<Id> = points.iter().map(|p| self.vertex_with(*p, g, &mut look)).collect::<Result<_>>()?;
-        self.add_face_with(lp, Some(&mut look))
+        let lp: Vec<Id> = points.iter().map(|p| self.vertex_with(*p, g, look)).collect::<Result<_>>()?;
+        self.add_face_with(lp, Some(look))
     }
 
     // ----- keeping solids closed -------------------------------------------------
@@ -2904,7 +3005,7 @@ impl Model {
 
     /// Is this group, or anything it sits inside, locked? (Its name, if so.)
     pub fn locked_by(&self, gid: Option<Id>) -> Option<String> {
-        self.ancestors(gid).into_iter().find(|g| self.groups[g].locked).map(|g| self.groups[&g].name.clone())
+        self.ancestors(gid).into_iter().filter_map(|g| self.groups.get(&g)).find(|g| g.locked).map(|g| g.name.clone())
     }
 
     /// Put groups and placements inside `parent` (None: top level).
