@@ -42,3 +42,22 @@ fn info_says_where_the_model_is() {
     let mut e = Engine::new();
     assert!(run(&mut e, json!({"cmd": "info"}))["location"].is_null());
 }
+
+/// A plugin's run that stops between begin_group and end_group (cut off by its time limit) leaves the person where
+/// they were, not inside its half-made group.
+#[test]
+fn a_plugin_run_cut_off_inside_a_group_leaves_you_outside_it() {
+    use sketchcraft::policy::Caller;
+    let mut e = Engine::new();
+    let plugin = |e: &mut Engine, v: Value| -> Value { e.exec_json_as(&Caller::Plugin, &v.to_string()) };
+    // the app opens the run's batch, the plugin opens a group and never closes it, the app ends the batch
+    assert_eq!(run(&mut e, json!({"cmd": "begin_batch"}))["ok"], true);
+    let g = plugin(&mut e, json!({"cmd": "begin_group", "name": "half made"}));
+    assert_eq!(g["ok"], true, "{g}");
+    plugin(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    assert_eq!(run(&mut e, json!({"cmd": "info"}))["active_group"], g["group"]);
+    assert_eq!(run(&mut e, json!({"cmd": "end_batch"}))["ok"], true);
+    assert!(run(&mut e, json!({"cmd": "info"}))["active_group"].is_null(), "back outside the group");
+    // what it made is still there, and one undo takes it back
+    assert_eq!(run(&mut e, json!({"cmd": "info"}))["faces"], 1);
+}

@@ -204,12 +204,15 @@ export const MAX_FETCHES = 500;
  * plugin's own plugin.json and the person's network switch). The time spent downloading doesn't count against the
  * run's limit. A reply is text, or bytes when it isn't UTF-8.
  */
-async function answerFetch(m: { rid: number; url: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, counter: { n: number }, timer: { pause: () => void; resume: () => void }) {
+async function answerFetch(m: { rid: number; url: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, counter: { n: number }, timer: { pause: () => void; resume: () => void }, batch: ReturnType<typeof batcher>) {
   let reply: Record<string, unknown>;
   if (typeof m.url !== "string" || !m.url) reply = { ok: false, error: "fetch needs an address" };
   else if (++counter.n > MAX_FETCHES) reply = { ok: false, error: `a plugin run may download at most ${MAX_FETCHES} times` };
   else {
     timer.pause();
+    // a download can take a while: what the run did so far is closed as its own step (the engine keeps a run's
+    // step open only so long), and what comes after starts the next one
+    await batch.end();
     const r = await env.fetch({ cmd: "plugin_fetch", plugin: plugin.id, url: m.url.slice(0, 8192) });
     timer.resume();
     if (!r.ok) reply = { ok: false, error: String(r.error ?? "couldn't download that") };
@@ -302,7 +305,7 @@ export function runPlugin(
           finish();
         }
       } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, { pause: () => clearTimeout(timer), resume: arm });
-      else if (m.type === "fetch") await answerFetch(m, worker, plugin, full, fetches, { pause: () => clearTimeout(timer), resume: arm });
+      else if (m.type === "fetch") await answerFetch(m, worker, plugin, full, fetches, { pause: () => clearTimeout(timer), resume: arm }, batch);
       else if (relayDisplay(m, plugin, full)) return;
       else if (m.type === "error") {
         reportError(m, plugin, full);

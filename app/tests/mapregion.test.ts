@@ -174,7 +174,7 @@ describe("a whole run", () => {
         if (c.cmd === "polygons") return { ok: true, faces: (c.items as unknown[]).map(() => ++id), failed: 0 };
         return { ok: true };
       },
-      ask: async () => ({ place: `${LAT}, ${LON}`, size: 300, buildings: true, roads: true, paths: true, water: true, green: true }),
+      ask: async () => ({ region: { lat: LAT, lon: LON, size: 300 }, buildings: true, roads: true, paths: true, water: true, green: true }),
       fetch: async (url: string) => (fetched.push(url), { ok: true, text: JSON.stringify(OSM) }),
       progress: () => {},
       toast: (t: string) => (shown = t),
@@ -237,5 +237,33 @@ describe("following the ground", () => {
     expect(t.every((x) => side(x[0], x[1]) <= 8 && side(x[1], x[2]) <= 8 && side(x[2], x[0]) <= 8)).toBe(true);
     const area = t.reduce((s, [p, q, r]) => s + Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) / 2, 0);
     expect(area).toBeCloseTo(800);
+  });
+});
+
+describe("far from the model's location", () => {
+  it("builds flat around the origin", async () => {
+    const sent: Cmd[] = [];
+    let id = 100;
+    const ctx = {
+      run: async (c: Cmd) => {
+        sent.push(c);
+        if (c.cmd === "info") return { ok: true, groups: [{ id: 7, name: "Location terrain" }], location: { lat: LAT + 5, lon: LON, elevation: 50 } };
+        if (c.cmd === "begin_group") return { ok: true, group: ++id };
+        if (c.cmd === "polygon") return { ok: true, face: ++id };
+        if (c.cmd === "polygons") return { ok: true, faces: (c.items as unknown[]).map(() => ++id), failed: 0 };
+        return { ok: true };
+      },
+      ask: async () => ({ region: { lat: LAT, lon: LON, size: 300 }, buildings: true }),
+      fetch: async () => ({ ok: true, text: JSON.stringify(OSM) }),
+      progress: () => {},
+      toast: () => {},
+      show: () => {},
+    };
+    await commands["map-region"](ctx);
+    expect(sent.some((c) => c.cmd === "faces")).toBe(false); // the terrain isn't read
+    const tower = sent.find((c) => c.cmd === "pushpull" && c.distance === 45);
+    expect(tower).toBeTruthy();
+    const polys = sent.filter((c) => c.cmd === "polygon") as unknown as { points: number[][] }[];
+    expect(Math.max(...polys.flatMap((p) => p.points.map((q) => Math.abs(q[0]))))).toBeLessThan(200);
   });
 });

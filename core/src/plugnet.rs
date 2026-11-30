@@ -131,10 +131,11 @@ fn download(plugin: &str, url: &str) -> Result<Vec<u8>> {
     // -q first: no ~/.curlrc. https only, redirects not followed (a redirect could leave the listed host), a size and
     // time cap, and the URL after "--" so it can never be read as an option.
     let agent = format!("SketchCraft plugin ({})", plugin.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>());
-    c.args(["-q", "-sS", "--fail", "--proto", "=https", "--max-redirs", "0", "--max-time", "50", "--max-filesize"]);
+    // a busy map server can take a minute to answer a city block: two minutes, then give up
+    c.args(["-q", "-sS", "--fail", "--proto", "=https", "--max-redirs", "0", "--max-time", "120", "--max-filesize"]);
     c.arg(MAX_BYTES.to_string());
     c.args(["-A", &agent, "--", url]);
-    let out = crate::helper::run(c, crate::helper::DOWNLOAD).map_err(|e| anyhow::anyhow!("downloading needs curl ({})", crate::helper::why(&e)))?;
+    let out = crate::helper::run(c, std::time::Duration::from_secs(130)).map_err(|e| anyhow::anyhow!("downloading needs curl ({})", crate::helper::why(&e)))?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr);
         bail!("couldn't download that: {}", why.trim().chars().take(300).collect::<String>());

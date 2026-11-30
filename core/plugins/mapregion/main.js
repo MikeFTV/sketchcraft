@@ -75,7 +75,7 @@ function query(box, want) {
   if (want.roads || want.paths) parts.push(`way["highway"]${b};`);
   if (want.water) parts.push(`way["natural"="water"]${b};`, `relation["natural"="water"]${b};`, `way["waterway"="riverbank"]${b};`);
   if (want.green) parts.push(`way["leisure"~"^(park|garden|pitch|playground|dog_park)$"]${b};`, `way["landuse"~"^(grass|forest|meadow|recreation_ground|village_green|cemetery)$"]${b};`, `way["natural"~"^(wood|scrub)$"]${b};`);
-  return `[out:json][timeout:60];(${parts.join("")});out geom;`;
+  return `[out:json][timeout:90];(${parts.join("")});out geom;`;
 }
 
 /** The box around a center (degrees) that is `size` meters a side. */
@@ -499,50 +499,60 @@ sketchcraft.command("map-region", async (ctx) => {
   const terrain = groups.find((g) => g.name === "Location terrain");
   const a = await ctx.ask({
     title: "Map region",
-    text:
-      "Buildings, roads, water and green areas from OpenStreetMap. Paste a latitude and longitude (in most map apps, right-click a spot to copy them)." +
-      (loc ? " It starts at this model's location and sits on its terrain." : " Tip: Model › Add location first gives it real ground and the map underneath."),
+    text: loc ? "Drag the map to put the square where you want it. Near this model's location, it sits on its terrain." : "Drag the map to put the square where you want it, then pick what to bring in.",
     ok: "Build",
     fields: [
-      { id: "place", label: "Latitude, longitude", type: "text", value: loc ? `${loc.lat.toFixed(6)}, ${loc.lon.toFixed(6)}` : "" },
-      { id: "size", label: "Area across", type: "length", value: 300, min: 50, max: 1000 },
-      { id: "buildings", label: "Buildings", type: "check", value: true },
+      { id: "region", label: "Area", type: "region", value: loc ? { lat: loc.lat, lon: loc.lon, size: 300 } : null, min: 50, max: 1000 },
+      { id: "buildings", label: "Buildings", type: "check", value: true, section: "Bring in" },
       { id: "roads", label: "Roads", type: "check", value: true },
-      { id: "paths", label: "Paths and footways", type: "check", value: true },
+      { id: "paths", label: "Paths", type: "check", value: true },
       { id: "water", label: "Water", type: "check", value: true },
-      { id: "green", label: "Parks and green areas", type: "check", value: true },
+      { id: "green", label: "Parks and green", type: "check", value: true },
     ],
   });
   if (!a) return;
-  const place = parsePlace(a.place);
-  if (!place) return ctx.toast("Type a latitude and longitude, like 47.6062, -122.3321.");
+  // a region from the map picker, or (an older app) a typed place and size
+  const reg = a.region && typeof a.region === "object" ? a.region : null;
+  const place = reg ? [reg.lat, reg.lon] : parsePlace(a.place);
+  if (!place) return ctx.toast("Pick a place on the map.");
   const [lat, lon] = place;
+  a.size = Math.max(50, Math.min(1000, reg ? reg.size : a.size || 300));
   const want = { buildings: a.buildings, roads: a.roads, paths: a.paths, water: a.water, green: a.green };
   if (!Object.values(want).some(Boolean)) return ctx.toast("Pick something to bring in.");
-  ctx.progress("downloading from OpenStreetMap…");
+  ctx.progress("downloading from OpenStreetMap (a busy city centre can take a minute)…");
   const box = boxAround(lat, lon, a.size);
   const url = `${OVERPASS}?data=${encodeURIComponent(query(box, want))}`;
-  const busy = (e) => /\b(429|50[0-9])\b|timeout|timed out/i.test(e || "");
+  const busy = (e) => /\b(429|50[0-9])\b/.test(e || "");
+  const slow = (e) => /timeout|timed out|operation too slow/i.test(e || "");
   let r = await ctx.fetch(url);
-  // Overpass is shared and often busy for a moment: one more try after a short wait
+  // Overpass is shared: when it says it's busy, one more try after a short wait (not after a slow answer: that
+  // would only double the wait)
   if (!r.ok && busy(r.error)) {
     ctx.progress("OpenStreetMap is busy, trying again…");
-    await new Promise((res) => setTimeout(res, 4000));
+    await new Promise((res) => setTimeout(res, 5000));
     r = await ctx.fetch(url);
   }
-  if (!r.ok) return ctx.toast(busy(r.error) ? "OpenStreetMap's server is busy: try again in a minute." : `Couldn't get the map: ${r.error}`);
+  if (!r.ok)
+    return ctx.show({
+      title: "Map region",
+      text: busy(r.error) || slow(r.error)
+        ? "OpenStreetMap's map server is busy right now and didn't answer in time. Try again in a minute, or pick a smaller area (busy city centres take longest)."
+        : `Couldn't get the map: ${r.error}`,
+    });
   let osm;
   try {
     osm = JSON.parse(r.text);
   } catch {
     return ctx.toast("OpenStreetMap's reply wasn't readable: try again in a minute.");
   }
-  // the model's location is the origin when it has one (so the map lines up with its terrain and imagery)
-  const at = { lat, lon, lat0: loc ? loc.lat : lat, lon0: loc ? loc.lon : lon };
+  // the model's location is the origin when it has one and the area is on its terrain (so the map lines up with its
+  // terrain and imagery); somewhere else is built flat around the origin
+  const near = loc && Math.hypot(...projector(loc.lat, loc.lon)({ lat, lon })) < 2500;
+  const at = { lat, lon, lat0: near ? loc.lat : lat, lon0: near ? loc.lon : lon };
   const p = plan(osm, at, a.size, want);
   if (!p.buildings.length && !p.roads.length && !p.areas.length) return ctx.toast("OpenStreetMap has nothing of that kind there.");
   let ground = () => 0;
-  const onTerrain = !!(loc && terrain);
+  const onTerrain = !!(near && terrain);
   if (onTerrain) {
     const t = await ctx.run({ cmd: "faces", group: terrain.id, outlines: true });
     ground = groundOf((t && t.faces) || []);

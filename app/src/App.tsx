@@ -375,6 +375,16 @@ function ModelingApp() {
   }, [refresh]);
 
   // what plugin code asks for (JavaScript or Ruby): the engine only lets it model
+  const pluginRefresh = useRef<{ timer: ReturnType<typeof setTimeout> | null; last: number }>({ timer: null, last: 0 });
+  const refreshSoon = useCallback(() => {
+    const r = pluginRefresh.current;
+    if (r.timer != null) return;
+    r.timer = setTimeout(() => {
+      r.timer = null;
+      r.last = Date.now();
+      void refresh();
+    }, Math.max(0, 400 - (Date.now() - r.last)));
+  }, [refresh]);
   const runForPlugin = useCallback(
     async (cmd: Record<string, unknown>, plugin?: Plugin): Promise<Reply> => {
       const r = await execPlugin(cmd, plugin?.name);
@@ -382,10 +392,12 @@ function ModelingApp() {
         const said = cleanLabel(r.error, 300) || trRef.current("app.didntWork");
         say(plugin ? trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(said)) : said, true);
       }
-      await refresh();
+      // the model on screen follows along, but not a full refresh after every one of a plugin's commands (a map
+      // region sends thousands): at once when idle, else at most every 0.4 s, and once after the last
+      refreshSoon();
       return r;
     },
-    [refresh, say]
+    [refreshSoon, say]
   );
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);

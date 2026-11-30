@@ -16,9 +16,9 @@ name in **Shift+S**.
   there: see [Cut plan](#cut-plan).
 - **Shelf unit:** a bookcase from a few sizes, every board its own group, ready
   for the cut list.
-- **Map region:** a real place from OpenStreetMap. Paste a latitude and
-  longitude (most map apps copy them when you right-click a spot), pick how far
-  across (50 m to 1 km) and what to bring in: buildings pushed up to their height
+- **Map region:** a real place from OpenStreetMap. Drag the map so the square
+  sits over the place you want (or paste a latitude and longitude from any map
+  app), size the square (50 m to 1 km) and pick what to bring in: buildings pushed up to their height
   (from OpenStreetMap's height or number of floors, else a guess), roads, paths,
   water and green areas, each on its own tag. If the model has a location
   (**Model › Add location**), it starts there and everything sits on that terrain,

@@ -32,6 +32,15 @@ pub fn fetch(url: &str) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+/// One OpenStreetMap map tile (PNG bytes), for the app's own map pickers (cached like every tile here). The person's
+/// command only (`map_tile`): plugins and agents can't reach the web through it.
+pub fn map_tile(z: u32, x: u32, y: u32) -> Result<Vec<u8>> {
+    if z > 19 || x >= (1 << z) || y >= (1 << z) {
+        bail!("no tile {z}/{x}/{y}");
+    }
+    fetch(&format!("{MAP}/{z}/{x}/{y}.png"))
+}
+
 /// Fractional tile coordinates of a point at a zoom.
 fn tile_xy(lat: f64, lon: f64, z: u32) -> (f64, f64) {
     let n = 2f64.powi(z as i32);

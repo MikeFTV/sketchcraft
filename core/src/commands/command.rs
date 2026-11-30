@@ -1199,6 +1199,8 @@ pub enum Command {
     },
     /// Add Location: terrain (and map imagery) of the area around lat / lon,
     /// `size` meters across, origin at ground level, +Y north.
+    /// One OpenStreetMap map tile, as a data URL, for the app's map pickers (the person's command only).
+    MapTile { z: u32, x: u32, y: u32 },
     AddLocation {
         lat: f64,
         lon: f64,

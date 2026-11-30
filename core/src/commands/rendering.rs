@@ -183,6 +183,11 @@ impl Engine {
             }
             Command::Environment { .. } => bail!("environment runs through Engine::exec"),
             Command::Sun { date, time, utc_offset } => serde_json::to_value(sun_at(&self.model, date.as_deref(), time.as_deref(), utc_offset)?)?,
+            Command::MapTile { z, x, y } => {
+                use base64::Engine as _;
+                let png = crate::geo::map_tile(z, x, y)?;
+                json!({"data": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))})
+            }
             Command::AddLocation { lat, lon, size, cells, imagery } => {
                 let p = crate::geo::add_location(m, lat, lon, size, cells, imagery, &crate::geo::fetch)?;
                 json!({"group": p.group, "elevation": p.elevation, "zoom": p.zoom})

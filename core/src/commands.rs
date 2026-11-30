@@ -154,6 +154,7 @@ impl Command {
                 | Command::PluginEnable { .. }
                 | Command::PluginNetwork { .. }
                 | Command::PluginFetch { .. }
+                | Command::MapTile { .. }
                 | Command::InstallPlugin { .. }
                 | Command::RemovePlugin { .. }
                 | Command::SaveText { .. }
@@ -670,7 +671,14 @@ impl Engine {
             self.agent_batch_ended = Some(crate::clock::Instant::now());
         }
         let who = self.batch_origin.take();
+        let was_plugin = self.batch_kind == BatchKind::Plugin;
         if let Some((before, rev, _)) = self.batch.take() {
+            // a plugin's run that was cut off (or forgot) between begin_group and end_group leaves the person where
+            // they were, not inside its half-made group
+            if was_plugin && self.model.active_group != before.active_group {
+                self.model.active_group = before.active_group;
+                self.revision += 1;
+            }
             // a batch whose commands were all refused (or changed nothing) is no step: Undo would do nothing visible
             // and every Undo after it would land one step later than the person expects
             let patch = if self.revision != rev { Some(crate::history::patch_between(&before, &self.model)) } else { None };
@@ -1295,7 +1303,7 @@ impl Engine {
             c @ (
                 Command::Photoreal { .. } | Command::Render { .. } | Command::Environment { .. } |
                 Command::BlenderInfo { .. } | Command::RenderBlender { .. } | Command::BlenderStatus | Command::BlenderStop |
-                Command::Sun { .. } | Command::AddLocation { .. } | Command::Thumbnail { .. } |
+                Command::Sun { .. } | Command::AddLocation { .. } | Command::MapTile { .. } | Command::Thumbnail { .. } |
                 Command::SaveImage { .. }
             ) => self.run_rendering(c),
             c @ (
