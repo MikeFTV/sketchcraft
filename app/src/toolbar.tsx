@@ -214,6 +214,30 @@ export function Toolbar({
   }, [groups, room, tall, vertical, oneColumn, extra.length, rows, !!children]);
   const shownRows = vertical ? 1 : Math.min(rows, need);
 
+  // How far up from the bottom of the model the tool bar reaches, for what floats just above it (the workspace strip,
+  // the SubD bar, the timeline): `--toolbar-reach` on the stage. A bar made taller (#338) grew up under them, covering
+  // its own drag edge. Only a bar floating along the bottom sets it; anywhere else they keep their usual place.
+  useLayoutEffect(() => {
+    const el = nav.current;
+    const stage = el?.closest<HTMLElement>(".stage") ?? el?.parentElement ?? null;
+    if (!el || !stage) return;
+    const place = () => {
+      const bar = el.getBoundingClientRect();
+      const box = stage.getBoundingClientRect();
+      const floatsAtBottom = !vertical && getComputedStyle(el).position === "absolute" && bar.top > box.top + box.height / 2;
+      if (floatsAtBottom) stage.style.setProperty("--toolbar-reach", `${Math.round(box.bottom - bar.top + 12)}px`);
+      else stage.style.removeProperty("--toolbar-reach");
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    ro.observe(stage);
+    return () => {
+      ro.disconnect();
+      stage.style.removeProperty("--toolbar-reach");
+    };
+  }, [vertical, shownRows]);
+
   // dragging the bar's edge: one row per bar-height step
   const dragRows = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
