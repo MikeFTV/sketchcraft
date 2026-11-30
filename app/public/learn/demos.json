@@ -81,11 +81,11 @@
   },
   "workspaces": {
     "title": "Workspaces",
-    "about": "Model, Arch, Design and Previz arrange the tools for the job: walls and plans, solids, scenes and renders.",
+    "about": "Model, Arch, Design and Previz arrange the app for the job: solids, walls and plans, materials, scenes and renders.",
     "topic": "Basics",
     "gif": "learn/workspaces.gif",
     "frames": 13,
-    "captured": "2026-11-16"
+    "captured": "2026-11-30"
   },
   "four-views": {
     "title": "Four Views",
@@ -125,6 +125,14 @@
     "topic": "Modeling",
     "gif": "learn/insert-loop.gif",
     "frames": 24,
+    "captured": "2026-11-30"
+  },
+  "design-tab": {
+    "title": "The Design tab: materials and assets",
+    "about": "Design is a materials studio: the Library on the left, Fill, Finish, Textures and UVs on the right.",
+    "topic": "Materials",
+    "gif": "learn/design-tab.gif",
+    "frames": 30,
     "captured": "2026-11-30"
   }
 }
