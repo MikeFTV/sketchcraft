@@ -31,6 +31,8 @@ for (const c of CASES) {
         localStorage.clear();
         localStorage.setItem('sketchcraft.layout', l);
         localStorage.setItem('sketchcraft.help', 'off');
+        // the Model workspace opens without a left panel now; View > Left panel remembers it in these edits
+        localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } }));
         sessionStorage.setItem('seeded', '1');
       }
     } catch {}

@@ -31,6 +31,12 @@ fs.mkdirSync(shots, { recursive: true });
 const b = await launch();
 const problems = [];
 const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1500, height: 950 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+// the Model workspace opens without a left panel now; View > Left panel remembers it in these edits
+await ctx.addInitScript(() => {
+  try {
+    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } }));
+  } catch {}
+});
 const p = await ctx.newPage();
 p.on('pageerror', (e) => problems.push(String(e)));
 // React's warnings (e.g. "Maximum update depth exceeded") arrive as console errors: they fail the run like a page error

@@ -151,6 +151,13 @@ const LAYOUTS = [['classic', 'Classic layout'], ['floating', 'Floating layout'],
 const SKINS = [['classic', 'light'], ['midnight', 'dark'], ['contrast', 'high-contrast']];
 const shots = [];
 for (const [layout] of LAYOUTS) for (const [skin, label] of SKINS) shots.push({ name: `main-${layout}-${label}`, layout, skin, run: async () => {} });
+const showLeftPanel = async (p) => {
+  await p.getByRole('menuitem', { name: 'View', exact: true }).click();
+  await p.getByRole('menuitemcheckbox', { name: /Left panel/ }).click();
+  await p.locator('.panel.left').waitFor();
+  await p.mouse.move(2, 2);
+  await wait(300);
+};
 const dialogs = [
   ['file-menu', async (p) => p.getByRole('menuitem', { name: 'File', exact: true }).click()],
   ['view-menu', async (p) => p.getByRole('menuitem', { name: 'View', exact: true }).click()],
@@ -206,8 +213,15 @@ const dialogs = [
     await p.getByRole('button', { name: 'Import', exact: true }).click();
     await p.waitForSelector('.key-report');
   }],
-  ['library-tab', async (p) => p.locator('.tabs button', { hasText: 'Library' }).first().click()],
-  ['views-tab', async (p) => p.locator('.tabs button', { hasText: 'Views' }).first().click()],
+  // the Model workspace opens without a left panel: show it from the menu, as a person would, then open the tab
+  ['library-tab', async (p) => {
+    await showLeftPanel(p);
+    await p.locator('.tabs button', { hasText: 'Library' }).first().click();
+  }],
+  ['views-tab', async (p) => {
+    await showLeftPanel(p);
+    await p.locator('.tabs button', { hasText: 'Views' }).first().click();
+  }],
   ['more-tools', async (p) => {
     // a narrow window pushes tools behind "+N more"
     await p.setViewportSize({ width: 900, height: 900 });

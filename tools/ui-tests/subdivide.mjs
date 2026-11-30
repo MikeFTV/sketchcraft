@@ -28,6 +28,12 @@ const check = (ok, what) => {
 const b = await launch();
 const problems = [];
 const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
+// the Model workspace opens without a left panel now; View > Left panel remembers it in these edits
+await ctx.addInitScript(() => {
+  try {
+    localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } }));
+  } catch {}
+});
 const p = await ctx.newPage();
 p.on('pageerror', (e) => problems.push(String(e)));
 await p.goto(PAGE);
