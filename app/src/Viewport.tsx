@@ -2785,6 +2785,13 @@ export default function Viewport(props: Props) {
     /** the box round what `sel` picks (world metres), or null when it has no geometry: the Model panel's Transform */
     selectionBox: (sel: Sel) => {
       const pos = trianglesOf(ownersOf(sel));
+      // picked edges count by their ends (a line, a ring of edges: no faces of their own)
+      if (sel.edges.length) {
+        const s = sceneNow();
+        const want = new Set(sel.edges);
+        const ids = s.edgeIds ?? [];
+        for (let k = 0; k < ids.length; k++) if (want.has(ids[k])) for (let j = 0; j < 6; j++) pos.push(s.edges[k * 6 + j]);
+      }
       if (!pos.length) return null;
       const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
       for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) (min[k] = Math.min(min[k], pos[i + k])), (max[k] = Math.max(max[k], pos[i + k]));

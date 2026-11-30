@@ -2571,6 +2571,7 @@ export default {
   "model.modeling": "Modelado",
   "model.paint": "Pintura y texturas",
   "model.layers": "Capas",
+  "model.component": "Ajustes del componente",
   "model.positionTip": "La esquina más baja de lo seleccionado: escribe un valor y Enter para moverlo ahí",
   "model.sizeTip": "El tamaño de lo seleccionado en este eje: escribe un valor y Enter para estirarlo",
   "model.turnTip": "Escribe grados y Enter: lo seleccionado gira sobre su centro en este eje",

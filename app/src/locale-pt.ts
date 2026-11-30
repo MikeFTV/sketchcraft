@@ -2571,6 +2571,7 @@ export default {
   "model.modeling": "Modelagem",
   "model.paint": "Pintura e texturas",
   "model.layers": "Camadas",
+  "model.component": "Ajustes do componente",
   "model.positionTip": "O canto mais baixo da seleção: digite um valor e Enter para movê-la para lá",
   "model.sizeTip": "O tamanho da seleção neste eixo: digite um valor e Enter para esticá-la",
   "model.turnTip": "Digite graus e Enter: a seleção gira em torno do centro neste eixo",

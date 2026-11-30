@@ -48,6 +48,7 @@ export function ModelPanel({
   actions,
   paint,
   layers,
+  component,
 }: {
   scene: Scene;
   sel: Sel;
@@ -58,6 +59,8 @@ export function ModelPanel({
   actions: ReactNode;
   paint: ReactNode;
   layers: ReactNode;
+  /** a single component's own settings (faces the camera, cuts openings, attributes): folded away */
+  component?: ReactNode;
 }) {
   const { t } = useLocale();
   const units = scene.units || "m";
@@ -145,6 +148,12 @@ export function ModelPanel({
           <div className="section-title">{t("model.modeling")}</div>
           {actions}
         </div>
+      )}
+      {component && sel.instances.length === 1 && ids.length === 1 && (
+        <details className="section model-paint">
+          <summary className="section-title">{t("model.component")}</summary>
+          {component}
+        </details>
       )}
       <details className="section model-paint">
         <summary className="section-title">{t("model.paint")}</summary>

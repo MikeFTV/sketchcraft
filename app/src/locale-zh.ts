@@ -2571,6 +2571,7 @@ export default {
   "model.modeling": "建模",
   "model.paint": "颜色与纹理",
   "model.layers": "图层",
+  "model.component": "组件设置",
   "model.positionTip": "所选内容的最低角：输入数值并回车移动到该处",
   "model.sizeTip": "所选内容在此轴上的尺寸：输入数值并回车拉伸",
   "model.turnTip": "输入角度并回车：所选内容绕此轴围绕中心旋转",

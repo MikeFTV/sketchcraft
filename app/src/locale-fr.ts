@@ -2571,6 +2571,7 @@ export default {
   "model.modeling": "Modélisation",
   "model.paint": "Peinture et textures",
   "model.layers": "Calques",
+  "model.component": "Réglages du composant",
   "model.positionTip": "Le coin le plus bas de la sélection : tapez une valeur puis Entrée pour l'y déplacer",
   "model.sizeTip": "La taille de la sélection sur cet axe : tapez une valeur puis Entrée pour l'étirer",
   "model.turnTip": "Tapez des degrés puis Entrée : la sélection tourne autour de son milieu sur cet axe",

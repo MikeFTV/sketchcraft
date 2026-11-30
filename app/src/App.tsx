@@ -15,7 +15,7 @@ import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels
 import { ContextMenu, contextItems } from "./contextmenu";
 import { PanelSplitter, usePanelWidths } from "./panelsize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
-import { EntityInfo } from "./entityinfo";
+import { ComponentSettings, EntityInfo } from "./entityinfo";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
@@ -1203,6 +1203,7 @@ function ModelingApp() {
               </>
             }
             layers={<Tags scene={scene} sel={sel} run={run} byTag={!!styles.byTag} setByTag={(on) => setStyles((s) => ({ ...s, byTag: on }))} />}
+            component={<ComponentSettings scene={scene} sel={sel} run={run} help={false} />}
           />
         )}
         {scene && wsId !== "model" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}

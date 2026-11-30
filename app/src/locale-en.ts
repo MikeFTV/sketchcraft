@@ -2570,6 +2570,7 @@ export default {
   "model.modeling": "Modeling",
   "model.paint": "Paint and textures",
   "model.layers": "Layers",
+  "model.component": "Component settings",
   "model.positionTip": "The picked things' lowest corner: type a value and Enter to move them there",
   "model.sizeTip": "The picked things' size along this axis: type a value and Enter to stretch them to it",
   "model.turnTip": "Type degrees and Enter: the picked things turn round their middle about this axis",

@@ -2571,6 +2571,7 @@ export default {
   "model.modeling": "モデリング",
   "model.paint": "ペイントとテクスチャ",
   "model.layers": "レイヤー",
+  "model.component": "コンポーネントの設定",
   "model.positionTip": "選択したものの一番下の角：値を入力して Enter でそこへ移動",
   "model.sizeTip": "この軸方向のサイズ：値を入力して Enter で伸縮",
   "model.turnTip": "角度を入力して Enter：選択したものがこの軸で中心を軸に回転",

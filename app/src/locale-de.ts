@@ -2571,6 +2571,7 @@ export default {
   "model.modeling": "Modellieren",
   "model.paint": "Farbe und Texturen",
   "model.layers": "Ebenen",
+  "model.component": "Komponenten-Einstellungen",
   "model.positionTip": "Die unterste Ecke der Auswahl: Wert eingeben und Enter, um sie dorthin zu verschieben",
   "model.sizeTip": "Größe der Auswahl entlang dieser Achse: Wert eingeben und Enter, um sie darauf zu strecken",
   "model.turnTip": "Grad eingeben und Enter: die Auswahl dreht sich um ihre Mitte um diese Achse",

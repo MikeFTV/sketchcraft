@@ -2571,6 +2571,7 @@ export default {
   "model.modeling": "Modellazione",
   "model.paint": "Pittura e texture",
   "model.layers": "Livelli",
+  "model.component": "Impostazioni del componente",
   "model.positionTip": "L'angolo più basso della selezione: scrivi un valore e Invio per spostarla lì",
   "model.sizeTip": "La dimensione della selezione su questo asse: scrivi un valore e Invio per allungarla",
   "model.turnTip": "Scrivi i gradi e Invio: la selezione ruota attorno al suo centro su questo asse",

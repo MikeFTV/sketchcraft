@@ -101,25 +101,7 @@ export function EntityInfo({ scene, sel, run, modeling = false }: { scene: Scene
           </select>
         </label>
       )}
-      {insts.length === 1 &&
-        (() => {
-          const comp = scene.components.find((c) => c.id === insts[0].component);
-          if (!comp) return null;
-          return (
-            <>
-            <label className="field check" title={t("entity.faceMeTip")}>
-              <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: comp.id, on: e.target.checked })} />
-              <span>{t("entity.faceMe")}</span>
-            </label>
-            <label className="field check" title={t("entity.cutsTip")}>
-              <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: comp.id, cuts: e.target.checked })} />
-              <span>{t("entity.cuts")}</span>
-            </label>
-            </>
-          );
-        })()}
-      {insts.length === 1 && <ComponentOptions key={`o${insts[0].id}:${JSON.stringify(insts[0].attrs ?? {})}`} id={insts[0].id} run={run} />}
-      {insts.length === 1 && <AttrEditor key={`a${insts[0].id}:${JSON.stringify(insts[0].attrs ?? {})}`} id={insts[0].id} attrs={insts[0].attrs ?? {}} run={run} />}
+      {!modeling && <ComponentSettings scene={scene} sel={sel} run={run} />}
       {taggable.length > 0 && (
         <div className="row gap">
           <input className="num wide-input" placeholder={t("entity.tagPlaceholder")} value={tag} onChange={(e) => setTag(e.target.value)} list="tag-list" />
@@ -134,6 +116,37 @@ export function EntityInfo({ scene, sel, run, modeling = false }: { scene: Scene
         </div>
       )}
     </div>
+  );
+}
+
+/** A single component's own settings: faces the camera, cuts an opening, its options and Dynamic Component attributes.
+ *  In the entity panel; the Model panel folds it away (`help` off: the attribute notes move into a tooltip). */
+export function ComponentSettings({ scene, sel, run, help = true }: { scene: Scene; sel: Sel; run: Run; help?: boolean }) {
+  const { t } = useLocale();
+  const insts = scene.instances.filter((i) => sel.instances.includes(i.id));
+  if (insts.length !== 1) return null;
+  return (
+    <>
+    {insts.length === 1 &&
+      (() => {
+        const comp = scene.components.find((c) => c.id === insts[0].component);
+        if (!comp) return null;
+        return (
+          <>
+          <label className="field check" title={t("entity.faceMeTip")}>
+            <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: comp.id, on: e.target.checked })} />
+            <span>{t("entity.faceMe")}</span>
+          </label>
+          <label className="field check" title={t("entity.cutsTip")}>
+            <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: comp.id, cuts: e.target.checked })} />
+            <span>{t("entity.cuts")}</span>
+          </label>
+          </>
+        );
+      })()}
+    {insts.length === 1 && <ComponentOptions key={`o${insts[0].id}:${JSON.stringify(insts[0].attrs ?? {})}`} id={insts[0].id} run={run} />}
+    {insts.length === 1 && <AttrEditor help={help} key={`a${insts[0].id}:${JSON.stringify(insts[0].attrs ?? {})}`} id={insts[0].id} attrs={insts[0].attrs ?? {}} run={run} />}
+    </>
   );
 }
 
@@ -195,7 +208,7 @@ function ComponentOptions({ id, run }: { id: number; run: Run }) {
 }
 
 /** Dynamic Component attributes of one placement: values or =formulas. */
-function AttrEditor({ id, attrs, run }: { id: number; attrs: Record<string, string>; run: Run }) {
+function AttrEditor({ id, attrs, run, help = true }: { id: number; attrs: Record<string, string>; run: Run; help?: boolean }) {
   const { t } = useLocale();
   const [rows, setRows] = useState<[string, string][]>(() => [...Object.entries(attrs), ["", ""]]);
   const [err, setErr] = useState<string | null>(null);
@@ -214,7 +227,7 @@ function AttrEditor({ id, attrs, run }: { id: number; attrs: Record<string, stri
   };
   return (
     <div className="attrs">
-      <div className="section-title sub">{t("entity.attributes")}</div>
+      <div className="section-title sub" title={help ? undefined : t("entity.attrHelp")}>{t("entity.attributes")}</div>
       {rows.map(([k, v], i) => (
         <div key={i} className="attr-row">
           <input placeholder={t("entity.attrName")} value={k} onChange={(e) => setRows((r) => r.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
@@ -230,7 +243,7 @@ function AttrEditor({ id, attrs, run }: { id: number; attrs: Record<string, stri
           {t("entity.addRow")}
         </button>
       </div>
-      <p className="muted small">{t("entity.attrHelp")}</p>
+      {help && <p className="muted small">{t("entity.attrHelp")}</p>}
     </div>
   );
 }
