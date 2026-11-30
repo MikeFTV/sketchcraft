@@ -1245,7 +1245,7 @@ impl Engine {
         // each area's arms live in commands/<area>.rs
         match cmd {
             c @ (
-                Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Line { .. } |
+                Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Polygons { .. } | Command::Line { .. } |
                 Command::Circle { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } |
                 Command::Pushpull { .. } | Command::Move { .. } | Command::Rotate { .. } | Command::Scale { .. } |
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }

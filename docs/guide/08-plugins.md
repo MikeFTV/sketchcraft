@@ -16,6 +16,15 @@ name in **Shift+S**.
   there: see [Cut plan](#cut-plan).
 - **Shelf unit:** a bookcase from a few sizes, every board its own group, ready
   for the cut list.
+- **Map region:** a real place from OpenStreetMap. Paste a latitude and
+  longitude (most map apps copy them when you right-click a spot), pick how far
+  across (50 m to 1 km) and what to bring in: buildings pushed up to their height
+  (from OpenStreetMap's height or number of floors, else a guess), roads, paths,
+  water and green areas, each on its own tag. If the model has a location
+  (**Model › Add location**), it starts there and everything sits on that terrain,
+  lined up with its map. It downloads from overpass-api.de only, and you can turn
+  that off in **Manage plugins…**. Map data © OpenStreetMap contributors (ODbL):
+  the model gets a note saying so, and work you share from it should too.
 
 ## Cut plan
 

@@ -7,6 +7,12 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Map region plugin: a real place from OpenStreetMap.** **Plugins › Map region…**: paste a latitude and longitude,
+  pick 50 m to 1 km across, and get buildings at their heights (OpenStreetMap's height, else floors × 3 m, else a
+  guess), courtyards cut out, roads and paths as strips by type, water and green areas, each on its own tag. With a
+  location from **Model › Add location** it starts there and sits on that terrain, lined up with its map. Downloads
+  from overpass-api.de only (retrying once when it's busy), cached for a month. New engine command `polygons`: many
+  faces in one command. `info` now says where the model is (`location`). Map data © OpenStreetMap contributors. (#362)
 - **Plugins can take a file you pick, and download from sites they name.** A plugin's form can have a **file** field
   (or call `ctx.pickFile`): your own click opens the chooser, and the plugin gets that file's contents only, never a
   path. A plugin that lists hosts under `"network"` in its plugin.json can download from those (`ctx.fetch`) and

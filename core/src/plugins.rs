@@ -20,6 +20,7 @@ const BUILTIN: &[(&str, &str, &str)] = &[
     ("cutlist", include_str!("../plugins/cutlist/plugin.json"), include_str!("../plugins/cutlist/main.js")),
     ("shelves", include_str!("../plugins/shelves/plugin.json"), include_str!("../plugins/shelves/main.js")),
     ("framing", include_str!("../plugins/framing/plugin.json"), include_str!("../plugins/framing/main.js")),
+    ("mapregion", include_str!("../plugins/mapregion/plugin.json"), include_str!("../plugins/mapregion/main.js")),
 ];
 
 /// Where people put their own plugins.
