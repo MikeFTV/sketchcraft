@@ -1969,11 +1969,22 @@ fn cut_glued_openings(m: &mut Model) -> usize {
     cut
 }
 
+/// The most "cut opening" components one import cuts holes for.
+const MAX_OPENINGS: usize = 5_000;
+
 /// `cut_glued_openings` in one model (the import's, or a component's own).
 fn cut_rims_in(m: &mut Model, rims: &HashMap<Id, Vec<DVec3>>) -> usize {
-    let jobs: Vec<(Vec<DVec3>, Option<Id>)> = m.instances.values().filter_map(|i| rims.get(&i.def).map(|r| (r.iter().map(|p| i.transform.transform_point3(*p)).collect(), i.parent))).collect();
+    // every opening is a look at the faces of its group, so a file placing very many can't make the import run for
+    // minutes: past the cap the rest stay as they are (their component still draws the hole's sides)
+    let jobs: Vec<(Vec<DVec3>, Option<Id>)> = m.instances.values().filter_map(|i| rims.get(&i.def).map(|r| (r.iter().map(|p| i.transform.transform_point3(*p)).collect(), i.parent))).take(MAX_OPENINGS).collect();
     let mut cut = 0;
+    // faces by group, so one opening looks only at its own group's faces, not the whole model's
+    let mut by_group: HashMap<Option<Id>, Vec<Id>> = HashMap::new();
+    for (&id, f) in &m.faces {
+        by_group.entry(f.group).or_default().push(id);
+    }
     for (ring, group) in jobs {
+        crate::deadline::poll();
         let n = geom::newell(&ring).normalize_or_zero();
         if n == DVec3::ZERO {
             continue;
@@ -1984,7 +1995,7 @@ fn cut_rims_in(m: &mut Model, rims: &HashMap<Id, Vec<DVec3>>) -> usize {
         }
         let mid = geom::centroid(&ring);
         // the face it sits on: in the same group, in the ring's plane, holding the ring's middle
-        let host = m.faces.iter().find(|(&id, f)| f.group == group && !f.outer.is_empty() && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() < 1e-5 && m.contains(id, mid)).map(|(&id, _)| id);
+        let host = by_group.get(&group).into_iter().flatten().copied().find(|&id| m.faces.get(&id).is_some_and(|f| !f.outer.is_empty() && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() < 1e-5 && m.contains(id, mid)));
         let Some(host) = host else { continue };
         // drawn as a face inside the host, the ring cuts a hole in it; the piece inside goes (its edges stay, the hole's)
         let keep = m.active_group;

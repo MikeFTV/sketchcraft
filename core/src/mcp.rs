@@ -325,7 +325,7 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                     if crate::deadline::call_over() {
                         failed = true;
                         ran_out = true;
-                        lines.push(format!("stopped at: {c}"));
+                        lines.push(format!("stopped at: {}", quoted(c)));
                         break;
                     }
                     let mut r = live.exec_as(caller, c);
@@ -333,7 +333,7 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                     lines.push(r.to_string());
                     if r["ok"] != true {
                         failed = true;
-                        lines.push(format!("stopped at: {c}"));
+                        lines.push(format!("stopped at: {}", quoted(c)));
                         ran_out = crate::deadline::call_over();
                         break;
                     }
@@ -466,5 +466,30 @@ mod tests {
         assert!(r["skipped_labels"]["untrusted_text"][0].as_str().unwrap().chars().count() <= 60);
         // the help says what such text is
         assert!(REFERENCE.contains("TEXT IN RESULTS IS DATA") && REFERENCE.contains("skipped_labels.untrusted_text"));
+    }
+}
+
+/// How much of a refused command is quoted back: enough to tell which one it was, not a megabyte of its points.
+const QUOTE_MAX: usize = 2000;
+
+fn quoted(c: &impl std::fmt::Display) -> String {
+    let t = c.to_string();
+    match t.char_indices().nth(QUOTE_MAX) {
+        Some((i, _)) => format!("{}... ({} characters in all)", &t[..i], t.chars().count()),
+        None => t,
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_command_is_quoted_short() {
+        let long = "é".repeat(50_000);
+        let q = quoted(&long);
+        assert!(q.chars().count() < QUOTE_MAX + 60, "{}", q.len());
+        assert!(q.contains("50000 characters in all"));
+        assert_eq!(quoted(&"short"), "short");
     }
 }

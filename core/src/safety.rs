@@ -125,6 +125,11 @@ impl TempDir {
     pub fn path(&self) -> &Path {
         &self.0
     }
+    /// Hand the folder over: it is no longer removed when this is dropped (its new owner removes it).
+    pub fn keep(self) -> PathBuf {
+        let me = std::mem::ManuallyDrop::new(self);
+        me.0.clone()
+    }
 }
 
 impl Drop for TempDir {

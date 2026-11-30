@@ -112,3 +112,35 @@ fn renders_with_blender_when_it_is_installed() {
     assert!(img.starts_with("data:image/png;base64,") && img.len() > 1000, "a picture came back");
     assert!(done["blend"].as_str().is_some_and(|b| std::path::Path::new(b).is_file()), "and the .blend to open in Blender");
 }
+
+/// The folder a render works in is new, private and not named after anything guessable.
+#[cfg(unix)]
+#[test]
+fn the_render_folder_is_private_and_unguessable() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!("sc-fake-blender-{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    let fake = base.join("blender");
+    std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let model = sketchcraft::model::Model::default();
+    let start = || {
+        sketchcraft::blender::start(sketchcraft::blender::Setup {
+            blender: &fake, model: &model, eye: [5.0, 5.0, 5.0], target: [0.0; 3], fov: 40.0, sun: [1.0, 1.0, 1.0],
+            width: 16, height: 16, samples: 1, extra: json!({}),
+        })
+        .unwrap()
+    };
+    let (a, b) = (start(), start());
+    assert_ne!(a.dir, b.dir);
+    for j in [&a, &b] {
+        assert_eq!(std::fs::metadata(&j.dir).unwrap().permissions().mode() & 0o777, 0o700);
+        let name = j.dir.file_name().unwrap().to_string_lossy().to_string();
+        assert!(!name.ends_with("-0") && !name.ends_with("-1"), "{name}");
+    }
+    let gone = a.dir.clone();
+    drop(a);
+    assert!(!gone.exists(), "the folder goes with the job");
+    drop(b);
+    std::fs::remove_dir_all(&base).ok();
+}
