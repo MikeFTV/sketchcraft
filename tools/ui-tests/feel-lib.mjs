@@ -1,5 +1,5 @@
 // Shared by the feel-* user stories: a page driven with the mouse and keyboard like a SketchUp user would.
-import { launch, PAGE, pageExec, pageScene } from '../demos/lib.mjs';
+import { IN_PAGE_ENGINE, launch, PAGE, pageExec, pageScene } from '../demos/lib.mjs';
 
 export async function feel() {
 
@@ -73,8 +73,11 @@ export async function feel() {
     await key('Escape');
     await X({ cmd: 'new' });
     await build?.();
-    await p.reload();
-    await p.waitForSelector('.viewport canvas');
+    // the browser engine keeps the model in the page: a reload would lose it
+    if (!IN_PAGE_ENGINE) {
+      await p.reload();
+      await p.waitForSelector('.viewport canvas');
+    }
     await wait(900);
     await plan();
     await wait(200);

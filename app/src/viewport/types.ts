@@ -100,6 +100,8 @@ export interface ViewportApi {
   grabCopy: (ids: number[]) => void;
   fit: () => void;
   fitSoon: () => void;
+  /** the box round what a selection picks (world metres), or null: the Model panel's Transform */
+  selectionBox: (sel: Sel) => { min: Vec3; max: Vec3 } | null;
   /** frame this box (world corners), e.g. where most of an imported drawing is */
   fitBox: (lo: Vec3, hi: Vec3) => void;
   view: (name: "iso" | "top" | "front" | "right" | "back" | "left") => void;
@@ -168,6 +170,12 @@ export interface Props {
   onHideHelp?: () => void;
   /** the view is put away (the Layout workspace covers it): it keeps everything but draws nothing and takes no keys */
   paused?: boolean;
+  /** View › Four Views: Top, Perspective, Front and Right side by side (viewport/quad.ts) */
+  quad?: boolean;
+  /** what's typed in the Value box and not yet entered: Insert Loop takes a count from it on the next click (#352) */
+  typedDraft?: string;
+  /** the draft was used: empty the Value box */
+  onTypedUsed?: () => void;
   /** View › Scroll wheel: what a wheel event is (auto: worked out from the events, viewport/wheel.ts) */
   wheelMode?: import("./wheel").WheelMode;
   api: React.MutableRefObject<ViewportApi | null>;

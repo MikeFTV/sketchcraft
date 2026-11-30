@@ -13,7 +13,7 @@ const EXISTING: Record<string, string> = {
   "edit.selectnone": "palette.selectNone", "edit.growsel": "menu.growSel", "edit.shrinksel": "menu.shrinkSel", "edit.delete": "menu.delete", "edit.makecomponent": "palette.makeComponent", "edit.unhide": "menu.unhide",
   "edit.clearguides": "menu.clearGuides", "view.iso": "dialog.view.iso", "view.top": "paper.insp.topView", "view.hidden": "palette.hidden",
   "view.xray": "menu.xray", "view.shadows": "menu.shadows", "view.edges": "menu.edges", "view.vertexcolors": "menu.vertexColors",
-  "view.parallel": "menu.parallel", "view.hiderest": "menu.hideRest", "view.laidout": "menu.layOutParts", "win.themes": "menu.themes",
+  "view.parallel": "menu.parallel", "view.quad": "menu.fourViews", "view.hiderest": "menu.hideRest", "view.laidout": "menu.layOutParts", "win.themes": "menu.themes",
   "win.plugins": "menu.manage", "help.shortcuts": "menu.shortcuts", "help.search": "palette.label",
 };
 /** tools whose list name differs from their short tool-bar name (see LABELS in keymap.ts) */

@@ -87,6 +87,9 @@ export interface MenuCtx {
   /** the camera glides to a stop after an orbit or pan (#251) */
   glide: boolean;
   toggleGlide: () => void;
+  /** View › Four Views: Top, Perspective, Front and Right side by side */
+  fourViews: boolean;
+  toggleFourViews: () => void;
   // panels, layout, language
   workspaceTo: (id: string) => void;
   showTab: (tab: "outliner" | "library" | "views") => void;
@@ -199,6 +202,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("view.perspective", () => c.setStyles({ parallel: false }), model, !s.parallel);
   add("view.parallel", () => c.setStyles({ parallel: true }), model, !!s.parallel);
   add("view.glide", c.toggleGlide, true, c.glide);
+  add("view.quad", c.toggleFourViews, model, c.fourViews);
 
   // every tool a menu offers (Draw, Tools, Camera)
   for (const id of ["orbit", "pan", "zoom", "zoomwindow", "position", "lookaround", "walk", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "wall", "room", "select", "move", "rotate", "scale", "push", "wallpull", "followme", "offset", "inset", "insertloop", "knife", "tape", "dimension", "text", "paint", "vpaint", "tpaint", "erase", "section"] as const) {

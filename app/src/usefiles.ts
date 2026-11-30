@@ -1,5 +1,6 @@
 // File actions: New, Open, Save, the imports and the exports. Each runs engine commands and
 // says what happened.
+import { type ExampleData, exampleText } from "./templates";
 import { stopWatching } from "./photocraft";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
@@ -84,10 +85,10 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   onReport?: (r: NamedReport) => void;
 }) {
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
-  const openExample = async (name: string, data: string) => {
+  const openExample = async (name: string, data: ExampleData) => {
     if ((scene?.faces.length ?? 0) > 0 && !(await confirm(`Open the ${name} example?`, "It takes the place of the model you have open. That one is kept: File › Restore from backup… brings it back.", "Open example"))) return;
     stopWatching();
-    const r = await run({ cmd: "open", data });
+    const r = await run({ cmd: "open", data: await exampleText(data) });
     if (!r.ok) return;
     setCurrentFile(null);
     setSel(EMPTY);

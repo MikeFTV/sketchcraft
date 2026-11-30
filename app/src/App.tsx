@@ -2,6 +2,7 @@ import { LocaleProvider, useLocale } from "./locale";
 import { Welcome, startWords, welcomeAtStart } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
+import { readFourViews, saveFourViews } from "./viewport/quad";
 import { groupRepairNotice, groupRepairOf } from "./grouprepair";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ClassicTray } from "./classictray";
@@ -14,10 +15,11 @@ import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels
 import { ContextMenu, contextItems } from "./contextmenu";
 import { PanelSplitter, usePanelWidths } from "./panelsize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
-import { EntityInfo } from "./entityinfo";
+import { ComponentSettings, EntityInfo } from "./entityinfo";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
+import { ModelPanel } from "./modelpanel";
 import { RenderDialog } from "./renderdialog";
 import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
@@ -297,6 +299,12 @@ function ModelingApp() {
     setGlideState(on);
     saveGlide(on);
   };
+  /** View › Four Views: Top, Perspective, Front and Right (viewport/quad.ts); kept for next time */
+  const [fourViews, setFourViewsState] = useState(readFourViews);
+  const setFourViews = (on: boolean) => {
+    setFourViewsState(on);
+    saveFourViews(on);
+  };
   /** the view bar's style toggles, unfolded on a narrow model view */
   const [viewsMore, setViewsMore] = useState(false);
   // bumps when the section moves, so its height box refreshes
@@ -350,6 +358,20 @@ function ModelingApp() {
     },
     [refresh, say]
   );
+
+  // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
+  // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    Object.assign(window as unknown as Record<string, unknown>, {
+      __sketchcraftRun: async (cmd: Record<string, unknown>) => {
+        const r = await exec(cmd);
+        await refresh();
+        return r;
+      },
+      __sketchcraftLoadScene: loadScene,
+    });
+  }, [refresh]);
 
   // what plugin code asks for (JavaScript or Ruby): the engine only lets it model
   const runForPlugin = useCallback(
@@ -811,6 +833,7 @@ function ModelingApp() {
       toggle("edges", tr("menu.edges"), "view.edges"),
       { id: "view.backedges", label: tr("menu.backEdges"), hint: tr("menu.view"), run: () => setStyles((s) => ({ ...s, backEdges: !s.backEdges, xray: false })) },
       toggle("parallel", tr("menu.parallel"), "view.parallel"),
+      { id: "view.quad", label: tr("menu.fourViews"), hint: tr("menu.view"), run: () => setFourViews(!fourViews) },
       { id: "view.glide", label: tr(glide ? "palette.glideOff" : "palette.glideOn"), hint: hn("menu.camera", "palette.d.glide"), run: () => setGlide(!glide) },
       { id: "view.vertexcolors", label: tr("menu.vertexColors"), hint: hn("menu.view", "palette.d.vertexColors"), run: () => setStyles((s) => ({ ...s, vertexColors: s.vertexColors === false })) },
       toggle("hideRest", tr("palette.hideRest"), "view.hiderest"),
@@ -890,6 +913,8 @@ function ModelingApp() {
     },
     glide,
     toggleGlide: () => setGlide(!glide),
+    fourViews,
+    toggleFourViews: () => setFourViews(!fourViews),
     laidOut: !!scene?.laid_out,
     layOutParts: () => (scene?.laid_out ? backFromLaidOut() : void run({ cmd: "lay_out_parts", on: true })),
     toggleStyle: (k) =>
@@ -1127,12 +1152,61 @@ function ModelingApp() {
       saveTrayOpen(next);
       return next;
     });
+  const arrangeButtons = (
+    <div className="btn-grid">
+      {(sel.faces.length > 0 || sel.groups.length + sel.instances.length > 1) && (
+        <button className="btn small" title={tr("app.makeGroupTip")} onClick={() => void groupSelection()}>
+          {tr("menu.group")}
+        </button>
+      )}
+      {(sel.faces.length > 0 || sel.groups.length > 0) && (
+        <button
+          className="btn small"
+          onClick={async () => {
+            const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
+            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
+          }}
+        >
+          {tr("app.makeComponent")}
+        </button>
+      )}
+      {sel.instances.length > 0 && (
+        <button className="btn small" onClick={() => void explodeSelection()}>
+          {tr("context.explode")}
+        </button>
+      )}
+      <button className="btn small ghost" onClick={() => void hideSelection()}>
+        {tr("context.hide")}
+      </button>
+      <button className="btn small danger" onClick={deleteSelection}>
+        {tr("context.delete")}
+      </button>
+    </div>
+  );
   const inspector = (
     <>
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
         {!inLayout && (
         <>
-        {scene && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
+        {scene && wsId === "model" && selCount > 0 && (
+          <ModelPanel
+            scene={scene}
+            sel={sel}
+            run={run}
+            box={api.current?.selectionBox(sel) ?? null}
+            header={<EntityInfo scene={scene} sel={sel} run={run} modeling />}
+            actions={arrangeButtons}
+            paint={
+              <>
+                {paintSwatches}
+                {texturesPanel}
+              </>
+            }
+            layers={<Tags scene={scene} sel={sel} run={run} byTag={!!styles.byTag} setByTag={(on) => setStyles((s) => ({ ...s, byTag: on }))} />}
+            component={<ComponentSettings scene={scene} sel={sel} run={run} help={false} />}
+          />
+        )}
+        {scene && wsId !== "model" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
         {selCount === 0 && (
           <div className="section">
             <div className="section-title">{tr("app.document")}</div>
@@ -1166,43 +1240,19 @@ function ModelingApp() {
             {styleControls}
           </div>
         )}
-        <div className="section">
-          <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
-          {paintSwatches}
-        </div>
-        {texturesPanel}
-        {selCount > 0 && (
+        {!(wsId === "model" && selCount > 0) && (
+          <>
+            <div className="section">
+              <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
+              {paintSwatches}
+            </div>
+            {texturesPanel}
+          </>
+        )}
+        {selCount > 0 && wsId !== "model" && (
           <div className="section">
             <div className="section-title">{tr("app.arrange")}</div>
-            <div className="btn-grid">
-              {(sel.faces.length > 0 || sel.groups.length + sel.instances.length > 1) && (
-                <button className="btn small" title={tr("app.makeGroupTip")} onClick={() => void groupSelection()}>
-                  {tr("menu.group")}
-                </button>
-              )}
-              {(sel.faces.length > 0 || sel.groups.length > 0) && (
-                <button
-                  className="btn small"
-                  onClick={async () => {
-                    const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
-                    if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
-                  }}
-                >
-                  {tr("app.makeComponent")}
-                </button>
-              )}
-              {sel.instances.length > 0 && (
-                <button className="btn small" onClick={() => void explodeSelection()}>
-                  {tr("context.explode")}
-                </button>
-              )}
-              <button className="btn small ghost" onClick={() => void hideSelection()}>
-                {tr("context.hide")}
-              </button>
-              <button className="btn small danger" onClick={deleteSelection}>
-                {tr("context.delete")}
-              </button>
-            </div>
+            {arrangeButtons}
           </div>
         )}
         <div className="section hint">
@@ -1421,6 +1471,9 @@ function ModelingApp() {
           onParallel={(on) => setStyles((s) => (!!s.parallel === on ? s : { ...s, parallel: on }))}
           api={api}
           paused={inLayout}
+          quad={fourViews}
+          typedDraft={typed}
+          onTypedUsed={() => setTyped("")}
           wheelMode={wheelMode}
           pluginTool={
             tool === "plugin" && pluginTool
@@ -1522,6 +1575,9 @@ function ModelingApp() {
           </button>
           <button onClick={() => api.current?.nextView()} title={tr("app.nextTip")} aria-label={tr("menu.nextView")}>
             ›
+          </button>
+          <button className={fourViews ? "on" : ""} title={tr("app.fourViewsTip")} onClick={() => setFourViews(!fourViews)}>
+            {tr("app.fourViews")}
           </button>
           <span className="vsep" />
           {/* on a narrow model view these fold behind ⋯ (they're in the View and Camera menus too), so the bar stays one row, #226 */}

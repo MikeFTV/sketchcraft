@@ -91,7 +91,9 @@ export const WORKSPACES: Workspace[] = [
     blurb: "Every modeling tool, the way SketchUp lays them out.",
     tools: [["select"], ["line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon"], ["push", "offset", "followme"], ["move", "rotate", "scale"], ["tape", "protractor", "axes", "dimension", "text", "paint", "vpaint", "tpaint", "erase"], NAV],
     leftTab: "outliner",
-    showLeft: true,
+    // the model gets the room: no navigation panel on the left (the Outliner is a click away in Customize workspace,
+    // and the right panel's layer list does what a modeler reaches for there)
+    showLeft: false,
     showRight: true,
     dock: "bottom",
   },
