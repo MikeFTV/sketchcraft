@@ -2562,6 +2562,8 @@ export default {
   "tpl.townhouse.about": "A two-storey townhouse with its fixtures: open it, walk through, take it apart",
   "tpl.car": "Car model",
   "tpl.car.about": "A sedan made of SubD panels: hood, fenders, doors, roof, trunk, bumpers. Open a panel to reshape it",
+  "tpl.dresser": "Dresser",
+  "tpl.dresser.about": "A rustic pine chest of seven drawers, every board a part: pull a drawer out, or make its cut list",
   "model.transform": "Transform",
   "model.position": "Position",
   "model.size": "Size",

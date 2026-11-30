@@ -2563,6 +2563,8 @@ export default {
   "tpl.townhouse.about": "Um sobrado de dois andares com seus acessórios: abra, percorra, desmonte",
   "tpl.car": "Modelo de carro",
   "tpl.car.about": "Um sedã feito de painéis SubD: capô, para-lamas, portas, teto, porta-malas, para-choques. Abra um painel para remodelá-lo",
+  "tpl.dresser": "Cômoda",
+  "tpl.dresser.about": "Uma cômoda rústica de pinho com sete gavetas, cada tábua uma peça: puxe uma gaveta ou faça a lista de cortes",
   "model.transform": "Transformar",
   "model.position": "Posição",
   "model.size": "Tamanho",

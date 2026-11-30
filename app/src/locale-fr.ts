@@ -2563,6 +2563,8 @@ export default {
   "tpl.townhouse.about": "Une maison de ville de deux étages avec ses équipements : ouvrez-la, parcourez-la, démontez-la",
   "tpl.car": "Modèle de voiture",
   "tpl.car.about": "Une berline en panneaux SubD : capot, ailes, portes, toit, coffre, pare-chocs. Ouvrez un panneau pour le remodeler",
+  "tpl.dresser": "Commode",
+  "tpl.dresser.about": "Une commode rustique en pin à sept tiroirs, chaque planche une pièce : tirez un tiroir ou faites sa liste de débit",
   "model.transform": "Transformer",
   "model.position": "Position",
   "model.size": "Taille",

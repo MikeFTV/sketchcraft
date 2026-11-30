@@ -2563,6 +2563,8 @@ export default {
   "tpl.townhouse.about": "Una villetta a schiera di due piani con i suoi accessori: aprila, percorrila, smontala",
   "tpl.car": "Modello di auto",
   "tpl.car.about": "Una berlina fatta di pannelli SubD: cofano, parafanghi, porte, tetto, bagagliaio, paraurti. Apri un pannello per rimodellarlo",
+  "tpl.dresser": "Cassettiera",
+  "tpl.dresser.about": "Una cassettiera rustica in pino a sette cassetti, ogni asse un pezzo: estrai un cassetto o fai la sua distinta di taglio",
   "model.transform": "Trasforma",
   "model.position": "Posizione",
   "model.size": "Dimensione",

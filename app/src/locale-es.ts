@@ -2563,6 +2563,8 @@ export default {
   "tpl.townhouse.about": "Una casa urbana de dos plantas con sus accesorios: ábrela, recórrela, desármala",
   "tpl.car": "Modelo de coche",
   "tpl.car.about": "Un sedán hecho de paneles SubD: capó, aletas, puertas, techo, maletero, parachoques. Abre un panel para darle forma",
+  "tpl.dresser": "Cómoda",
+  "tpl.dresser.about": "Una cómoda rústica de pino con siete cajones, cada tabla una pieza: saca un cajón o haz su lista de cortes",
   "model.transform": "Transformar",
   "model.position": "Posición",
   "model.size": "Tamaño",

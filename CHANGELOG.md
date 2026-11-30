@@ -7,6 +7,10 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Dresser example.** A rustic pine chest of seven drawers, modeled from photos of a real piece, in **Starters and
+  examples**: every board a named part (103 of them), grouped as the Case and seven Drawers, so a drawer pulls out as
+  one and the cut plan, cutting diagrams and part labels come straight from it. Its pine is a photo of the real wood.
+  Loaded when you pick it. Built by `examples/dresser_build.mjs`.
 - **The Model tab is a modeler's screen.** No navigation panel on the left by default, so the model gets the room
   (Customize workspace brings it back). With something picked, the right panel shows its **Transform**: position and
   size along X, Y and Z (type a value and Enter to move or stretch it), turn by degrees, flip along an axis, and SubD
