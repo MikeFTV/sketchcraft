@@ -128,7 +128,17 @@ export const pageExec = (p, c, as) =>
 export const pageScene = (p) => (IN_PAGE_ENGINE ? p.evaluate(() => window.__sketchcraftLoadScene()) : p.evaluate(async ({ BRIDGE, HDR }) => (await fetch(BRIDGE + '/scene', { headers: HDR })).json(), { BRIDGE, HDR: jsonHeaders() }));
 
 /** Send one engine command to the bridge. */
+/** SKETCHCRAFT_ENGINE=wasm: the page commands go to (capture.mjs sets it once the page is up; setups run after) */
+let enginePage = null;
+export const useEnginePage = (p) => (enginePage = p);
+
 export async function exec(cmd) {
+  if (IN_PAGE_ENGINE) {
+    if (!enginePage) throw new Error('SKETCHCRAFT_ENGINE=wasm: no page yet to run commands in');
+    const r = await pageExec(enginePage, cmd);
+    if (!r.ok) throw new Error(`${cmd.cmd}: ${r.error}`);
+    return r;
+  }
   const r = await fetch(BRIDGE + '/exec', { method: 'POST', headers: authHeaders(), body: JSON.stringify(cmd) }).then((r) => r.json());
   if (!r.ok) throw new Error(`${cmd.cmd}: ${r.error}`);
   return r;
@@ -146,7 +156,9 @@ async function up(url) {
 /** Make sure the bridge and the dev page are running (localhost only); returns a stop(). */
 export async function servers() {
   const kids = [];
-  if (!(await up(BRIDGE + '/scene'))) {
+  // the browser engine runs in the dev page itself: no bridge to start or wait for
+  const bridgeUp = async () => IN_PAGE_ENGINE || (await up(BRIDGE + '/scene'));
+  if (!(await bridgeUp())) {
     const bin = path.join(ROOT, 'target/release/sketchcraft');
     if (!fs.existsSync(bin)) throw new Error('build first: cargo build --release');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sketchcraft-demo-'));
@@ -158,7 +170,7 @@ export async function servers() {
   if (!(await up(PAGE))) {
     kids.push(spawn('npx', ['vite', '--host', '127.0.0.1', '--port', String(process.env.SKETCHCRAFT_DEV_PORT ?? 5174), '--strictPort'], { cwd: path.join(ROOT, 'app'), stdio: 'ignore', env: process.env }));
   }
-  for (let i = 0; i < 60 && !((await up(BRIDGE + '/scene')) && (await up(PAGE))); i++) await new Promise((r) => setTimeout(r, 500));
+  for (let i = 0; i < 60 && !((await bridgeUp()) && (await up(PAGE))); i++) await new Promise((r) => setTimeout(r, 500));
   return () => kids.forEach((k) => k.kill());
 }
 

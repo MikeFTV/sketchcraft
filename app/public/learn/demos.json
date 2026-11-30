@@ -86,5 +86,45 @@
     "gif": "learn/workspaces.gif",
     "frames": 13,
     "captured": "2026-11-16"
+  },
+  "four-views": {
+    "title": "Four Views",
+    "about": "Top, Perspective, Front and Right side by side: draw in one pane, push in another.",
+    "topic": "Basics",
+    "gif": "learn/four-views.gif",
+    "frames": 64,
+    "captured": "2026-11-30"
+  },
+  "chess-board": {
+    "title": "A chess board in a minute",
+    "about": "One dark square made a component, then Move copies with x3: 32 squares in a chequer.",
+    "topic": "Modeling",
+    "gif": "learn/chess-board.gif",
+    "frames": 61,
+    "captured": "2026-11-30"
+  },
+  "own-texture": {
+    "title": "Texture with your own picture",
+    "about": "Add a photo in the Textures panel, then paint it on with the Paint Bucket.",
+    "topic": "Materials",
+    "gif": "learn/own-texture.gif",
+    "frames": 13,
+    "captured": "2026-11-30"
+  },
+  "roulette-wheel": {
+    "title": "A roulette wheel",
+    "about": "Inset with a depth sinks the bowl; Rotate a copy and type x36 for 37 pockets.",
+    "topic": "Modeling",
+    "gif": "learn/roulette-wheel.gif",
+    "frames": 54,
+    "captured": "2026-11-30"
+  },
+  "insert-loop": {
+    "title": "Insert Loop",
+    "about": "Hover an edge to see the loop round its strip of faces; click to cut it, or type a count first.",
+    "topic": "Modeling",
+    "gif": "learn/insert-loop.gif",
+    "frames": 24,
+    "captured": "2026-11-30"
   }
 }

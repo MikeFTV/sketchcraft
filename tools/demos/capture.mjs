@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { encode, launch, PAGE, recorder, ROOT, servers } from './lib.mjs';
+import { encode, IN_PAGE_ENGINE, launch, PAGE, recorder, ROOT, servers, useEnginePage } from './lib.mjs';
 
 const dir = path.join(ROOT, 'tools/demos/demos');
 const all = [];
@@ -37,7 +37,7 @@ const manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manife
 try {
   for (const d of pick) {
     const t0 = Date.now();
-    await d.setup();
+    if (!IN_PAGE_ENGINE) await d.setup();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, deviceScaleFactor: 1 });
     // the same starting look every time: what a new user sees (the Classic
     // theme and layout), Model workspace, the on-screen coach off
@@ -59,6 +59,11 @@ try {
     const page = await ctx.newPage();
     await page.goto(PAGE);
     await page.waitForSelector('.viewport canvas', { timeout: 30000 });
+    if (IN_PAGE_ENGINE) {
+      // the browser engine lives in the page: the starting model is built there, once it's up
+      useEnginePage(page);
+      await d.setup();
+    }
     await page.waitForTimeout(2000);
     const frames = fs.mkdtempSync(path.join(os.tmpdir(), `demo-${d.name}-`));
     const h = recorder(page, frames);
