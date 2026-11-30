@@ -1,4 +1,5 @@
 // Entity Info: what is selected, and the options, attributes and classification to edit.
+import { cleanLabel } from "./pluginclean";
 import { useEffect, useState } from "react";
 import { exec, type Scene } from "./engine";
 import { selIds, type Sel } from "./selection";
@@ -64,7 +65,7 @@ export function EntityInfo({ scene, sel, run, modeling = false }: { scene: Scene
         {insts.length === 1 && (
           <>
             <span>{t("entity.component")}</span>
-            <b>{scene.components.find((c) => c.id === insts[0].component)?.name}</b>
+            <b>{cleanLabel(scene.components.find((c) => c.id === insts[0].component)?.name, 80)}</b>
           </>
         )}
         {(groups[0]?.tag ?? insts[0]?.tag) && (

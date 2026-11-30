@@ -3,6 +3,7 @@
 // inside; onto "Top level" to take it out. Every row can be hidden, locked and
 // renamed in place; tags get a color, a solo and a rename.
 
+import { cleanLabel } from "./pluginclean";
 import { useMemo, useRef, useState, type ReactElement } from "react";
 import { ask } from "./ask";
 import { useLocale } from "./locale";
@@ -144,7 +145,7 @@ export function Outliner({ scene, sel, setSel, run, byTag, setByTag }: { scene: 
           {renaming === n.id ? (
             <input className="rename" autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={commitRename} onKeyDown={(e) => e.key === "Enter" && commitRename()} onClick={(e) => e.stopPropagation()} />
           ) : (
-            <span className="name">{n.name}</span>
+            <span className="name" title={cleanLabel(n.name, 200)}>{cleanLabel(n.name, 80)}</span>
           )}
           {n.tag && <span className="tag-dot" style={{ background: hex(scene.tagColors?.[n.tag] ?? autoTagColor(n.tag)) }} title={t("outliner.tag").replace("{tag}", () => String(n.tag))} />}
           {n.kind === "groups" && n.faces > 0 && <span className="count">{n.faces}</span>}
@@ -271,7 +272,7 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
                 {renaming === t ? (
                   <input className="rename" autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
                 ) : (
-                  <span className="name">{t}</span>
+                  <span className="name">{cleanLabel(t, 80)}</span>
                 )}
                 <span className="count">{used(t)}</span>
                 <button className="rowbtn" title={tr("outliner.soloTip")} aria-label={tr("outliner.solo").replace("{tag}", () => String(t))} onClick={() => solo(t)}>
@@ -329,7 +330,7 @@ function Clouds({ scene, run }: { scene: Scene; run: Run }) {
               {renaming === c.id ? (
                 <input className="rename" autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
               ) : (
-                <span className="name">{c.name}</span>
+                <span className="name" title={cleanLabel(c.name, 200)}>{cleanLabel(c.name, 80)}</span>
               )}
               <span className="count" title={t("outliner.points").replace("{n}", () => String(c.count.toLocaleString()))}>
                 {c.count >= 1e6 ? `${(c.count / 1e6).toFixed(1)}M` : c.count >= 1e3 ? `${Math.round(c.count / 1e3)}k` : c.count}

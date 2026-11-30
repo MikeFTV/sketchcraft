@@ -159,6 +159,60 @@ describe("a plan from a reply", () => {
   });
 });
 
+describe("odd or vandalised OpenStreetMap data", () => {
+  const at = { lat: LAT, lon: LON, lat0: LAT, lon0: LON };
+  const plan = (elements: unknown[], size = 300) => lib.plan({ elements }, at, size, { buildings: true, roads: true, paths: true, water: true, green: true });
+  it("never builds a building taller than 900 m, whatever its roof levels say", () => {
+    expect(lib.buildingHeight({ "building:levels": "2", "roof:levels": "1000000" })).toBeLessThanOrEqual(900);
+    expect(lib.buildingHeight({ "building:levels": "299", "roof:levels": "299" })).toBeLessThanOrEqual(900);
+    expect(lib.buildingHeight({ "building:levels": "2", "roof:levels": "-5" })).toBe(6);
+    expect(lib.buildingHeight({ "building:levels": "2", "roof:levels": "1" })).toBe(9);
+  });
+  it("leaves out a building whose ring runs 200 km across", () => {
+    const huge = { type: "way", tags: { building: "yes", name: "Huge" }, geometry: sq(-100_000, -100_000, 100_000, 100_000) };
+    const ok = { type: "way", tags: { building: "yes", name: "Fine" }, geometry: sq(-10, -10, 10, 10) };
+    const p = plan([huge, ok]);
+    expect(p.buildings.map((b: { name: string }) => b.name)).toEqual(["Fine"]);
+    expect(p.dropped).toBe(1);
+  });
+  it("keeps a big building that only reaches a little past the box", () => {
+    expect(plan([{ type: "way", tags: { building: "yes" }, geometry: sq(-100, -100, 160, 100) }]).buildings).toHaveLength(1);
+  });
+  it("gives a road of an unknown or odd kind 5 m, never NaN", () => {
+    for (const k of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "something_new"]) expect(lib.roadWidth({ highway: k })).toBe(5);
+    expect(lib.roadWidth({ highway: { a: 1 } })).toBe(0);
+    expect(lib.roadWidth({ highway: 5 })).toBe(0);
+    const p = plan([{ type: "way", tags: { highway: "constructor", name: "X" }, geometry: [ll(-50, 0), ll(50, 0)] }]);
+    expect(p.roads).toHaveLength(1);
+    expect(Number.isFinite(p.roads[0].width)).toBe(true);
+  });
+  it("cleans names: no control or bidi characters, text only, at most 80 long", () => {
+    const names = ["\u202eevil\u202c.txt", "a\u0000b\nc", "\u0007bell", "x".repeat(100_000), 12345, { a: 1 }, ["z"], null, "\u200b\u200e"];
+    const p = plan(names.map((name, i) => ({ type: "way", tags: { building: "yes", name }, geometry: sq(i * 12, 0, i * 12 + 8, 8) })));
+    const got = p.buildings.map((b: { name: string }) => b.name);
+    expect(got).toHaveLength(names.length);
+    for (const n of got) {
+      expect(typeof n).toBe("string");
+      expect(n.length).toBeGreaterThan(0);
+      expect(n.length).toBeLessThanOrEqual(80);
+      expect(n).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e]/);
+    }
+    expect(got).toContain("evil.txt");
+    expect(got).toContain("12345");
+  });
+  it("copes with elements that are not what they should be", () => {
+    expect(() => plan([null, 5, "x", { type: "way", tags: "x", geometry: "no" }, { type: "relation", tags: { building: "yes" }, members: "no" }, { type: "way", tags: { highway: "primary" }, geometry: 3 }])).not.toThrow();
+    expect(() => lib.plan({ elements: "no" }, at, 300, { buildings: true })).not.toThrow();
+  });
+  it("reads a pasted place in a few milliseconds whatever the spaces", () => {
+    const t0 = performance.now();
+    expect(lib.parsePlace("1" + " ".repeat(20_000) + "x")).toBeNull();
+    expect(lib.parsePlace("1" + " ".repeat(150) + "2" + " ".repeat(150) + "x")).toEqual([1, 2]);
+    expect(performance.now() - t0).toBeLessThan(50);
+    expect(lib.parsePlace("47.6   ,   -122.3")).toEqual([47.6, -122.3]);
+  });
+});
+
 describe("a whole run", () => {
   it("downloads once from Overpass and builds groups, tags and the credit", async () => {
     const sent: Cmd[] = [];

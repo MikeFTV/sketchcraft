@@ -175,6 +175,44 @@ for (const c of ['undo', 'redo']) {
   check(pr.ok === false, `a plugin's "${c}" is refused (${JSON.stringify(pr).slice(0, 80)})`);
 }
 check((await X({ cmd: 'info' })).faces === after, 'and the model is as it was');
+// 5b. un-awaited commands: a plugin that fires thousands of ctx.run calls and returns still gets ONE undo step, and
+// the run is over only when the engine has finished them all
+await X({ cmd: 'new' });
+await X({ cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] });
+const f0 = (await X({ cmd: 'info' })).faces;
+const flood = await p.evaluate(
+  async ({ BRIDGE, HDR }) => {
+    const { runPlugin } = await import('/src/plugins.tsx');
+    let sent = 0, answered = 0;
+    const plugin = { id: 'flood', name: 'Flood', commands: [{ id: 'go', label: 'Go' }], builtin: false, code: `sketchcraft.command('go', (ctx) => { for (let i = 0; i < 1500; i++) ctx.run({ cmd: 'rect', from: [20 + i * 4, 0, 0], to: [22 + i * 4, 2, 0] }); });` };
+    await runPlugin(plugin, 'go', {
+      selection: { faces: [], edges: [], groups: [], instances: [] }, units: 'm',
+      run: async (cmd) => { sent++; const r = await (await fetch(BRIDGE + '/exec?as=plugin', { method: 'POST', headers: HDR, body: JSON.stringify(cmd) })).json(); answered++; return r; },
+      show: () => {}, toast: () => {}, ask: async () => null,
+    });
+    return { sent, answered };
+  },
+  { BRIDGE, HDR: jsonHeaders() },
+);
+const f1 = (await X({ cmd: 'info' })).faces;
+await X({ cmd: 'undo' });
+const f2 = (await X({ cmd: 'info' })).faces;
+check(flood.answered === flood.sent && f1 > f0 + 1000 && f2 === f0, `1500 un-awaited commands are one Undo, and the run ends after the engine has them all (sent ${flood.sent}, faces ${f0} -> ${f1} -> ${f2})`);
+
+// 5c. a plugin that keeps asking is stopped once the person has cancelled five forms in a row; and one form at a time
+const asking = await p.evaluate(async () => {
+  const { runPlugin } = await import('/src/plugins.tsx');
+  let forms = 0, concurrent = 0, most = 0;
+  const toasts = [];
+  const plugin = { id: 'asker', name: 'Asker', commands: [{ id: 'go', label: 'Go' }], builtin: false, code: `sketchcraft.command('go', async (ctx) => { for (;;) await ctx.ask({ fields: [{ id: 'a', type: 'text' }] }); });` };
+  await runPlugin(plugin, 'go', {
+    selection: { faces: [], edges: [], groups: [], instances: [] }, units: 'm', run: async () => ({ ok: true }), show: () => {}, toast: (t) => toasts.push(t),
+    ask: async () => { forms++; concurrent++; most = Math.max(most, concurrent); await new Promise((r) => setTimeout(r, 5)); concurrent--; return null; },
+  });
+  return { forms, most, toasts };
+});
+check(asking.forms === 5 && asking.most === 1 && asking.toasts.some((t) => /kept asking/.test(t)), `a form-cancelling loop is stopped after 5 cancels (forms ${asking.forms}, at once ${asking.most})`);
+
 const sandbox = await p.evaluate(async () => (await import('/src/cspcheck.ts')).pluginSandboxHolds());
 check(sandbox.ok === true, `the window's policy blocks fetch, import() and eval inside workers (${JSON.stringify(sandbox)})`);
 check(problems.length === 0, `no page errors (${problems.join('; ').slice(0, 200)})`);

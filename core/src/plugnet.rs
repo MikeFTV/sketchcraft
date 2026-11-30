@@ -20,6 +20,44 @@ pub const MAX_HOSTS: usize = 10;
 /// How long a cached reply is used.
 const CACHE_DAYS: u64 = 30;
 
+/// Names that don't lead to a public site (this machine, a home or office network, documentation names): a plugin may
+/// not list them, as a name or under a `*.`. The last label, or `home.arpa`.
+const LOCAL_TLDS: &[&str] = &["localhost", "local", "internal", "lan", "home", "test", "invalid", "example", "localdomain", "intranet", "corp", "private"];
+
+/// Public suffixes of more than one label, and sites where anyone can host a page under a shared name. `*.co.uk` or
+/// `*.github.io` would cover every site under them, not one owner's, so a wildcard needs a name BELOW these.
+/// (Not the whole public suffix list: the common ones. A one-label suffix such as `com` is covered by "needs a dot".)
+const SHARED_SUFFIXES: &[&str] = &[
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "sch.uk", "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.nz", "org.nz", "net.nz", "co.jp", "ne.jp", "or.jp", "ac.jp", "co.in",
+    "co.za", "com.br", "com.cn", "com.mx", "com.ar", "com.tr", "com.tw", "com.hk", "com.sg", "com.my", "co.kr", "co.id", "co.il", "com.ua", "com.pl",
+    "github.io", "githubusercontent.com", "github.dev", "gitlab.io", "bitbucket.io", "codeberg.page", "pages.dev", "workers.dev", "netlify.app", "vercel.app", "herokuapp.com", "blogspot.com", "wordpress.com", "appspot.com",
+    "web.app", "firebaseapp.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "onrender.com", "fly.dev", "glitch.me", "repl.co", "surge.sh", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "duckdns.org",
+    "no-ip.org", "myshopify.com", "wixsite.com", "weebly.com", "tumblr.com", "neocities.org", "readthedocs.io", "hf.space", "streamlit.app", "s3.amazonaws.com", "r2.dev", "deno.dev", "pythonanywhere.com", "000webhostapp.com",
+];
+
+/// A host as it may be listed in a plugin.json (what the person agrees to): `clean_host`, and not a local or
+/// documentation name, and a `*.` only over a name that belongs to one owner (see `SHARED_SUFFIXES`).
+fn listed_host(h: &str) -> Option<String> {
+    let h = clean_host(h)?;
+    let (wild, name) = match h.strip_prefix("*.") {
+        Some(rest) => (true, rest),
+        None => (false, h.as_str()),
+    };
+    let tld = name.rsplit('.').next().unwrap_or("");
+    if LOCAL_TLDS.contains(&tld) || name == "home.arpa" || name.ends_with(".home.arpa") || tld == "arpa" {
+        return None;
+    }
+    if wild {
+        // labels in the longest shared suffix the name sits in (or ends with), else just the top-level one
+        let labels = |n: &str| n.split('.').count();
+        let suffix = SHARED_SUFFIXES.iter().filter(|s| name == **s || name.ends_with(&format!(".{s}"))).map(|s| labels(s)).max().unwrap_or(1);
+        if labels(name) <= suffix {
+            return None;
+        }
+    }
+    Some(h)
+}
+
 /// A host as a plugin may list it: lowercase letters, digits, dots and dashes, at least one dot, optionally
 /// `*.` in front. Anything else (a URL, a port, an IP range, a lone `*`) is dropped.
 fn clean_host(h: &str) -> Option<String> {
@@ -39,7 +77,7 @@ fn clean_host(h: &str) -> Option<String> {
 
 /// The hosts a plugin.json lists under "network" (cleaned, at most `MAX_HOSTS`).
 pub fn hosts_of(manifest: &Value) -> Vec<String> {
-    let mut out: Vec<String> = manifest.get("network").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter_map(clean_host).collect()).unwrap_or_default();
+    let mut out: Vec<String> = manifest.get("network").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter_map(listed_host).collect()).unwrap_or_default();
     out.sort();
     out.dedup();
     out.truncate(MAX_HOSTS);
@@ -104,6 +142,7 @@ pub fn check(plugin: &str, url: &str) -> Result<String> {
 pub fn fetch(plugin: &str, url: &str) -> Result<Value> {
     check(plugin, url)?;
     let dir = crate::safety::cache_dir("plugin-net");
+    prune_once(&dir);
     let file = dir.join(crate::safety::sha256_hex(url.as_bytes()));
     let fresh = |f: &std::path::Path| std::fs::metadata(f).ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < CACHE_DAYS * 86_400);
     let (body, cached) = match std::fs::read(&file) {
@@ -124,6 +163,47 @@ pub fn fetch(plugin: &str, url: &str) -> Result<Value> {
     })
 }
 
+/// Cached files older than this are removed, and the oldest go first when the folder is over `CACHE_MAX_BYTES`.
+const CACHE_MAX_BYTES: u64 = 500 << 20;
+
+/// Clean a download cache folder (plugin replies, map tiles): files older than `CACHE_DAYS` go, then the oldest
+/// until the folder is under `max_bytes`. Only plain files directly in it are touched.
+pub fn prune_cache(dir: &std::path::Path, max_age: std::time::Duration, max_bytes: u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = Vec::new();
+    for e in rd.flatten() {
+        let Some(m) = crate::safety::plain_file(&e.path()) else { continue };
+        files.push((m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path()));
+    }
+    let now = std::time::SystemTime::now();
+    files.retain(|(t, _, p)| {
+        let old = now.duration_since(*t).is_ok_and(|age| age > max_age);
+        !(old && std::fs::remove_file(p).is_ok())
+    });
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort();
+    for (_, len, p) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&p).is_ok() {
+            total -= len;
+        }
+    }
+}
+
+/// `prune_cache` with the usual limits, once per run of the program per folder (a download shouldn't walk the folder every time).
+pub fn prune_once(dir: &std::path::Path) {
+    use std::sync::{Mutex, OnceLock};
+    static DONE: OnceLock<Mutex<Vec<std::path::PathBuf>>> = OnceLock::new();
+    let mut done = DONE.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner());
+    if done.iter().any(|d| d == dir) {
+        return;
+    }
+    done.push(dir.to_path_buf());
+    prune_cache(dir, std::time::Duration::from_secs(CACHE_DAYS * 86_400), CACHE_MAX_BYTES);
+}
+
 #[cfg(target_family = "wasm")]
 fn download(_plugin: &str, _url: &str) -> Result<Vec<u8>> {
     bail!("plugins can download in the desktop app, not in the browser")
@@ -135,8 +215,10 @@ fn download(_plugin: &str, _url: &str) -> Result<Vec<u8>> {
 #[cfg(not(target_family = "wasm"))]
 fn curl_args(plugin: &str, url: &str) -> Vec<String> {
     let agent = format!("SketchCraft plugin ({})", plugin.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>());
-    // a busy map server can take a minute to answer a city block: two minutes, then give up
-    let mut a: Vec<String> = ["-q", "-sS", "-g", "--fail", "--proto", "=https", "--max-redirs", "0", "--max-time", "120", "--max-filesize"].map(String::from).into();
+    // A busy map server can take a minute to answer a city block: two minutes in all, then give up. A host that
+    // doesn't answer the connection at all is dropped after 15 seconds, and one that answers and then goes quiet
+    // (or sends a trickle) after a minute: nothing waits on a stuck server for the whole two minutes.
+    let mut a: Vec<String> = ["-q", "-sS", "-g", "--fail", "--proto", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--speed-limit", "1024", "--speed-time", "60", "--max-time", "120", "--max-filesize"].map(String::from).into();
     a.push(MAX_BYTES.to_string());
     a.extend(["-w", "%{http_code}", "-A"].map(String::from));
     a.extend([agent, "--".to_string(), url.to_string()]);
@@ -184,6 +266,60 @@ mod tests {
         assert!(a.iter().any(|x| x == "-g"), "{a:?}");
         // the address is last, after "--"
         assert_eq!(&a[a.len() - 2..], ["--", "https://a.example/x"]);
+    }
+
+    #[test]
+    fn curl_gives_up_on_a_host_that_never_answers_or_goes_quiet() {
+        let a = curl_args("p", "https://a.example/x");
+        let after = |flag: &str| a.iter().position(|x| x == flag).and_then(|i| a.get(i + 1)).cloned();
+        assert_eq!(after("--connect-timeout").as_deref(), Some("15"));
+        assert_eq!(after("--speed-time").as_deref(), Some("60"));
+        assert_eq!(after("--speed-limit").as_deref(), Some("1024"));
+        assert_eq!(after("--max-time").as_deref(), Some("120"));
+    }
+
+    #[test]
+    fn a_wildcard_must_sit_over_a_name_one_owner_has() {
+        for bad in ["*.co.uk", "*.github.io", "*.com.au", "*.pages.dev", "*.s3.amazonaws.com", "*.amazonaws.com", "*.com", "*.CO.UK"] {
+            assert_eq!(listed_host(bad), None, "{bad}");
+        }
+        for good in ["*.example.co.uk", "*.someone.github.io", "*.openstreetmap.org", "*.mybucket.s3.amazonaws.com", "github.io", "foo.github.io", "overpass-api.de"] {
+            assert_eq!(listed_host(good).as_deref(), Some(good), "{good}");
+        }
+    }
+
+    #[test]
+    fn names_that_are_not_on_the_public_internet_are_not_listed() {
+        for bad in ["localhost", "a.localhost", "foo.test", "x.internal", "router.lan", "printer.local", "bad.invalid", "foo.example", "*.internal", "*.corp.example", "router.home.arpa", "*.home.arpa", "x.home"] {
+            assert_eq!(listed_host(bad), None, "{bad}");
+        }
+        // the ordinary example domains are still fine
+        assert_eq!(listed_host("good.example.com").as_deref(), Some("good.example.com"));
+        assert_eq!(listed_host("example.org").as_deref(), Some("example.org"));
+    }
+
+    #[test]
+    fn the_cache_loses_old_files_and_then_the_oldest_over_the_cap() {
+        let dir = std::env::temp_dir().join(format!("sc-prune-{}", crate::par::process_id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = std::time::Duration::from_secs(86_400);
+        let make = |name: &str, bytes: usize, age_days: u64| {
+            let p = dir.join(name);
+            std::fs::write(&p, vec![0u8; bytes]).unwrap();
+            let f = std::fs::File::options().write(true).open(&p).unwrap();
+            f.set_modified(std::time::SystemTime::now() - day * age_days as u32).unwrap();
+            p
+        };
+        let ancient = make("ancient", 10, 40);
+        let a = make("a", 100, 5);
+        let b = make("b", 100, 3);
+        let c = make("c", 100, 1);
+        prune_cache(&dir, day * 30, 250);
+        assert!(!ancient.exists(), "older than 30 days goes");
+        assert!(!a.exists(), "the oldest goes when over the cap");
+        assert!(b.exists() && c.exists());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

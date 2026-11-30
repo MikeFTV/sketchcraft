@@ -88,7 +88,7 @@ export function AskHost() {
   return (
     <Sheet onClose={() => finish(null)} label={a.titleId ? t(a.titleId) : a.title} className="ask">
       <b>{a.titleId ? t(a.titleId) : a.title}</b>
-      {a.hint && <p className="muted small" style={{ whiteSpace: "pre-line" }}>{a.hint}</p>}
+      {a.hint && <p className="muted small" style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{a.hint}</p>}
       {!a.confirm && <input
         ref={input}
         value={text}
