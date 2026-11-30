@@ -2561,6 +2561,8 @@ export default {
   "tpl.sunsetBlock.about": "Drei Reihenhäuser entlang einer Straße",
   "tpl.townhouse": "Stadthaus",
   "tpl.townhouse.about": "Ein zweistöckiges Stadthaus mit seiner Ausstattung: öffnen, durchgehen, auseinandernehmen",
+  "tpl.car": "Automodell",
+  "tpl.car.about": "Eine Limousine aus SubD-Teilen: Haube, Kotflügel, Türen, Dach, Kofferraum, Stoßfänger. Ein Teil öffnen, um es umzuformen",
   "tp.noPictureShort": "Kein Bild",
   "opening.hover": "Fahre mit der Maus über die Seite einer Wand",
   "opening.wider": "Breiter als diese Wand ({len} m)",

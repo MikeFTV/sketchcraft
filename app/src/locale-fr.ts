@@ -2561,6 +2561,8 @@ export default {
   "tpl.sunsetBlock.about": "Trois maisons en rangée le long d’une rue",
   "tpl.townhouse": "Maison de ville",
   "tpl.townhouse.about": "Une maison de ville de deux étages avec ses équipements : ouvrez-la, parcourez-la, démontez-la",
+  "tpl.car": "Modèle de voiture",
+  "tpl.car.about": "Une berline en panneaux SubD : capot, ailes, portes, toit, coffre, pare-chocs. Ouvrez un panneau pour le remodeler",
   "tp.noPictureShort": "Aucune image",
   "opening.hover": "Survolez le côté d’un mur",
   "opening.wider": "Plus large que ce mur ({len} m)",

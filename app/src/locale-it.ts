@@ -2561,6 +2561,8 @@ export default {
   "tpl.sunsetBlock.about": "Tre case a schiera lungo una strada",
   "tpl.townhouse": "Villetta a schiera",
   "tpl.townhouse.about": "Una villetta a schiera di due piani con i suoi accessori: aprila, percorrila, smontala",
+  "tpl.car": "Modello di auto",
+  "tpl.car.about": "Una berlina fatta di pannelli SubD: cofano, parafanghi, porte, tetto, bagagliaio, paraurti. Apri un pannello per rimodellarlo",
   "tp.noPictureShort": "Nessuna immagine",
   "opening.hover": "Passa sul lato di una parete",
   "opening.wider": "Più largo di questa parete ({len} m)",

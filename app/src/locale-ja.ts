@@ -2561,6 +2561,8 @@ export default {
   "tpl.sunsetBlock.about": "通り沿いに並ぶ 3 棟のタウンハウス",
   "tpl.townhouse": "タウンハウス",
   "tpl.townhouse.about": "設備も備えた 2 階建てのタウンハウス。開いて、歩き回って、分解してみましょう",
+  "tpl.car": "車のモデル",
+  "tpl.car.about": "SubD パネルでできたセダン：ボンネット、フェンダー、ドア、ルーフ、トランク、バンパー。パネルを開いて形を変えられます",
   "tp.noPictureShort": "画像がありません",
   "opening.hover": "壁の側面にカーソルを合わせてください",
   "opening.wider": "この壁より幅が広いです ({len} m)",

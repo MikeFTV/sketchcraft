@@ -2560,6 +2560,8 @@ export default {
   "tpl.sunsetBlock.about": "Three row houses down a street",
   "tpl.townhouse": "Townhouse",
   "tpl.townhouse.about": "A two-storey townhouse with its fixtures: open it, walk through, take it apart",
+  "tpl.car": "Car model",
+  "tpl.car.about": "A sedan made of SubD panels: hood, fenders, doors, roof, trunk, bumpers. Open a panel to reshape it",
   "tp.noPictureShort": "No picture",
   "opening.hover": "Hover the side of a wall",
   "opening.wider": "Wider than this wall ({len} m)",

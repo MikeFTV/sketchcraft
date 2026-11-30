@@ -2561,6 +2561,8 @@ export default {
   "tpl.sunsetBlock.about": "Três casas geminadas ao longo de uma rua",
   "tpl.townhouse": "Sobrado",
   "tpl.townhouse.about": "Um sobrado de dois andares com seus acessórios: abra, percorra, desmonte",
+  "tpl.car": "Modelo de carro",
+  "tpl.car.about": "Um sedã feito de painéis SubD: capô, para-lamas, portas, teto, porta-malas, para-choques. Abra um painel para remodelá-lo",
   "tp.noPictureShort": "Sem imagem",
   "opening.hover": "Passe o cursor sobre o lado de uma parede",
   "opening.wider": "Mais largo que esta parede ({len} m)",

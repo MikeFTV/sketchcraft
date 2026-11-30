@@ -1,7 +1,7 @@
 // Environments (a sky and a place for the model) and the starter templates.
 import { type Scene } from "./engine";
 import { Icons } from "./icons";
-import { EXAMPLES, STARTER_KEYS, TEMPLATES } from "./templates";
+import { EXAMPLES, type ExampleData, STARTER_KEYS, TEMPLATES } from "./templates";
 import { useLocale } from "./locale";
 import { type Run } from "./panelkit";
 
@@ -44,12 +44,12 @@ export function Environments({ scene, run, onToast }: { scene: Scene; run: Run; 
 }
 
 /** Finished example models: one click opens one (after asking, when there's a model open). */
-export function Examples({ onExample }: { onExample: (name: string, data: string) => void }) {
+export function Examples({ onExample }: { onExample: (name: string, data: ExampleData) => void }) {
   const { t } = useLocale();
   return (
     <div className="tiles">
       {EXAMPLES.map((x) => (
-        <button key={x.name} className="tile" onClick={() => onExample(x.name, x.data)} title={t(`${STARTER_KEYS[x.name]}.about`)} data-testid={`example-${x.name.toLowerCase()}`}>
+        <button key={x.name} className="tile" onClick={() => onExample(x.name, x.data)} title={t(`${STARTER_KEYS[x.name]}.about`)} data-testid={`example-${x.name.toLowerCase().replace(/ /g, "-")}`}>
           <span className="tile-art thumb-art">
             <img className="thumb" src={x.thumb} alt="" />
           </span>

@@ -7,6 +7,9 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Car model example.** A four-door sedan made of SubD panels (hood, fenders, bumpers, A/B/C-pillars, front and rear
+  doors, roof, trunk, glass, lights, wheels) with real shut lines between them, in **Starters and examples**. Open a
+  panel to reshape its cage. It loads when you pick it, so it doesn't slow the app's start.
 - **Four views.** **View › Four views**, or **4 Views** on the view bar: Top, Perspective, Front and Right side by
   side, as in Maya or Blender. The pane under the pointer is the one you work in (it's outlined), so you can start a
   line in Top and finish it in Front. Top, Front and Right pan and zoom but don't orbit; each pane keeps its own

@@ -2561,6 +2561,8 @@ export default {
   "tpl.sunsetBlock.about": "Tres casas adosadas a lo largo de una calle",
   "tpl.townhouse": "Casa urbana",
   "tpl.townhouse.about": "Una casa urbana de dos plantas con sus accesorios: ábrela, recórrela, desármala",
+  "tpl.car": "Modelo de coche",
+  "tpl.car.about": "Un sedán hecho de paneles SubD: capó, aletas, puertas, techo, maletero, parachoques. Abre un panel para darle forma",
   "tp.noPictureShort": "Sin imagen",
   "opening.hover": "Pasa el cursor por el lado de un muro",
   "opening.wider": "Más ancho que este muro ({len} m)",
