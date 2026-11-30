@@ -16,6 +16,8 @@ name in **Shift+S**.
   there: see [Cut plan](#cut-plan).
 - **Shelf unit:** a bookcase from a few sizes, every board its own group, ready
   for the cut list.
+- **Stud wall:** click where a wall starts and ends; plates and studs at your
+  spacing, every board its own group, ready for the cut list.
 - **Map region:** a real place from OpenStreetMap. Drag the map so the square
   sits over the place you want (or paste a latitude and longitude from any map
   app), size the square (50 m to 1 km) and pick what to bring in: buildings pushed up to their height
@@ -93,6 +95,14 @@ which is the length to cut.
 
 Boards that don't touch, that overlap, or where a board lies flat instead of
 standing on an edge or an end, are refused with a message, and nothing changes.
+
+## Examples to load
+
+**Library › Examples** has a **Townhouse**, a **Dresser** and a **Car model**. Click one to load it (it loads when you
+pick it, so it doesn't slow the app's start). The Dresser is a rustic pine chest of seven drawers modeled from photos of a
+real piece: every board is a named part, grouped as the Case and seven Drawers, so a drawer pulls out as one and the
+[Cut plan](#cut-plan) and part labels come straight from it. The Car is a four-door sedan made of smooth (SubD) panels
+with real gaps between them: open a panel to reshape its cage.
 
 ## Adding and managing plugins
 

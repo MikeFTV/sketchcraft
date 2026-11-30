@@ -30,6 +30,8 @@ const open = async (settings) => {
   await ctx.addInitScript((x) => {
     try {
       localStorage.setItem('sketchcraft.help', 'off');
+      // the Model workspace opens without a left panel now; View > Left panel remembers it in these edits
+      localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } }));
       for (const [k, v] of Object.entries(x)) localStorage.setItem(k, v);
     } catch {}
   }, settings);

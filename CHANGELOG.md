@@ -19,7 +19,8 @@ file or download from the sites they name, starting with Map region.
   courtyards cut out, roads and paths as strips by type, and water and green areas, each on its own tag. With a
   location from **Model › Add location** it sits on that terrain, lined up with its map. Downloads from
   overpass-api.de only (waiting up to two minutes for a busy city centre, retrying once when it's busy), cached for a
-  month. Map data © OpenStreetMap contributors. (#362)
+  month. Buildings mapped in parts (a tower on a podium, setbacks) stand at each part's own height. Map data ©
+  OpenStreetMap contributors. (#362)
 - **Plugin forms can show a map, section headings and hints.** A `region` field (the map picker above), a `section`
   heading over a field, a field's hint under it, and check boxes side by side. New engine command `polygons` (many
   faces in one command), and `info` says where the model is (`location`).

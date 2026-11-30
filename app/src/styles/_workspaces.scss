@@ -157,7 +157,7 @@
 .ws-strip {
   position: absolute;
   left: 50%;
-  bottom: 76px;
+  bottom: var(--toolbar-reach, 76px);
   transform: translateX(-50%);
   z-index: 5;
   @include row(4px);

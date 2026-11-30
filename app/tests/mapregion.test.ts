@@ -70,6 +70,7 @@ describe("reading OpenStreetMap", () => {
     expect((b.n - b.s) * 111320).toBeCloseTo(300, 3);
     const q = lib.query(b, { buildings: true, roads: false, paths: false, water: false, green: false });
     expect(q).toContain('way["building"]');
+    expect(q).toContain('way["building:part"]');
     expect(q).not.toContain("highway");
     expect(q).toContain("out geom");
     expect(lib.query(b, { paths: true })).toContain('way["highway"]');
@@ -319,5 +320,53 @@ describe("far from the model's location", () => {
     expect(tower).toBeTruthy();
     const polys = sent.filter((c) => c.cmd === "polygon") as unknown as { points: number[][] }[];
     expect(Math.max(...polys.flatMap((p) => p.points.map((q) => Math.abs(q[0]))))).toBeLessThan(200);
+  });
+});
+
+describe("buildings mapped in parts (OpenStreetMap's 3D buildings)", () => {
+  const PARTS = {
+    elements: [
+      // a base outline that says 443 m (the antenna), holding a 20 m podium and a slim tower from 20 m to 380 m
+      { type: "way", tags: { building: "yes", height: "443", name: "Tower" }, geometry: sq(-40, -40, 40, 40) },
+      { type: "way", tags: { "building:part": "yes", height: "20" }, geometry: sq(-40, -40, 40, 40) },
+      { type: "way", tags: { "building:part": "yes", height: "380", min_height: "20" }, geometry: sq(-10, -10, 10, 10) },
+      // a plain building with no parts stays as it was
+      { type: "way", tags: { building: "house" }, geometry: sq(60, 60, 70, 70) },
+    ],
+  };
+  it("builds the parts and leaves the outline out", () => {
+    const p = lib.plan(PARTS, { lat: LAT, lon: LON, lat0: LAT, lon0: LON }, 300, { buildings: true });
+    expect(p.buildings.map((b: { height: number; min: number }) => [b.height, b.min]).sort((a: number[], b: number[]) => a[0] - b[0])).toEqual([[6, 0], [20, 0], [380, 20]]);
+  });
+  it("starts a part at its min_height and pushes it to its own top", async () => {
+    const sent: Cmd[] = [];
+    let id = 100;
+    const ctx = {
+      run: async (c: Cmd) => {
+        sent.push(c);
+        if (c.cmd === "info") return { ok: true, groups: [], location: null };
+        if (c.cmd === "begin_group") return { ok: true, group: ++id };
+        if (c.cmd === "polygon") return { ok: true, face: ++id };
+        return { ok: true };
+      },
+      ask: async () => ({ region: { lat: LAT, lon: LON, size: 300 }, buildings: true }),
+      fetch: async () => ({ ok: true, text: JSON.stringify(PARTS) }),
+      progress: () => {},
+      toast: () => {},
+      show: () => {},
+    };
+    await commands["map-region"](ctx);
+    const i = sent.findIndex((c) => c.cmd === "pushpull" && c.distance === 360);
+    expect(i).toBeGreaterThan(-1);
+    const base = sent.slice(0, i).reverse().find((c) => c.cmd === "polygon") as { points: number[][] };
+    expect(base.points[0][2]).toBe(20);
+    expect(sent.some((c) => c.cmd === "pushpull" && c.distance === 443)).toBe(false);
+  });
+  it("reads min_height and min levels", () => {
+    expect(lib.minHeight({ min_height: "20 m" })).toBe(20);
+    expect(lib.minHeight({ "building:min_level": "4" })).toBe(12);
+    expect(lib.minHeight({})).toBe(0);
+    expect(lib.inRing([0, 0], [[-1, -1], [1, -1], [1, 1], [-1, 1]])).toBe(true);
+    expect(lib.inRing([2, 0], [[-1, -1], [1, -1], [1, 1], [-1, 1]])).toBe(false);
   });
 });
