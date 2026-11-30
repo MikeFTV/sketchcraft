@@ -99,8 +99,39 @@ struct Canvas {
     color: Vec<[f32; 3]>,
     depth: Vec<f64>, // 1 - NDC z, larger = nearer
     vp: DMat4,
-    /// how far behind a face an edge may be and still show (depth units)
-    edge_bias: Option<f64>,
+    /// how depth maps back to eye distance, so edge tolerances are in model units
+    depth_map: DepthMap,
+}
+
+/// Converts the stored depth (1 - NDC z) back to distance along the view direction.
+#[derive(Clone, Copy)]
+enum DepthMap {
+    /// depth = k * (1/w - 1/far); footprint of one pixel = w * foot
+    Persp { k: f64, inv_far: f64, foot: f64 },
+    /// depth = 1 - w / reach; footprint of one pixel is constant
+    Ortho { reach: f64, foot: f64 },
+}
+
+/// Edges closer than this to a face (model units) always count as lying on it.
+const EDGE_MIN_TOL: f64 = 0.0007;
+/// ...or this many pixel footprints, whichever is larger.
+const EDGE_FOOT_TOL: f64 = 1.5;
+/// Extra slack for sloped faces is capped at this many footprints (grazing angles).
+const EDGE_SLOPE_CAP: f64 = 12.0;
+
+impl DepthMap {
+    fn dist(&self, depth: f64) -> f64 {
+        match *self {
+            DepthMap::Persp { k, inv_far, .. } => 1.0 / (depth / k + inv_far),
+            DepthMap::Ortho { reach, .. } => (1.0 - depth) * reach,
+        }
+    }
+    fn footprint(&self, dist: f64) -> f64 {
+        match *self {
+            DepthMap::Persp { foot, .. } => dist * foot,
+            DepthMap::Ortho { foot, .. } => foot,
+        }
+    }
 }
 
 impl Canvas {
@@ -246,6 +277,41 @@ impl Canvas {
         }
     }
 
+    /// Does an edge at depth `z` show at this pixel? Edges ON a face must win against it,
+    /// edges a few mm behind must not. The allowance is a distance in model units (a small
+    /// floor, or about a pixel's footprint at that depth), plus slack for the face's slope
+    /// (read from neighbouring pixels) so grazing faces don't stipple their own edges.
+    fn edge_shows(&self, z: f64, x: usize, y: usize) -> bool {
+        let d = self.depth[x + y * self.w];
+        if z >= d {
+            return true;
+        }
+        let wd = self.depth_map.dist(d);
+        let we = self.depth_map.dist(z);
+        let foot = self.depth_map.footprint(we);
+        let base = EDGE_MIN_TOL.max(EDGE_FOOT_TOL * foot);
+        let gap = we - wd;
+        if gap <= base {
+            return true;
+        }
+        let cap = EDGE_SLOPE_CAP * foot;
+        if gap > base + cap {
+            return false;
+        }
+        let mut slope = 0.0f64;
+        for (dx, dy) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1)] {
+            let (nx, ny) = (x as isize + dx, y as isize + dy);
+            if nx < 0 || ny < 0 || nx >= self.w as isize || ny >= self.h as isize {
+                continue;
+            }
+            let dn = self.depth[nx as usize + ny as usize * self.w];
+            if dn > 0.0 {
+                slope = slope.max((self.depth_map.dist(dn) - wd).abs());
+            }
+        }
+        gap <= base + slope.min(cap)
+    }
+
     fn line(&mut self, p: DVec3, q: DVec3, col: [f32; 3], radius: f64, write_depth: bool) {
         let (mut a, mut b) = (self.vp * p.extend(1.0), self.vp * q.extend(1.0));
         if a.w < NEAR && b.w < NEAR {
@@ -272,12 +338,7 @@ impl Canvas {
                         continue;
                     }
                     let i = yi as usize * self.w + xi as usize;
-                    // a little bias so edges on a face win against that face
-                    let shows = match self.edge_bias {
-                        Some(b) => z + b >= self.depth[i],
-                        None => z * 1.002 >= self.depth[i],
-                    };
-                    if shows {
+                    if self.edge_shows(z, xi as usize, yi as usize) {
                         self.color[i] = col;
                         if write_depth {
                             self.depth[i] = self.depth[i].max(z);
@@ -510,14 +571,15 @@ pub fn render(model: &Model, opts: &RenderOpts) -> RgbImage {
             top[2] + (bot[2] - top[2]) * t,
         ]).take(w));
     }
-    // parallel: depth is linear over 2 x reach; let edges sit up to ~2 cm behind
-    let edge_bias = if opts.parallel {
+    let depth_map = if opts.parallel {
+        let half = opts.ortho_height.map(|h| h / 2.0).unwrap_or_else(|| eye.distance(target) * (cam.fov.to_radians() * 0.5).tan());
         let reach = model.world_bounds().map(|(lo, hi)| (lo.distance(eye)).max(hi.distance(eye)) + lo.distance(hi)).unwrap_or(1000.0) + 1.0;
-        Some(0.02 / reach)
+        DepthMap::Ortho { reach: 2.0 * reach / 2.0, foot: 2.0 * half / h as f64 }
     } else {
-        None
+        let (n, f) = (NEAR, 100_000.0f64);
+        DepthMap::Persp { k: 2.0 * f * n / (f - n), inv_far: 1.0 / f, foot: 2.0 * (cam.fov.to_radians() * 0.5).tan() / h as f64 }
     };
-    let mut cv = Canvas { w, h, color, depth: vec![0.0; w * h], vp: proj * view, edge_bias };
+    let mut cv = Canvas { w, h, color, depth: vec![0.0; w * h], vp: proj * view, depth_map };
 
     if opts.grid && !opts.paper && !opts.blueprint {
         let (lo, hi) = model.world_bounds().unwrap_or((DVec3::splat(-5.0), DVec3::splat(5.0)));
