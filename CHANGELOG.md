@@ -7,14 +7,19 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **The Model tab is a modeler's screen.** No navigation panel on the left by default, so the model gets the room
+  (Customize workspace brings it back). With something picked, the right panel shows its **Transform**: position and
+  size along X, Y and Z (type a value and Enter to move or stretch it), turn by degrees, flip along an axis, and SubD
+  smoothness for a SubD object. Below are the modeling actions and the **Layers** (tags); paint and textures are
+  folded away. The other tabs keep their panels for now. (#353)
 - **Learn: "Copies that line up: a chess board"**, a lesson on components and Move copies with x3, which also
   says to build a part beside the model (a part drawn on another surface joins it). (#351)
 - **Car model example.** A four-door sedan made of SubD panels (hood, fenders, bumpers, A/B/C-pillars, front and rear
   doors, roof, trunk, glass, lights, wheels) with real shut lines between them, in **Starters and examples**. Open a
   panel to reshape its cage. It loads when you pick it, so it doesn't slow the app's start.
 - **Four views.** **View › Four views**, or **4 Views** on the view bar: Top, Perspective, Front and Right side by
-  side, as in Maya or Blender. The pane under the pointer is the one you work in (it's outlined), so you can start a
-  line in Top and finish it in Front. Top, Front and Right pan and zoom but don't orbit; each pane keeps its own
+  side, as in Maya or Blender. Click a pane to work in it (it's outlined); a line started in Top can still be
+  finished in Front. Top, Front and Right pan and zoom but don't orbit; each pane keeps its own
   camera, Zoom Extents and the standard views work on the active pane (press Front in the Top pane and it's the Front
   pane, Iso and it orbits in perspective), each pane is named for what it shows, and turning it off leaves the active
   pane filling the view. Remembered for next time.

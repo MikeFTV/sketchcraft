@@ -100,6 +100,8 @@ export interface ViewportApi {
   grabCopy: (ids: number[]) => void;
   fit: () => void;
   fitSoon: () => void;
+  /** the box round what a selection picks (world metres), or null: the Model panel's Transform */
+  selectionBox: (sel: Sel) => { min: Vec3; max: Vec3 } | null;
   /** frame this box (world corners), e.g. where most of an imported drawing is */
   fitBox: (lo: Vec3, hi: Vec3) => void;
   view: (name: "iso" | "top" | "front" | "right" | "back" | "left") => void;

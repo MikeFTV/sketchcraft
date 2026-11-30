@@ -19,6 +19,7 @@ import { EntityInfo } from "./entityinfo";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
+import { ModelPanel } from "./modelpanel";
 import { RenderDialog } from "./renderdialog";
 import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
@@ -1151,12 +1152,60 @@ function ModelingApp() {
       saveTrayOpen(next);
       return next;
     });
+  const arrangeButtons = (
+    <div className="btn-grid">
+      {(sel.faces.length > 0 || sel.groups.length + sel.instances.length > 1) && (
+        <button className="btn small" title={tr("app.makeGroupTip")} onClick={() => void groupSelection()}>
+          {tr("menu.group")}
+        </button>
+      )}
+      {(sel.faces.length > 0 || sel.groups.length > 0) && (
+        <button
+          className="btn small"
+          onClick={async () => {
+            const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
+            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
+          }}
+        >
+          {tr("app.makeComponent")}
+        </button>
+      )}
+      {sel.instances.length > 0 && (
+        <button className="btn small" onClick={() => void explodeSelection()}>
+          {tr("context.explode")}
+        </button>
+      )}
+      <button className="btn small ghost" onClick={() => void hideSelection()}>
+        {tr("context.hide")}
+      </button>
+      <button className="btn small danger" onClick={deleteSelection}>
+        {tr("context.delete")}
+      </button>
+    </div>
+  );
   const inspector = (
     <>
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
         {!inLayout && (
         <>
-        {scene && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
+        {scene && wsId === "model" && selCount > 0 && (
+          <ModelPanel
+            scene={scene}
+            sel={sel}
+            run={run}
+            box={api.current?.selectionBox(sel) ?? null}
+            header={<EntityInfo scene={scene} sel={sel} run={run} modeling />}
+            actions={arrangeButtons}
+            paint={
+              <>
+                {paintSwatches}
+                {texturesPanel}
+              </>
+            }
+            layers={<Tags scene={scene} sel={sel} run={run} byTag={!!styles.byTag} setByTag={(on) => setStyles((s) => ({ ...s, byTag: on }))} />}
+          />
+        )}
+        {scene && wsId !== "model" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
         {selCount === 0 && (
           <div className="section">
             <div className="section-title">{tr("app.document")}</div>
@@ -1190,43 +1239,19 @@ function ModelingApp() {
             {styleControls}
           </div>
         )}
-        <div className="section">
-          <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
-          {paintSwatches}
-        </div>
-        {texturesPanel}
-        {selCount > 0 && (
+        {!(wsId === "model" && selCount > 0) && (
+          <>
+            <div className="section">
+              <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
+              {paintSwatches}
+            </div>
+            {texturesPanel}
+          </>
+        )}
+        {selCount > 0 && wsId !== "model" && (
           <div className="section">
             <div className="section-title">{tr("app.arrange")}</div>
-            <div className="btn-grid">
-              {(sel.faces.length > 0 || sel.groups.length + sel.instances.length > 1) && (
-                <button className="btn small" title={tr("app.makeGroupTip")} onClick={() => void groupSelection()}>
-                  {tr("menu.group")}
-                </button>
-              )}
-              {(sel.faces.length > 0 || sel.groups.length > 0) && (
-                <button
-                  className="btn small"
-                  onClick={async () => {
-                    const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
-                    if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
-                  }}
-                >
-                  {tr("app.makeComponent")}
-                </button>
-              )}
-              {sel.instances.length > 0 && (
-                <button className="btn small" onClick={() => void explodeSelection()}>
-                  {tr("context.explode")}
-                </button>
-              )}
-              <button className="btn small ghost" onClick={() => void hideSelection()}>
-                {tr("context.hide")}
-              </button>
-              <button className="btn small danger" onClick={deleteSelection}>
-                {tr("context.delete")}
-              </button>
-            </div>
+            {arrangeButtons}
           </div>
         )}
         <div className="section hint">

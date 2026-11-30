@@ -59,6 +59,8 @@ const viewButton = async (name) => {
     }
     throw new Error(`no ${name} button showing`);
   }
+  // the way a hand gets there: across the view, not a jump (the trip up crosses the top panes)
+  await p.mouse.move(at[0], at[1], { steps: 14 });
   await p.mouse.click(at[0], at[1]);
   await wait(300);
 };
@@ -148,7 +150,9 @@ await story('texture it: a picture of your own on the board', async () => {
   const s0 = await until((s) => (s.materials?.length ?? 0) > before, 4000);
   const mat = (s0.materials ?? []).find((m) => /walnut/i.test(m.name));
   check(!!mat, `the Textures panel's + takes a picture and makes it a material (${mat?.name ?? 'none'})`);
-  await p.locator('.swatch.texture').filter({ has: p.locator(':scope') }).last().click();
+  // in the Model workspace paint is folded away while something is picked: open it, as a user would
+  if (await p.locator('.model-paint:not([open]) > summary').count()) await p.locator('.model-paint > summary').click();
+  await p.locator('.swatch.texture').last().click();
   await key('b');
   await click([0.325, 0.375, 0.03]); // a light square of the board's top (the dark ones are the tiles)
   const s = await scene();
@@ -284,6 +288,48 @@ await story('Insert Loop: a count typed first, no Enter (#352)', async () => {
   check((await p.locator('.measure input').inputValue()) === '', 'and the Value box is empty again');
 });
 
+await story('the Model panel: a modeler\'s panel, typed values', async () => {
+  await fresh(async () => {
+    await X({ cmd: 'begin_group', name: 'Block' });
+    const r = await X({ cmd: 'rect', from: [0, 0, 0], to: [1, 0.5, 0] });
+    await X({ cmd: 'pushpull', face: r.face, distance: 0.25, toward: [0, 0, 1] });
+    await X({ cmd: 'end_group' });
+  });
+  await iso([0.5, 0.25, 0.1]);
+  const leftW = await p.evaluate(() => document.querySelector('.app > .panel.left')?.getBoundingClientRect().width ?? 0);
+  check(leftW < 1, `the Model workspace has no navigation panel on the left: the model gets the room (${Math.round(leftW)} px)`);
+  await key('Space');
+  await click([0.5, 0.25, 0.25]);
+  const panel = p.locator('.model-transform');
+  check((await panel.count()) === 1, 'click the block: the right panel shows its Transform');
+  check((await p.locator('.model-paint[open]').count()) === 0, 'paint and textures are folded away (Model is for modeling)');
+  const field = (row, axis) => p.locator('.model-transform .channels .channel').nth(row * 3 + 'XYZ'.indexOf(axis)).locator('input');
+  const box = async () => {
+    const s = await scene();
+    const pts = s.faces.flatMap((f) => f.outer);
+    return [0, 1, 2].map((k) => [Math.min(...pts.map((v) => v[k])), Math.max(...pts.map((v) => v[k]))]);
+  };
+  check((await field(1, 'Z').inputValue()).startsWith('0.25'), `Size Z reads the block's height (${await field(1, 'Z').inputValue()})`);
+  await field(1, 'Z').fill('0.6');
+  await field(1, 'Z').press('Enter');
+  let b = await box();
+  check(near(b[2][1] - b[2][0], 0.6, 0.002) && near(b[0][1] - b[0][0], 1, 0.002), `Size Z "0.6" Enter: 60 cm tall, still 1 m long (${(b[2][1] - b[2][0]).toFixed(3)})`);
+  await field(0, 'X').fill('2');
+  await field(0, 'X').press('Enter');
+  b = await box();
+  check(near(b[0][0], 2, 0.002), `Position X "2" Enter: its corner moves to x = 2 (${b[0][0].toFixed(3)})`);
+  await field(2, 'Z').fill('90');
+  await field(2, 'Z').press('Enter');
+  b = await box();
+  check(near(b[0][1] - b[0][0], 0.5, 0.003) && near(b[1][1] - b[1][0], 1, 0.003), `Turn Z "90" Enter: a quarter turn (now ${(b[0][1] - b[0][0]).toFixed(2)} by ${(b[1][1] - b[1][0]).toFixed(2)})`);
+  check((await field(2, 'Z').inputValue()) === '0°', 'and the turn field is back to 0° for the next one');
+  await key('ControlOrMeta+z');
+  await key('ControlOrMeta+z');
+  await key('ControlOrMeta+z');
+  b = await box();
+  check(near(b[0][0], 0, 0.002) && near(b[2][1], 0.25, 0.002), 'three Undos: back where it started');
+});
+
 await story('Four Views: draw in Top, push in Perspective', async () => {
   await fresh();
   await iso();
@@ -303,11 +349,13 @@ await story('Four Views: draw in Top, push in Perspective', async () => {
   let s = await until((s) => s.faces.length === 1);
   check(s.faces.length === 1 && s.faces[0].outer.every((v) => near(v[2], 0, 0.001)), 'R, two clicks in the Top pane: a rectangle on the ground');
   const active = () => p.locator('.quad-pane.active span').textContent();
-  check((await active()) === 'Top', `the pane under the pointer is the one you work in (outlined: ${await active()})`);
+  check((await active()) === 'Top', `the first click in a pane makes it the one you work in (outlined: ${await active()})`);
   // push it up in the Perspective pane: find the face's middle there
   const c = s.faces[0].outer.reduce((m, v) => [m[0] + v[0] / 4, m[1] + v[1] / 4, 0], [0, 0, 0]);
-  const pm = inPane(1, 0.5, 0.5);
-  await p.mouse.move(pm[0], pm[1], { steps: 3 });
+  // click an empty spot in Perspective (Select) to work there
+  await key('Space');
+  const pm = inPane(1, 0.1, 0.85);
+  await p.mouse.click(pm[0], pm[1]);
   await wait(200);
   // the point as the Perspective pane shows it (px() maps to the whole canvas)
   const ndc = await p.evaluate(([x, y, z]) => {
@@ -325,19 +373,30 @@ await story('Four Views: draw in Top, push in Perspective', async () => {
   check(near(zTop(s), 1), `P in the Perspective pane, "1": a 1 m box (${zTop(s).toFixed(2)})`);
   check((await active()) === 'Perspective', 'and the Perspective pane was the one working');
   // the panes are named for what they show: Front in the Top pane makes it the Front pane
+  await key('Escape');
+  await key('Space');
   const tp = inPane(0, 0.9, 0.9);
-  await p.mouse.move(tp[0], tp[1], { steps: 3 });
+  await p.mouse.click(tp[0], tp[1]);
   await viewButton('Front');
   check((await p.locator('.quad-pane span').first().textContent()) === 'Front', `Front pressed over the Top pane: it says Front (${await p.locator('.quad-pane span').first().textContent()})`);
-  await p.mouse.move(tp[0], tp[1], { steps: 3 });
+  await p.mouse.click(tp[0], tp[1]);
   await viewButton('Top');
+  // the regression from #349's review: click the bottom-right pane, press a view: that pane changes, not the top-left
+  // (the way up to the view bar crosses the top panes)
+  const br = inPane(3, 0.9, 0.9);
+  await p.mouse.click(br[0], br[1]);
+  await viewButton('Top');
+  let names = await p.locator('.quad-pane span').allTextContents();
+  check(names.join(',') === 'Top,Perspective,Front,Top', `click the bottom-right pane, then Top: that pane turns to Top, the others stay (${names.join(', ')})`);
+  await p.mouse.click(br[0], br[1]);
+  await viewButton('Right');
   // Fit in each flat pane frames the box, square on (never tilted)
   for (const i of [0, 2, 3]) {
     const q = inPane(i, 0.9, 0.9);
-    await p.mouse.move(q[0], q[1], { steps: 3 });
+    await p.mouse.click(q[0], q[1]);
     await viewButton('Fit');
   }
-  const names = await p.locator('.quad-pane span').allTextContents();
+  names = await p.locator('.quad-pane span').allTextContents();
   check(names.join(',') === 'Top,Perspective,Front,Right', `Fit in Top, Front and Right keeps each square on its axis (${names.join(', ')})`);
   await viewButton('4 Views');
   check((await p.locator('.quad-pane').count()) === 0, '4 Views again: back to one view');

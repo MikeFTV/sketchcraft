@@ -10,7 +10,7 @@ import { labsAi } from "./labs";
 import { OpeningSettings, PartSettings } from "./partsettings";
 import { useLocale } from "./locale";
 
-export function EntityInfo({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
+export function EntityInfo({ scene, sel, run, modeling = false }: { scene: Scene; sel: Sel; run: Run; /** the Model workspace: no building (IFC) class row */ modeling?: boolean }) {
   const { t } = useLocale();
   const [tag, setTag] = useState("");
   const faces = scene.faces.filter((f) => sel.faces.includes(f.id));
@@ -88,7 +88,7 @@ export function EntityInfo({ scene, sel, run }: { scene: Scene; sel: Sel; run: R
           />
         </div>
       )}
-      {taggable.length === 1 && selIds(sel).length === 1 && (
+      {!modeling && taggable.length === 1 && selIds(sel).length === 1 && (
         <label className="field">
           <span>{t("entity.ifcType")}</span>
           <select value={scene.classes?.[String(taggable[0])] ?? ""} onChange={(e) => run({ cmd: "classify", ids: taggable, class: e.target.value })}>

@@ -265,10 +265,13 @@ export default function Viewport(props: Props) {
     const orbitPan = controls as unknown as { _pan: (dx: number, dy: number) => void };
     const panWhole = orbitPan._pan.bind(controls);
     orbitPan._pan = (dx, dy) => (quad.current.on ? panWhole(dx * 2, dy * 2) : panWhole(dx, dy));
-    // Four Views: the pane under the pointer is the one the tools and the camera work in (not mid-drag: an orbit or a
-    // drag that crosses into the next pane stays in its own)
+    // Four Views: a click (any button) in a pane makes it the one the tools and the camera work in, as in Maya; a
+    // scroll zooms the pane it's over. Not on hover: the way up to the view bar crosses the top panes, and the view
+    // you then picked went to whichever one the pointer passed last
     const paneUnder = (e: PointerEvent | WheelEvent) => {
-      if (!quad.current.on || ("pointerType" in e && e.type === "pointermove" && e.buttons)) return;
+      if (!quad.current.on) return;
+      // mid-operation (a line started in Top), the pane under the pointer follows it, so it can be finished in Front
+      if (e.type === "pointermove" && !(st.current.op && !(e as PointerEvent).buttons)) return;
       const r = renderer.domElement.getBoundingClientRect();
       activatePane(paneAt(e.clientX - r.left, e.clientY - r.top, r.width, r.height));
     };
@@ -1429,6 +1432,12 @@ export default function Viewport(props: Props) {
     if (!q.on) return r;
     const b = paneBox(q.active, r.width, r.height);
     return new DOMRect(r.left + b.x, r.top + b.y, b.w, b.h);
+  }
+
+  /** Is the pointer over the Four Views pane that's active? */
+  function inActivePane(e: { clientX: number; clientY: number }) {
+    const r = viewRect();
+    return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
   }
 
   /** The active pane's corner from the view's own corner (snap hints and the selection box are placed in the pane). */
@@ -2773,6 +2782,14 @@ export default function Viewport(props: Props) {
     },
     fit: () => fit(),
     fitSoon: () => void (st.current.fitNext = true),
+    /** the box round what `sel` picks (world metres), or null when it has no geometry: the Model panel's Transform */
+    selectionBox: (sel: Sel) => {
+      const pos = trianglesOf(ownersOf(sel));
+      if (!pos.length) return null;
+      const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) (min[k] = Math.min(min[k], pos[i + k])), (max[k] = Math.max(max[k], pos[i + k]));
+      return { min: min as Vec3, max: max as Vec3 };
+    },
     fitBox: (lo, hi) => {
       st.current.fitNext = false;
       st.current.fitted = true;
@@ -3829,6 +3846,12 @@ export default function Viewport(props: Props) {
     const move = (e: PointerEvent) => {
       if (gestureEvents.has(e)) return;
       lastPointer.current = { x: e.clientX, y: e.clientY };
+      // Four Views: over a pane you haven't clicked, nothing snaps (it would be worked out through the clicked pane's
+      // camera); a drag in progress keeps going (an orbit or a box that strays over the line)
+      if (quad.current.on && !st.current.op && !e.buttons && !inActivePane(e)) {
+        setHint(null);
+        return;
+      }
       if (st.current.rightDown) st.current.rightDown.held = (e.buttons & 2) !== 0;
       // camera tools
       {
