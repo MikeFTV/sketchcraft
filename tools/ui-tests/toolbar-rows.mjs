@@ -21,18 +21,20 @@ const check = (ok, what, more = '') => {
 
 const b = await launch();
 const problems = [];
-const open = async (layout, w, h) => {
+const open = async (layout, w, h, left = true) => {
   const ctx = await b.newContext({ locale: 'en-US', viewport: { width: w, height: h } });
-  await ctx.addInitScript((l) => {
+  await ctx.addInitScript(([l, left]) => {
     try {
       if (!sessionStorage.getItem('seeded')) {
         localStorage.clear();
         localStorage.setItem('sketchcraft.layout', l);
         localStorage.setItem('sketchcraft.help', 'off');
+        // the Model workspace opens without a left panel now; View > Left panel remembers it in these edits
+        if (left) localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } }));
         sessionStorage.setItem('seeded', '1');
       }
     } catch {}
-  }, layout);
+  }, [layout, left]);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => problems.push(String(e)));
   await p.goto(PAGE);
@@ -72,7 +74,15 @@ for (const [layout, grow] of [['floating', 'up'], ['classic', 'down']]) {
   const s1 = await state(p);
   check(s1.rows === 2 && s1.tools > s0.tools, `${layout}: dragging the edge one row's height gives two rows and more tools`, `${s0.rows}/${s0.tools} -> ${s1.rows}/${s1.tools}`);
   check(grow === 'up' ? Math.abs(s1.bottom - s0.bottom) < 2 : Math.abs(s1.top - s0.top) < 2, `${layout}: the bar grows ${grow}, its other edge stays`);
-  await p.locator('.toolbar-grip').dblclick();
+  // the edge must be reachable with the pointer once the bar has grown (the Shape strip docks just above the bar)
+  const gripFree = await p.evaluate(() => {
+    const r = document.querySelector('.toolbar-grip').getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !!hit?.closest('.toolbar-grip');
+  });
+  check(gripFree, `${layout}: after growing, the bar's edge is not covered by another panel (the Shape strip)`);
+  // dispatched, so the rest of the checks still run when something sits over the edge
+  await p.locator('.toolbar-grip').dispatchEvent('dblclick');
   await wait(250);
   const s2 = await state(p);
   check(s2.more === '' && s2.rows >= 2, `${layout}: a double-click shows every tool`, `${s2.rows} rows, ${s2.tools} tools`);
@@ -102,7 +112,7 @@ for (const [layout, grow] of [['floating', 'up'], ['classic', 'down']]) {
 
 // a wide window: one row holds everything, nothing to drag
 {
-  const { ctx, p } = await open('floating', 1900, 1000);
+  const { ctx, p } = await open('floating', 1900, 1000, false); // no left panel (the Model default): the whole window is the tool bar's
   check((await p.locator('.toolbar-grip').count()) === 0, 'floating, 1900 px wide: every tool fits, no edge to drag');
   check(await chipBesidePaint(p), 'floating, wide: the paint color is beside the Paint tool');
   await ctx.close();
