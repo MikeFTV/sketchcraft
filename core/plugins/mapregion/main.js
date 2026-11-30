@@ -48,6 +48,24 @@ function buildingHeight(tags) {
   return 8;
 }
 
+/** where a building part starts above the ground (min_height, or building:min_level × 3 m) */
+function minHeight(tags) {
+  const m = parseHeight(tags.min_height);
+  if (Number.isFinite(m) && m >= 0 && m < 900) return m;
+  const lv = Number(tags["building:min_level"]);
+  return Number.isFinite(lv) && lv > 0 && lv < 300 ? lv * 3 : 0;
+}
+
+/** is point p inside the ring (even-odd rule)? */
+function inRing(p, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 /** a road's width, or 0 to leave it out */
 function roadWidth(tags) {
   const k = tags.highway;
@@ -71,7 +89,7 @@ function areaKind(tags) {
 function query(box, want) {
   const b = `(${box.s},${box.w},${box.n},${box.e})`;
   const parts = [];
-  if (want.buildings) parts.push(`way["building"]${b};`, `relation["building"]["type"="multipolygon"]${b};`);
+  if (want.buildings) parts.push(`way["building"]${b};`, `relation["building"]["type"="multipolygon"]${b};`, `way["building:part"]${b};`, `relation["building:part"]["type"="multipolygon"]${b};`);
   if (want.roads || want.paths) parts.push(`way["highway"]${b};`);
   if (want.water) parts.push(`way["natural"="water"]${b};`, `relation["natural"="water"]${b};`, `way["waterway"="riverbank"]${b};`);
   if (want.green) parts.push(`way["leisure"~"^(park|garden|pitch|playground|dog_park)$"]${b};`, `way["landuse"~"^(grass|forest|meadow|recreation_ground|village_green|cemetery)$"]${b};`, `way["natural"~"^(wood|scrub)$"]${b};`);
@@ -286,9 +304,12 @@ function plan(osm, at, size, want) {
     }
     return { outer: [], inner: [] };
   };
+  const parts = [];
   for (const el of osm.elements || []) {
     const tags = el.tags || {};
-    if (want.buildings && tags.building && tags.building !== "no" && !tags["building:part"]) {
+    // a building, or a part of one (a tower on a base, a setback): parts carry their own height and min_height
+    const part = tags["building:part"] && tags["building:part"] !== "no";
+    if (want.buildings && ((tags.building && tags.building !== "no") || part)) {
       const { outer, inner } = rings(el);
       for (const o of outer) {
         const r = cleanRing(o);
@@ -296,7 +317,9 @@ function plan(osm, at, size, want) {
         const c = r.reduce((s, p) => [s[0] + p[0] / r.length, s[1] + p[1] / r.length], [0, 0]);
         if (Math.abs(c[0]) > h || Math.abs(c[1]) > h) continue;
         const holes = inner.map(cleanRing).filter(Boolean).filter((q) => Math.abs(area2(q)) < Math.abs(area2(r)));
-        out.buildings.push({ name: (tags.name || [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ") || "Building").slice(0, 80), ring: r, holes, height: buildingHeight(tags), d: Math.hypot(c[0], c[1]) });
+        const top = buildingHeight(tags);
+        const min = Math.max(0, Math.min(top - 0.5, minHeight(tags)));
+        (part ? parts : out.buildings).push({ name: (tags.name || [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ") || (part ? "Building part" : "Building")).slice(0, 80), ring: r, holes, height: top, min, c, d: Math.hypot(c[0], c[1]) });
       }
       continue;
     }
@@ -321,6 +344,12 @@ function plan(osm, at, size, want) {
         out.areas.push({ name: (tags.name || (kind === "water" ? "Water" : "Green")).slice(0, 80), kind, ring: r, holes, d: Math.min(...r.map((p) => Math.hypot(p[0], p[1]))), area: Math.abs(area2(r)) });
       }
     }
+  }
+  // OpenStreetMap's 3D buildings: when a building's outline holds parts, the parts are the shape (each at its own
+  // height, starting at its min_height) and the outline is left out (it would stand to the full height everywhere)
+  if (parts.length) {
+    out.buildings = out.buildings.filter((b) => !parts.some((pt) => inRing(pt.c, b.ring)));
+    out.buildings.push(...parts);
   }
   const nearest = (a, b) => a.d - b.d;
   out.buildings.sort(nearest);
@@ -454,7 +483,9 @@ async function build(ctx, p, ground, onTerrain) {
   for (const [i, b] of p.buildings.entries()) {
     if (i % 50 === 0) ctx.progress(`buildings ${i + 1} of ${p.buildings.length}`, i / p.buildings.length);
     const zs = onTerrain ? b.ring.map((q) => ground(q[0], q[1])) : [0];
-    const low = Math.min(...zs), sunk = Math.max(...zs) - low;
+    const floor = Math.min(...zs), sunk = Math.max(...zs) - floor;
+    // a part that starts higher up (a tower on a base) starts there; one on the ground goes into the slope
+    const low = floor + (b.min || 0);
     const g = ok(await ctx.run({ cmd: "begin_group", name: b.name }));
     if (!g) continue;
     const f = ok(await ctx.run({ cmd: "polygon", points: b.ring.map((q) => [q[0], q[1], low]) }));
@@ -463,7 +494,7 @@ async function build(ctx, p, ground, onTerrain) {
         const hf = await ctx.run({ cmd: "polygon", points: hole.map((q) => [q[0], q[1], low]) });
         if (hf && hf.ok) await ctx.run({ cmd: "delete", ids: [hf.face] });
       }
-      ok(await ctx.run({ cmd: "pushpull", face: f.face, distance: b.height + sunk, toward: [0, 0, 1] }));
+      ok(await ctx.run({ cmd: "pushpull", face: f.face, distance: b.height - (b.min || 0) + (b.min ? 0 : sunk), toward: [0, 0, 1] }));
     }
     await ctx.run({ cmd: "end_group" });
     buildingGroups.push(g.group);
@@ -580,4 +611,4 @@ sketchcraft.command("map-region", async (ctx) => {
 });
 
 // for the tests (app/tests/mapregion.test.ts): the parts that don't need the app
-if (typeof module !== "undefined" && module.exports) module.exports = { densify, splitTris, parseHeight, buildingHeight, roadWidth, areaKind, query, boxAround, projector, cleanRing, clipRing, clipLine, strip, triangulate, groundOf, plan, parsePlace };
+if (typeof module !== "undefined" && module.exports) module.exports = { minHeight, inRing, densify, splitTris, parseHeight, buildingHeight, roadWidth, areaKind, query, boxAround, projector, cleanRing, clipRing, clipLine, strip, triangulate, groundOf, plan, parsePlace };
