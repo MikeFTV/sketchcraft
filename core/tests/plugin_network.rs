@@ -150,3 +150,12 @@ fn a_listed_host_really_downloads_and_is_cached() {
     let again = run(&mut e, json!({"cmd":"plugin_fetch","plugin":"net-check","url": url}));
     assert_eq!(again["cached"], true, "{again}");
 }
+
+#[test]
+fn addresses_with_brackets_or_braces_are_refused() {
+    // curl would read these as lists of addresses and fetch each one
+    for u in ["https://a.example/[1-9]", "https://a.example/{a,b}", "https://a.example/x?y=[1-3]", "https://a.example/a\\b", "https://a.example/x]"] {
+        assert!(host_of(u).is_err(), "{u}");
+    }
+    assert_eq!(host_of("https://a.example/x%5B1-9%5D").unwrap(), "a.example");
+}

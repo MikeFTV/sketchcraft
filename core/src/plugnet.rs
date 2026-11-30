@@ -55,6 +55,10 @@ pub fn host_of(url: &str) -> Result<String> {
     if url.chars().any(|c| c.is_whitespace() || c.is_control() || !c.is_ascii()) {
         bail!("that address has spaces or characters that need encoding");
     }
+    // curl would read these as a list of addresses to fetch ([1-9], {a,b}), not as one address
+    if url.contains(['[', ']', '{', '}', '\\']) {
+        bail!("that address has brackets, braces or a backslash in it: write them percent-encoded");
+    }
     let Some(rest) = url.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).map(|_| &url[8..]) else {
         bail!("plugins may only download over https");
     };
@@ -125,23 +129,77 @@ fn download(_plugin: &str, _url: &str) -> Result<Vec<u8>> {
     bail!("plugins can download in the desktop app, not in the browser")
 }
 
+/// What curl is run with to download `url` for `plugin`. -q first: no ~/.curlrc. https only, redirects not followed (a
+/// redirect could leave the listed host), -g so brackets and braces are never expanded into many requests, a size and
+/// time cap, the status code written after the body, and the URL after "--" so it can never be read as an option.
+#[cfg(not(target_family = "wasm"))]
+fn curl_args(plugin: &str, url: &str) -> Vec<String> {
+    let agent = format!("SketchCraft plugin ({})", plugin.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>());
+    // a busy map server can take a minute to answer a city block: two minutes, then give up
+    let mut a: Vec<String> = ["-q", "-sS", "-g", "--fail", "--proto", "=https", "--max-redirs", "0", "--max-time", "120", "--max-filesize"].map(String::from).into();
+    a.push(MAX_BYTES.to_string());
+    a.extend(["-w", "%{http_code}", "-A"].map(String::from));
+    a.extend([agent, "--".to_string(), url.to_string()]);
+    a
+}
+
 #[cfg(not(target_family = "wasm"))]
 fn download(plugin: &str, url: &str) -> Result<Vec<u8>> {
     let mut c = std::process::Command::new("curl");
-    // -q first: no ~/.curlrc. https only, redirects not followed (a redirect could leave the listed host), a size and
-    // time cap, and the URL after "--" so it can never be read as an option.
-    let agent = format!("SketchCraft plugin ({})", plugin.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>());
-    // a busy map server can take a minute to answer a city block: two minutes, then give up
-    c.args(["-q", "-sS", "--fail", "--proto", "=https", "--max-redirs", "0", "--max-time", "120", "--max-filesize"]);
-    c.arg(MAX_BYTES.to_string());
-    c.args(["-A", &agent, "--", url]);
-    let out = crate::helper::run(c, std::time::Duration::from_secs(130)).map_err(|e| anyhow::anyhow!("downloading needs curl ({})", crate::helper::why(&e)))?;
+    c.args(curl_args(plugin, url));
+    // keep up to the limit and a little over (the status code follows the body): output past the limit is an error,
+    // never a silently shortened copy
+    let out = crate::helper::run_keeping(c, std::time::Duration::from_secs(130), MAX_BYTES + 16).map_err(|e| anyhow::anyhow!("downloading needs curl ({})", crate::helper::why(&e)))?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr);
         bail!("couldn't download that: {}", why.trim().chars().take(300).collect::<String>());
     }
-    if out.stdout.len() > MAX_BYTES {
+    body_of(out.stdout)
+}
+
+/// The body out of curl's output (body, then the three-digit status): an error for a status that isn't 2xx (a redirect
+/// isn't followed), an empty body, or a body past the limit.
+#[cfg(not(target_family = "wasm"))]
+fn body_of(mut out: Vec<u8>) -> Result<Vec<u8>> {
+    let status: String = out.split_off(out.len().saturating_sub(3)).iter().map(|&b| b as char).collect();
+    if !status.starts_with('2') {
+        bail!("couldn't download that: the site answered {status}");
+    }
+    if out.len() > MAX_BYTES {
         bail!("that download is over {} MB", MAX_BYTES >> 20);
     }
-    Ok(out.stdout)
+    if out.is_empty() {
+        bail!("couldn't download that: the site sent nothing");
+    }
+    Ok(out)
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curl_is_told_not_to_expand_the_address() {
+        let a = curl_args("p", "https://a.example/x");
+        assert!(a.iter().any(|x| x == "-g"), "{a:?}");
+        // the address is last, after "--"
+        assert_eq!(&a[a.len() - 2..], ["--", "https://a.example/x"]);
+    }
+
+    #[test]
+    fn a_body_comes_out_whole_with_its_status_taken_off() {
+        let mut o = vec![b'x'; 2 << 20];
+        o.extend(b"200");
+        assert_eq!(body_of(o).unwrap().len(), 2 << 20);
+    }
+
+    #[test]
+    fn redirects_empty_answers_and_oversize_bodies_are_errors() {
+        assert!(body_of(b"302".to_vec()).is_err());
+        assert!(body_of(b"<a href=x>moved</a>301".to_vec()).is_err());
+        assert!(body_of(b"200".to_vec()).is_err());
+        let mut big = vec![b'x'; MAX_BYTES + 1];
+        big.extend(b"200");
+        assert!(body_of(big).is_err());
+    }
 }
