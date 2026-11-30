@@ -17,10 +17,16 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod ai;
+#[cfg(desktop)]
+mod handoff;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod spacemouse;
 
 struct App(Mutex<Live>);
+
+/// Keeps the hand-off listener's endpoint file until the app exits.
+#[cfg(desktop)]
+struct HandoffGuard(handoff::Listener);
 
 /// .sketchcraft files the system asked this app to open (a double-click in Explorer or Finder, "Open with", a second
 /// launch) that the page has not taken yet. The page opens them with File > Open's own path (#377).
@@ -350,6 +356,18 @@ fn doc_for(app: &tauri::App) -> std::path::PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // a second launch (double-clicking another file while SketchCraft is open) hands its file to the running one and
+    // exits, instead of starting a second engine on the same live file; if that fails it starts normally (handoff.rs)
+    #[cfg(desktop)]
+    let endpoint = handoff::endpoint_dir();
+    #[cfg(desktop)]
+    if let Some(dir) = &endpoint {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let file = model_arg(std::env::args().enumerate().map(|(i, a)| if i == 0 { a } else { handoff::resolve(&a, &cwd).to_string_lossy().into_owned() }));
+        if handoff::forward(dir, file.as_deref()) {
+            return;
+        }
+    }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init());
@@ -358,26 +376,29 @@ pub fn run() {
     // (and only newer than this copy, from the matching release: see release_files_ok)
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().default_version_comparator(|current, release| release.version > current && release_files_ok(&release)).build());
-    // a second launch (double-clicking another file while SketchCraft is open) hands its file to this one instead of
-    // starting a second engine on the same live file
-    #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-        let args: Vec<String> = args.into_iter().map(|a| if std::path::Path::new(&a).is_relative() { std::path::Path::new(&cwd).join(&a).to_string_lossy().into_owned() } else { a }).collect();
-        if let Some(p) = model_arg(args) {
-            queue_open(app, &p);
-        }
-        if let Some(w) = app.get_webview_window("main") {
-            let _ = w.unminimize();
-            let _ = w.set_focus();
-        }
-    }));
     builder
         .manage(OpenQueue::default())
-        .setup(|app| {
+        .setup(move |app| {
             // Windows and Linux hand the double-clicked file over as an argument (macOS sends an Opened event, below)
             #[cfg(desktop)]
             if let Some(p) = model_arg(std::env::args()) {
                 queue_open(app.handle(), &p);
+            }
+            // later launches hand their file to this one (the Drop removes the endpoint file on a normal exit)
+            #[cfg(desktop)]
+            if let Some(dir) = &endpoint {
+                let handle = app.handle().clone();
+                if let Some(l) = handoff::listen(dir, move |req| {
+                    if let handoff::Request::Open(p) = req {
+                        queue_open(&handle, &p);
+                    }
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                }) {
+                    app.manage(HandoffGuard(l));
+                }
             }
             let mut live = Live::open(doc_for(app));
             // this is the person's window: it says what an agent changed while it was closed
@@ -407,6 +428,10 @@ pub fn run() {
             let _ = app;
             // a helper program (ffmpeg, Python, a DWG converter) still running goes with the app
             if let tauri::RunEvent::Exit = event {
+                #[cfg(desktop)]
+                if let Some(g) = app.try_state::<HandoffGuard>() {
+                    g.0.cleanup();
+                }
                 sketchcraft::helper::kill_all();
             }
         });

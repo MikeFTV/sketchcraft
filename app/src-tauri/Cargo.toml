@@ -31,8 +31,6 @@ tauri-plugin-process = "2"
 # self-update is for computers; a phone gets a new APK or store update
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
-# a second launch (double-clicking another .sketchcraft) hands its file to the running app, not a second engine on the same live file
-tauri-plugin-single-instance = "2"
 
 # 3D mouse (src/spacemouse.rs): read the SpaceMouse's HID reports directly, with no 3Dconnexion SDK. hidapi is
 # MIT-licensed (it links IOKit on macOS and hid.dll on Windows; on Linux it uses hidraw, so it needs no libudev).
