@@ -37,7 +37,7 @@
 .model-transform .channels {
   display: grid;
   grid-template-columns: auto repeat(3, minmax(0, 1fr));
-  gap: 6px 6px;
+  gap: 5px 4px;
   align-items: center;
 }
 
@@ -61,7 +61,8 @@
   input {
     width: 100%;
     min-width: 0;
-    padding: 3px 5px;
+    padding: 3px 4px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
     text-align: right;
   }

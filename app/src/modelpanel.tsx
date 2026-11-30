@@ -62,7 +62,10 @@ export function ModelPanel({
   const { t } = useLocale();
   const units = scene.units || "m";
   const ids = [...sel.faces, ...sel.groups, ...sel.instances, ...sel.edges];
-  const len = (v: number) => formatLength(v, units);
+  // metric: the unit once, in the heading, and plain numbers in the fields (three to a row don't fit "-0.19 m");
+  // feet and inches keep their marks, they're part of the number
+  const metric = units === "m" || units === "cm" || units === "mm";
+  const len = (v: number) => (metric ? formatLength(v, units).replace(/ (m|cm|mm)$/, "") : formatLength(v, units));
   const toLen = (s: string) => parseLength(s, units);
   const deg = (v: number) => `${+v.toFixed(2)}°`;
   const toDeg = (s: string) => Number.parseFloat(s.replace("°", ""));
@@ -74,7 +77,10 @@ export function ModelPanel({
       {header}
       {box && ids.length > 0 && (
         <div className="section model-transform">
-          <div className="section-title">{t("model.transform")}</div>
+          <div className="section-title">
+            {t("model.transform")}
+            {metric && <span className="muted"> ({units})</span>}
+          </div>
           <div className="channels">
             <span className="channels-label">{t("model.position")}</span>
             {AX.map((a, k) => (
