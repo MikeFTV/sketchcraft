@@ -291,7 +291,9 @@ function plan(osm, at, size, want) {
   const P = projector(at.lat0, at.lon0);
   const [cx, cy] = P({ lat: at.lat, lon: at.lon });
   const h = size / 2;
-  const local = (g) => g.map((p) => { const [x, y] = P(p); return [x - cx, y - cy]; });
+  // a reply is data from outside: a point that isn't an object with a finite lat and lon (null, a number, ...) is skipped
+  const okPoint = (p) => p && typeof p === "object" && Number.isFinite(p.lat) && Number.isFinite(p.lon);
+  const local = (g) => g.filter(okPoint).map((p) => { const [x, y] = P(p); return [x - cx, y - cy]; });
   const out = { buildings: [], roads: [], areas: [] };
   const rings = (el) => {
     if (el.type === "way" && Array.isArray(el.geometry)) return { outer: [local(el.geometry)], inner: [] };
@@ -302,7 +304,7 @@ function plan(osm, at, size, want) {
     return { outer: [], inner: [] };
   };
   let tooBig = 0;
-  for (const el of Array.isArray(osm.elements) ? osm.elements : []) {
+  for (const el of osm && Array.isArray(osm.elements) ? osm.elements : []) {
     if (!el || typeof el !== "object") continue;
     const tags = el.tags && typeof el.tags === "object" ? el.tags : {};
     if (want.buildings && tags.building && tags.building !== "no" && !tags["building:part"]) {

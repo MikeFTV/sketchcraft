@@ -2,7 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 
 // the plugin host reaches the engine module, which asks `window` whether it runs inside Tauri when it loads
 vi.stubGlobal("window", {});
-const { FETCH_BUDGET_MS, MAX_CANCELS, MAX_FORMS, answerFetch, formGate, jobQueue } = await import("../src/pluginhost");
+// a stand-in engine: every command that changes something moves its revision, as the real engine's replies do
+const fake = vi.hoisted(() => ({ rev: 10, log: [] as string[] }));
+vi.mock("../src/engine", async (orig) => ({
+  ...(await orig<typeof import("../src/engine")>()),
+  modelRevision: () => fake.rev,
+  exec: async (cmd: { cmd: string }) => {
+    fake.log.push(cmd.cmd);
+    return { ok: true, batch: 1, rev: fake.rev };
+  },
+}));
+const { FETCH_BUDGET_MS, MAX_CANCELS, MAX_FORMS, answerFetch, batcher, eventGate, formGate, jobQueue } = await import("../src/pluginhost");
 const { tilesLoadByThemselves } = await import("../src/regionpicker");
 
 describe("jobQueue (commands a plugin fires without awaiting)", () => {
@@ -91,8 +101,8 @@ describe("downloads in one run", () => {
     return { sent, worker: { postMessage: (m: unknown) => sent.push(m) } as unknown as Worker };
   };
   const timer = { pause: () => {}, resume: () => {} };
-  const plugin = { id: "p", name: "P", commands: [], code: "", builtin: false };
-  const batch = { begin: async () => {}, end: async () => {} };
+  const plugin = { id: "p", name: "P", commands: [], code: "", builtin: false, network: ["a.example"] };
+  const batch = { begin: async () => {}, end: async () => {}, endIfUnchanged: async () => false };
   it("refuses the next download once the run has spent its time, without asking the engine", async () => {
     const { sent, worker } = fakeWorker();
     let asked = 0;
@@ -108,6 +118,76 @@ describe("downloads in one run", () => {
     await answerFetch({ rid: 1, url: "https://a.example/x" }, worker, plugin, env, counter, timer, batch);
     expect(counter.ms).toBeGreaterThanOrEqual(25);
     expect(counter.n).toBe(1);
+  });
+});
+
+describe("a run's undo step across downloads", () => {
+  const timer = { pause: () => {}, resume: () => {} };
+  const worker = { postMessage: () => {} } as unknown as Worker;
+  const net = { id: "p", name: "P", commands: [], code: "", builtin: false, network: ["a.example"] };
+  const env = { fetch: async () => ({ ok: true, text: "x" }) } as never;
+  const go = (b: ReturnType<typeof batcher>, p = net) => answerFetch({ rid: 1, url: "https://a.example/x" }, worker, p, env, { n: 0, ms: 0 }, timer, b);
+
+  it("keeps the step open through a download once the model has changed in it", async () => {
+    fake.log.length = 0;
+    const b = batcher();
+    await b.begin();
+    fake.rev++; // a command of the run changed the model
+    for (let i = 0; i < 300; i++) await go(b);
+    expect(fake.log).toEqual(["begin_batch"]); // 300 downloads, no end_batch
+    await b.end();
+    expect(fake.log).toEqual(["begin_batch", "end_batch"]);
+  });
+  it("closes it for a download when nothing in it has changed the model", async () => {
+    fake.log.length = 0;
+    const b = batcher();
+    await b.begin();
+    await go(b);
+    expect(fake.log).toEqual(["begin_batch", "end_batch"]);
+  });
+  it("does not trust a revision it cannot read: the step stays open", async () => {
+    fake.log.length = 0;
+    const save = fake.rev;
+    fake.rev = -1;
+    const b = batcher();
+    await b.begin();
+    await go(b);
+    expect(fake.log).toEqual(["begin_batch"]);
+    fake.rev = save;
+    await b.end();
+  });
+  it("a fetch the engine would refuse leaves the batch alone, and the engine unasked", async () => {
+    fake.log.length = 0;
+    let asked = 0;
+    const counting = { fetch: async () => (asked++, { ok: true, text: "x" }) } as never;
+    const b = batcher();
+    await b.begin();
+    const sent: unknown[] = [];
+    const w = { postMessage: (m: unknown) => sent.push(m) } as unknown as Worker;
+    for (const p of [{ ...net, network: undefined }, { ...net, network: [] }, { ...net, network_on: false }])
+      await answerFetch({ rid: 1, url: "https://a.example/x" }, w, p, counting, { n: 0, ms: 0 }, timer, b);
+    expect(fake.log).toEqual(["begin_batch"]);
+    expect(asked).toBe(0);
+    expect(sent).toHaveLength(3);
+    for (const m of sent) expect(m).toMatchObject({ reply: { ok: false } });
+    await b.end();
+  });
+});
+
+describe("a tool's handled answers", () => {
+  it("counts one per event the host sent, ignoring extras and unknown seqs", () => {
+    const g = eventGate();
+    let ended = 0;
+    // the host sends 3 events; the plugin posts 300 handled for each, with right and wrong seqs
+    for (let ev = 1; ev <= 3; ev++) {
+      g.sent(ev);
+      for (let i = 0; i < 300; i++) for (const seq of [ev, 0, ev + 100, undefined, "x"]) if (g.accept(seq)) ended++;
+    }
+    expect(ended).toBe(3);
+  });
+  it("accepts nothing before the first event", () => {
+    expect(eventGate().accept(0)).toBe(false);
+    expect(eventGate().accept(1)).toBe(false);
   });
 });
 

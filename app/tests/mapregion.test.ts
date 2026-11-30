@@ -130,6 +130,30 @@ describe("geometry", () => {
   });
 });
 
+describe("a hostile reply", () => {
+  const all = { buildings: true, roads: true, paths: true, water: true, green: true };
+  const at = { lat: LAT, lon: LON, lat0: LAT, lon0: LON };
+  it("does not throw on null or non-object points, elements or replies", () => {
+    for (const bad of [null, 5, "x", [], {}, { elements: null }, { elements: 5 }]) expect(() => lib.plan(bad, at, 300, all)).not.toThrow();
+    const hostile = {
+      elements: [
+        null,
+        7,
+        { type: "way", tags: { building: "yes" }, geometry: [null, 1, "a", { lat: "x", lon: 1 }, { lat: NaN, lon: 0 }] },
+        { type: "way", tags: { highway: "primary" }, geometry: [null, undefined, ll(-50, 0), ll(50, 0)] },
+        { type: "way", tags: { natural: "water" }, geometry: [null, ...sq(-60, 20, -40, 40)] },
+        { type: "relation", tags: { building: "yes" }, members: [null, { type: "way", role: "outer", geometry: [null, ...sq(-40, -40, -10, -10)] }] },
+      ],
+    };
+    let p: { buildings: unknown[]; roads: unknown[]; areas: unknown[] } | undefined;
+    expect(() => (p = lib.plan(hostile, at, 300, all))).not.toThrow();
+    // the good points of a bad element still count; a ring with no good points builds nothing
+    expect(p!.buildings).toHaveLength(1);
+    expect(p!.roads).toHaveLength(1);
+    expect(p!.areas).toHaveLength(1);
+  });
+});
+
 describe("a plan from a reply", () => {
   const all = { buildings: true, roads: true, paths: true, water: true, green: true };
   const p = lib.plan(OSM, { lat: LAT, lon: LON, lat0: LAT, lon0: LON }, 300, all);
