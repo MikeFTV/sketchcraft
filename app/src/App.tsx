@@ -425,7 +425,11 @@ function ModelingApp() {
       drainOpenRequests(
         () => invoke<string | null>("take_open_file"),
         (path) => openPathRef.current(path),
-        (path) => say(tr("app.cantOpen").replace("{name}", () => String(path.split(/[\\/]/).pop() ?? path)), true)
+        (path) => {
+          // the Welcome card covers the toast, so a file that can't be opened closes it to let the message show
+          setShowWelcome(false);
+          say(tr("app.cantOpen").replace("{name}", () => String(path.split(/[\\/]/).pop() ?? path)), true);
+        }
       ).then((n) => n > 0 && setShowWelcome(false));
     void listen("open-file", () => void drain()).then((u) => (gone ? u() : (off = u)));
     void drain();
