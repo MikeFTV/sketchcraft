@@ -137,6 +137,14 @@ file or download from the sites they name, starting with Map region.
 - **Zoom Extents shows loose lines too.** A line with no face near it (a path for Follow Me, a sketch) could end up
   off-screen after Zoom Extents, which only looked at faces. Lines now count, for the whole model and for a selection.
 
+- **Sections keep parts cut through their corners.** A section plane running exactly through a part's corners (any
+  plane through the middle of a round rod or hole) left that part out of the fill and the SVG; moving the plane a
+  hair brought it back. Section planes, the Section tool and sheet section views all had it. Thanks to telcopro for
+  the exact repro. (#375)
+- **Far-away renders no longer show edges behind a face.** File › Render's edges let through lines a few millimeters
+  behind a face, more the further away the camera was (a blind hole's bottom showed as a dash from 6 m). Thanks to
+  telcopro for tracking it down. (#376)
+
 ### Security
 - Hardening for 0.3.13.
 
