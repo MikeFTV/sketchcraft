@@ -206,7 +206,9 @@ button.tile:hover .tile-art {
 .panel-splitter {
   position: fixed;
   width: 7px;
-  z-index: 30;
+  /* above the side panel it resizes, under every floating panel, menu and dialog (Project texture's Apply sat
+     under it at 30) */
+  z-index: 9;
   cursor: col-resize;
   touch-action: none;
   background: transparent;
