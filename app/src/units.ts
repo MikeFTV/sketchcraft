@@ -90,7 +90,16 @@ export function parseLengths(text: string, units: Units | string): number[] {
 
 function splitSpaces(text: string): string[] {
   // split where a new number follows a unit mark ("8' 12'", "2m 3m")...
-  const parts = text.trim().split(/(?<=['"a-z])\s+(?=-?\.?\d)/i);
+  // (no lookbehind: WebKit before Safari 16.4, as on macOS 12, rejects the whole script over one)
+  const t = text.trim();
+  const parts: string[] = [];
+  let start = 0;
+  for (const m of t.matchAll(/['"a-z](\s+)(?=-?\.?\d)/gi)) {
+    const end = m.index! + 1;
+    parts.push(t.slice(start, end));
+    start = end + m[1].length;
+  }
+  parts.push(t.slice(start));
   // ...but keep feet and the inches after them as one length: "10' 6 1/2\"" (as SketchUp reads it)
   const out: string[] = [];
   for (const p of parts) {
