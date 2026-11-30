@@ -201,9 +201,12 @@ const FILES: &[&str] = &[
 /// batched by the app for it, so it never opens one itself).
 const AGENT_EXTRA: &[&str] = &["undo", "redo", "begin_batch", "end_batch"];
 
-// Everything else (plugins, plugin_enable, install_plugin, remove_plugin,
-// save_text, reveal, skins, save_skin, video_frame, video_finish) is for the
-// person at the keyboard only.
+// Everything else (plugins, plugin_enable, plugin_network, plugin_fetch,
+// install_plugin, remove_plugin, save_text, reveal, skins, save_skin,
+// video_frame, video_finish) is for the person at the keyboard only.
+// plugin_fetch is how the app carries out a plugin's ctx.fetch, after the
+// engine checks the plugin's own listed hosts (plugnet.rs); a plugin that
+// sent it through ctx.run would be refused here.
 
 /// Is `cmd` something this caller may run at all?
 pub fn permits(caller: &Caller, cmd: &str) -> bool {
@@ -671,6 +674,10 @@ mod tests {
         assert!(permits(&agent, "undo") && permits(&agent, "redo"));
         // neither may make the machine fetch from the web
         assert!(!permits(&agent, "add_location") && permits(&Caller::Ui, "add_location"));
+        // a plugin's downloads go through the app (which names the plugin), never its own ctx.run; nor an agent's
+        for no in ["plugin_fetch", "plugin_network"] {
+            assert!(!permits(&c, no) && !permits(&agent, no) && permits(&Caller::Ui, no), "{no}");
+        }
         assert!(vet(&c, &mut json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]})).is_ok());
     }
 

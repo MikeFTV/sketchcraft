@@ -9,6 +9,8 @@ impl Engine {
         Ok(match cmd {
             Command::Plugins => crate::plugins::list(),
             Command::PluginEnable { id, on } => crate::plugins::enable(&id, on)?,
+            Command::PluginNetwork { id, on } => crate::plugins::set_network(&id, on)?,
+            Command::PluginFetch { plugin, url } => crate::plugnet::fetch(&plugin, &url)?,
             Command::InstallPlugin { path, data, name, preview, replace } => {
                 let name = name.or_else(|| path.clone());
                 let bytes = match (path, data) {

@@ -52,6 +52,17 @@ self.onmessage = async (e) => {
     show: (r) => postMessage({ type: "show", result: JSON.parse(JSON.stringify(r)) }),
     ask: (form) => new Promise((res) => { const rid = ++__rid; __waiting.set(rid, res); postMessage({ type: "ask", rid, form: JSON.parse(JSON.stringify(form)) }); }),
     toast: (t) => postMessage({ type: "toast", text: String(t) }),
+    /** The person picks a file (a form with a file field): { name, bytes } or null. Only the bytes, never a path. */
+    pickFile: async (o) => {
+      o = o || {};
+      const a = await new Promise((res) => { const rid = ++__rid; __waiting.set(rid, res); postMessage({ type: "ask", rid, form: { title: o.title, text: o.text, ok: o.ok, fields: [{ id: "file", label: o.label || "File", type: "file", accept: Array.isArray(o.accept) ? o.accept.map(String) : [] }] } }); });
+      return a && a.file ? a.file : null;
+    },
+    /** Download an https address from a host this plugin lists under "network" in plugin.json (the engine checks):
+     * { ok, text } or { ok, bytes } (a Uint8Array), or { ok: false, error }. */
+    fetch: (url) => new Promise((res) => { const rid = ++__rid; __waiting.set(rid, res); postMessage({ type: "fetch", rid, url: String(url) }); }),
+    /** Say how far a long run has got: a short line and, optionally, a fraction 0–1. */
+    progress: (text, fraction) => postMessage({ type: "progress", text: String(text), fraction: typeof fraction === "number" ? fraction : null }),
   });
   try { await fn(ctx); postMessage({ type: "done" }); }
   catch (err) { postMessage({ type: "error", error: String((err && err.message) || err) }); }
@@ -155,6 +166,8 @@ interface PluginEnv {
   show: (r: PluginResult, plugin: Plugin) => void;
   toast: (text: string, bad?: boolean, undo?: boolean) => void;
   ask: (form: PluginForm, plugin: Plugin) => Promise<Record<string, unknown> | null>;
+  /** run a person-only engine command for the plugin (plugin_fetch); defaults to the window's own engine */
+  fetch: (cmd: Record<string, unknown>) => Promise<Reply>;
 }
 
 /** A plugin run that changed the model says so, with a way back (the engine counted what changed). */
@@ -183,12 +196,40 @@ async function answerAsk(m: { rid: number; form: unknown }, worker: Worker, plug
   worker.postMessage({ type: "reply", rid: m.rid, reply: answers });
 }
 
+/** The most downloads one plugin run may make. */
+export const MAX_FETCHES = 500;
+
+/**
+ * Answer a worker's ctx.fetch: the engine downloads it (`plugin_fetch`, which checks the address against this
+ * plugin's own plugin.json and the person's network switch). The time spent downloading doesn't count against the
+ * run's limit. A reply is text, or bytes when it isn't UTF-8.
+ */
+async function answerFetch(m: { rid: number; url: unknown }, worker: Worker, plugin: Plugin, env: PluginEnv, counter: { n: number }, timer: { pause: () => void; resume: () => void }) {
+  let reply: Record<string, unknown>;
+  if (typeof m.url !== "string" || !m.url) reply = { ok: false, error: "fetch needs an address" };
+  else if (++counter.n > MAX_FETCHES) reply = { ok: false, error: `a plugin run may download at most ${MAX_FETCHES} times` };
+  else {
+    timer.pause();
+    const r = await env.fetch({ cmd: "plugin_fetch", plugin: plugin.id, url: m.url.slice(0, 8192) });
+    timer.resume();
+    if (!r.ok) reply = { ok: false, error: String(r.error ?? "couldn't download that") };
+    else if (typeof r.text === "string") reply = { ok: true, text: r.text, cached: !!r.cached };
+    else if (typeof r.base64 === "string") reply = { ok: true, bytes: Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0)), cached: !!r.cached };
+    else reply = { ok: false, error: "the download came back empty" };
+  }
+  worker.postMessage({ type: "reply", rid: m.rid, reply });
+}
+
 /** The messages that only show something to the person (true when it was one of them). */
-function relayDisplay(m: { type: string; result?: unknown; text?: unknown }, plugin: Plugin, env: PluginEnv): boolean {
-  if (m.type !== "show" && m.type !== "toast") return false;
+function relayDisplay(m: { type: string; result?: unknown; text?: unknown; fraction?: unknown }, plugin: Plugin, env: PluginEnv): boolean {
+  if (m.type !== "show" && m.type !== "toast" && m.type !== "progress") return false;
   if (!displayAllowed(plugin.id)) return true;
   if (m.type === "show") env.show(cleanResult(m.result), plugin);
   else if (m.type === "toast") env.toast(cleanLabel(m.text, 300));
+  else if (m.type === "progress") {
+    const f = typeof m.fraction === "number" && Number.isFinite(m.fraction) ? Math.max(0, Math.min(1, m.fraction)) : null;
+    env.toast(`${plugin.name}: ${cleanLabel(m.text, 200)}${f == null ? "" : ` (${Math.round(f * 100)}%)`}`);
+  }
   else return false;
   return true;
 }
@@ -213,8 +254,11 @@ export function runPlugin(
     ask: (form: PluginForm, plugin: Plugin) => Promise<Record<string, unknown> | null>;
     /** the command finished without an error */
     onDone?: () => void;
+    /** person-only engine commands made for the plugin (its downloads); the window's engine when not given */
+    fetch?: (cmd: Record<string, unknown>) => Promise<Reply>;
   },
 ): Promise<void> {
+  const full: PluginEnv = { ...env, fetch: env.fetch ?? exec };
   return pluginSandboxHolds().then((safe) => new Promise<void>((resolve) => {
     if (!safe.ok) {
       env.toast(`Plugins are off: ${safe.why}.`, true);
@@ -230,6 +274,7 @@ export function runPlugin(
     const { worker } = sandbox;
     const batch = batcher((r) => announceChange(r, env));
     const gate = commandGate("run");
+    const fetches = { n: 0 };
     const finish = () => {
       clearTimeout(timer);
       sandbox.stop();
@@ -251,15 +296,16 @@ export function runPlugin(
     worker.onmessage = async (e) => {
       const m = e.data ?? {};
       if (m.type === "exec") {
-        await answerExec(m, worker, gate, batch, env);
+        await answerExec(m, worker, gate, batch, full);
         if (gate.overLimit) {
           env.toast(`${plugin.name} sent more than ${MAX_COMMANDS} commands, so it was stopped.`, true);
           finish();
         }
-      } else if (m.type === "ask") await answerAsk(m, worker, plugin, env, { pause: () => clearTimeout(timer), resume: arm });
-      else if (relayDisplay(m, plugin, env)) return;
+      } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, { pause: () => clearTimeout(timer), resume: arm });
+      else if (m.type === "fetch") await answerFetch(m, worker, plugin, full, fetches, { pause: () => clearTimeout(timer), resume: arm });
+      else if (relayDisplay(m, plugin, full)) return;
       else if (m.type === "error") {
-        reportError(m, plugin, env);
+        reportError(m, plugin, full);
         finish();
       } else if (m.type === "done") {
         env.onDone?.();
@@ -324,6 +370,8 @@ export async function startPluginTool(
     return null;
   }
   const { worker } = sandbox;
+  // a tool doesn't download (its ctx has no fetch); its env still has the shape the shared helpers take
+  const full: PluginEnv = { ...env, fetch: exec };
   let seq = 0;
   let busy = false;
   let pendingMove: ToolPoint | null = null;
@@ -362,20 +410,20 @@ export async function startPluginTool(
   worker.onmessage = async (e) => {
     const m = e.data ?? {};
     if (m.type === "exec") {
-      await answerExec(m, worker, gate, batch, env);
+      await answerExec(m, worker, gate, batch, full);
       // the gate refuses every command past the limit; stop the tool now instead of leaving it to its step timer
       if (gate.overLimit) {
         env.toast(`${plugin.name} sent more than ${MAX_COMMANDS} commands, so its tool was stopped.`, true);
         end();
       }
-    } else if (m.type === "ask") await answerAsk(m, worker, plugin, env, { pause: () => clearTimeout(timer), resume: arm });
-    else if (relayDisplay(m, plugin, env)) return;
+    } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, { pause: () => clearTimeout(timer), resume: arm });
+    else if (relayDisplay(m, plugin, full)) return;
     else if (m.type === "preview") env.preview(cleanPreview(m.lines));
     else if (m.type === "hint") env.hint(String(m.text).slice(0, 300));
     else if (m.type === "anchor") env.anchor(cleanPoint(m.point));
     else if (m.type === "finish") end();
     else if (m.type === "error") {
-      reportError(m, plugin, env);
+      reportError(m, plugin, full);
       end();
     } else if (m.type === "handled") {
       busy = false;

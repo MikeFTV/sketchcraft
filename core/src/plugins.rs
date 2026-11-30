@@ -34,6 +34,10 @@ fn entry(id: &str, manifest: &str, code: String, builtin: bool, folder: Option<&
     o.insert("code".into(), json!(code));
     o.insert("builtin".into(), json!(builtin));
     o.insert("enabled".into(), json!(!disabled().contains(id)));
+    // the hosts it may download from (cleaned; none: it can't download) and whether the person left network on
+    let hosts = crate::plugnet::hosts_of(&Value::Object(o.clone()));
+    o.insert("network".into(), json!(hosts));
+    o.insert("network_on".into(), json!(network_on(id)));
     if let Some(f) = folder {
         o.insert("folder".into(), json!(f));
     }
@@ -149,6 +153,41 @@ pub fn enable(id: &str, on: bool) -> Result<Value> {
     Ok(json!({"id": id, "enabled": on}))
 }
 
+/// Plugins the person turned network off for (by id), kept in the Plugins folder.
+fn no_network() -> BTreeSet<String> {
+    std::fs::read_to_string(dir().join("no-network.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// May this plugin download (from the hosts its plugin.json lists)? On unless the person turned it off.
+pub fn network_on(id: &str) -> bool {
+    !no_network().contains(id)
+}
+
+/// Turn a plugin's network on or off (remembered in the Plugins folder).
+pub fn set_network(id: &str, on: bool) -> Result<Value> {
+    let mut d = no_network();
+    if on {
+        d.remove(id);
+    } else {
+        d.insert(id.to_string());
+    }
+    std::fs::create_dir_all(dir())?;
+    std::fs::write(dir().join("no-network.json"), serde_json::to_string_pretty(&d)?)?;
+    Ok(json!({"id": id, "network_on": on}))
+}
+
+/// The plugin.json of a plugin by id: a built-in one, or the installed copy in the Plugins folder. The id must be a
+/// plain folder name (what `slug` makes), so it can't reach outside that folder.
+pub fn manifest_of(id: &str) -> Option<Value> {
+    if let Some((_, m, _)) = BUILTIN.iter().find(|(b, ..)| *b == id) {
+        return serde_json::from_str(m).ok();
+    }
+    if id.is_empty() || id.len() > 64 || id.starts_with('.') || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' || c == '.') {
+        return None;
+    }
+    std::fs::read_to_string(dir().join(id).join("plugin.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
+}
+
 /// A folder name for a plugin: lowercase letters, digits and dashes.
 fn slug(s: &str) -> String {
     let mut out = String::new();
@@ -208,7 +247,7 @@ fn installed(id: &str) -> Option<Value> {
             }
         }
     }
-    Some(json!({"version": manifest["version"], "author": manifest["author"], "sha256": files_hash(&files)}))
+    Some(json!({"version": manifest["version"], "author": manifest["author"], "sha256": files_hash(&files), "network": crate::plugnet::hosts_of(&manifest)}))
 }
 
 /// Install a plugin from a .zip's bytes: plugin.json and main.js at its top,
@@ -331,6 +370,8 @@ fn describe(id: &str, name: &str, manifest: Option<&Value>, ruby: bool, files: &
         "author": field("author"),
         "description": field("description"),
         "kind": if ruby { "SketchUp Ruby extension" } else { "JavaScript plugin" },
+        // the hosts it would download from: shown before installing (a Ruby extension never downloads)
+        "network": if ruby { json!([]) } else { json!(manifest.map(crate::plugnet::hosts_of).unwrap_or_default()) },
         "ruby": ruby,
         "commands": commands,
         "commands_note": if ruby { "Read from the Ruby code. The menu is built when the extension runs, and it runs every time SketchCraft starts." } else { "" },

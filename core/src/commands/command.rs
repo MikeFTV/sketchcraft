@@ -283,6 +283,11 @@ pub enum Command {
     Plugins,
     /// Turn a plugin on or off (remembered in the Plugins folder).
     PluginEnable { id: String, on: bool },
+    /// Let a plugin download from the hosts its plugin.json lists, or not (remembered in the Plugins folder).
+    PluginNetwork { id: String, on: bool },
+    /// Download `url` for plugin `plugin` (its ctx.fetch): https, a host its plugin.json lists, network on for it.
+    /// The person's (the app's) command only: a plugin's own commands can't call it (core/src/plugnet.rs).
+    PluginFetch { plugin: String, url: String },
     /// Install a plugin from a .zip: a file `path`, or its bytes as base64 `data`.
     InstallPlugin {
         #[serde(default)]

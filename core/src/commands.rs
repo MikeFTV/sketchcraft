@@ -152,6 +152,8 @@ impl Command {
                 | Command::RoomInfo { .. }
                 | Command::Plugins
                 | Command::PluginEnable { .. }
+                | Command::PluginNetwork { .. }
+                | Command::PluginFetch { .. }
                 | Command::InstallPlugin { .. }
                 | Command::RemovePlugin { .. }
                 | Command::SaveText { .. }
@@ -1317,7 +1319,7 @@ impl Engine {
                 Command::ImportIfc { .. } | Command::ImportFbx { .. } | Command::ExportObj { .. }
             ) => self.run_files(c),
             c @ (
-                Command::Plugins { .. } | Command::PluginEnable { .. } | Command::InstallPlugin { .. } |
+                Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
                 Command::RemovePlugin { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),
