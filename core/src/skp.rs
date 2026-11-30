@@ -1972,19 +1972,25 @@ fn cut_glued_openings(m: &mut Model) -> usize {
 /// The most "cut opening" components one import cuts holes for.
 const MAX_OPENINGS: usize = 5_000;
 
+/// The most candidate faces the openings of one model may look at in all (see `cut_rims_in`); the rest stay uncut.
+const MAX_OPENING_WORK: usize = 20_000_000;
+
 /// `cut_glued_openings` in one model (the import's, or a component's own).
 fn cut_rims_in(m: &mut Model, rims: &HashMap<Id, Vec<DVec3>>) -> usize {
     // every opening is a look at the faces of its group, so a file placing very many can't make the import run for
     // minutes: past the cap the rest stay as they are (their component still draws the hole's sides)
     let jobs: Vec<(Vec<DVec3>, Option<Id>)> = m.instances.values().filter_map(|i| rims.get(&i.def).map(|r| (r.iter().map(|p| i.transform.transform_point3(*p)).collect(), i.parent))).take(MAX_OPENINGS).collect();
     let mut cut = 0;
-    // faces by group, so one opening looks only at its own group's faces, not the whole model's
-    let mut by_group: HashMap<Option<Id>, Vec<Id>> = HashMap::new();
-    for (&id, f) in &m.faces {
-        by_group.entry(f.group).or_default().push(id);
-    }
+    // faces and points by place, so one opening looks at what is near it, not at every face of its group; a cut face
+    // changes what the index knows, so it starts over then
+    let mut look = crate::model::Lookup::with_faces();
+    // candidate faces looked at in all: the cap on openings bounds their number, this bounds the work they make
+    let mut work = 0usize;
     for (ring, group) in jobs {
         crate::deadline::poll();
+        if work > MAX_OPENING_WORK {
+            break;
+        }
         let n = geom::newell(&ring).normalize_or_zero();
         if n == DVec3::ZERO {
             continue;
@@ -1995,13 +2001,18 @@ fn cut_rims_in(m: &mut Model, rims: &HashMap<Id, Vec<DVec3>>) -> usize {
         }
         let mid = geom::centroid(&ring);
         // the face it sits on: in the same group, in the ring's plane, holding the ring's middle
-        let host = by_group.get(&group).into_iter().flatten().copied().find(|&id| m.faces.get(&id).is_some_and(|f| !f.outer.is_empty() && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() < 1e-5 && m.contains(id, mid)));
+        let near = look.faces_near(m, mid, mid).unwrap_or_default();
+        work += near.len() + 1;
+        let host = near.into_iter().find(|&id| m.faces.get(&id).is_some_and(|f| f.group == group && !f.outer.is_empty() && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() < 1e-5 && m.contains(id, mid)));
         let Some(host) = host else { continue };
         // drawn as a face inside the host, the ring cuts a hole in it; the piece inside goes (its edges stay, the hole's)
         let keep = m.active_group;
         m.active_group = group;
-        let made = m.add_polygon(&ring);
+        let made = m.add_polygon_with(&ring, &mut look);
         m.active_group = keep;
+        if look.stale {
+            look = crate::model::Lookup::with_faces();
+        }
         if let Ok(inner) = made {
             if inner != host && m.faces.get(&host).is_some_and(|f| !f.holes.is_empty()) {
                 m.faces.remove(&inner);
@@ -2499,6 +2510,39 @@ mod tests {
         assert_eq!(m.vertices.len(), src.vertices.len());
         assert_eq!(m.edges.len(), src.edges.len());
         assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    }
+
+    /// Cutting the openings of a file with many "hole" components on a big flat group costs the work of the openings that
+    /// are there, not (openings x faces of the group): a thousand openings among twenty thousand other faces took
+    /// half a minute. Hardening for 0.3.13.
+    #[test]
+    fn many_openings_on_a_big_group_are_cut_quickly() {
+        // a hole's mouth: a tube open at the bottom (z = 0) and the top, 10 cm square
+        let mut tube = Model::default();
+        let (a, b) = (0.0, 0.1);
+        for (p, q) in [((a, a), (b, a)), ((b, a), (b, b)), ((b, b), (a, b)), ((a, b), (a, a))] {
+            tube.add_polygon(&[DVec3::new(p.0, p.1, 0.0), DVec3::new(q.0, q.1, 0.0), DVec3::new(q.0, q.1, 0.1), DVec3::new(p.0, p.1, 0.1)]).unwrap();
+        }
+        assert!(crate::openings::open_rim(&tube).is_some());
+        let mut m = Model::default();
+        let mut look = crate::model::Lookup::with_faces();
+        // filler far above, then the big face the holes sit on (added last)
+        for i in 0..20_000 {
+            let (x, y) = ((i % 141) as f64, (i / 141) as f64);
+            m.add_polygon_with(&[DVec3::new(x, y, 50.0), DVec3::new(x + 0.5, y, 50.0), DVec3::new(x, y + 0.5, 50.0)], &mut look).unwrap();
+        }
+        m.add_polygon_with(&[DVec3::new(0.0, 0.0, 0.0), DVec3::new(20.0, 0.0, 0.0), DVec3::new(20.0, 20.0, 0.0), DVec3::new(0.0, 20.0, 0.0)], &mut look).unwrap();
+        let def = m.new_id();
+        m.definitions.insert(def, crate::model::Definition { name: "hole".into(), model: std::sync::Arc::new(tube), ..Default::default() });
+        for k in 0..1000 {
+            let at = DVec3::new((k % 32) as f64 * 0.5 + 0.2, (k / 32) as f64 * 0.5 + 0.2, 0.0);
+            let id = m.new_id();
+            m.instances.insert(id, crate::model::Instance { def, name: String::new(), transform: DMat4::from_translation(at), tag: None, hidden: false, attrs: Default::default(), parent: None });
+        }
+        let started = crate::clock::Instant::now();
+        let cut = cut_glued_openings(&mut m);
+        assert_eq!(cut, 1000);
+        assert!(started.elapsed().as_secs() < 6, "{:?}", started.elapsed());
     }
 
     fn text(s: &str) -> Vec<u8> {
