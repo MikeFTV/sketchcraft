@@ -1392,6 +1392,7 @@ export default {
   "app.t.parallel": "Parallel",
   "app.fourViews": "4 Ansichten",
   "app.fourViewsTip": "Oben, Perspektive, Vorne und Rechts nebeneinander; gearbeitet wird in der Ansicht unter dem Zeiger",
+  "vp.pane.bottom": "Unten",
   "app.t.notes": "Notizen",
   "app.t.notesTip": "Bemaßungen, Beschriftungen und Türaufschläge",
   "app.t.helpTip": "Der Werkzeug-Coach oben links: was jedes Werkzeug als Nächstes braucht",

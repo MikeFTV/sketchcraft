@@ -1392,6 +1392,7 @@ export default {
   "app.t.parallel": "Parallèle",
   "app.fourViews": "4 vues",
   "app.fourViewsTip": "Dessus, Perspective, Face et Droite côte à côte ; on travaille dans la vue sous le pointeur",
+  "vp.pane.bottom": "Dessous",
   "app.t.notes": "Notes",
   "app.t.notesTip": "Cotes, étiquettes et débattements de portes",
   "app.t.helpTip": "L'assistant d'outil, en haut à gauche : ce dont chaque outil a besoin ensuite",

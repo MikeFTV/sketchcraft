@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paneAt, paneBox, PANES } from "../src/viewport/quad";
+import { isFlatView, paneAt, paneBox, paneLabel, PANES } from "../src/viewport/quad";
 
 describe("four views", () => {
   it("are Top and Perspective over Front and Right", () => {
@@ -25,5 +25,23 @@ describe("four views", () => {
       const b = paneBox(i, 800, 600);
       expect(paneAt(b.x + b.w / 2, b.y + b.h / 2, 800, 600)).toBe(i);
     }
+  });
+
+  it("are named for where they look, so pressing Front in the Top pane makes it the Front pane", () => {
+    expect(paneLabel([0, 0.001, -1], true)).toBe("menu.view.top");
+    expect(paneLabel([0, 1, 0], true)).toBe("menu.view.front");
+    expect(paneLabel([-1, 0, 0], true)).toBe("menu.view.right");
+    expect(paneLabel([0, -1, 0], true)).toBe("menu.view.back");
+    expect(paneLabel([1, 0, 0], false)).toBe("menu.view.left");
+    expect(paneLabel([0, 0, 1], true)).toBe("vp.pane.bottom");
+    expect(paneLabel([-0.6, 0.6, -0.5], false)).toBe("menu.perspective");
+    expect(paneLabel([-0.6, 0.6, -0.5], true)).toBe("app.t.parallel");
+  });
+
+  it("orbit unless they look straight along an axis in parallel", () => {
+    expect(isFlatView("menu.view.top", true)).toBe(true);
+    expect(isFlatView("menu.view.top", false)).toBe(false);
+    expect(isFlatView("app.t.parallel", true)).toBe(false);
+    expect(isFlatView("menu.perspective", false)).toBe(false);
   });
 });

@@ -1392,6 +1392,7 @@ export default {
   "app.t.parallel": "平行",
   "app.fourViews": "4ビュー",
   "app.fourViewsTip": "上面・パース・正面・右面を並べて表示。ポインタの下のビューで作業します",
+  "vp.pane.bottom": "下面",
   "app.t.notes": "注釈",
   "app.t.notesTip": "寸法、ラベル、ドアの開き方向",
   "app.t.helpTip": "ツールコーチ（左上）：各ツールが次に必要とするものを表示",

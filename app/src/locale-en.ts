@@ -1391,6 +1391,7 @@ export default {
   "app.t.parallel": "Parallel",
   "app.fourViews": "4 Views",
   "app.fourViewsTip": "Top, Perspective, Front and Right side by side; the pane under the pointer is the one you work in",
+  "vp.pane.bottom": "Bottom",
   "app.t.notes": "Notes",
   "app.t.notesTip": "Dimensions, labels and door swings",
   "app.t.helpTip": "The tool coach, top-left: what each tool needs next",

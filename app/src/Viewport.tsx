@@ -40,7 +40,7 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { FrameWatch } from "./viewport/framewatch";
-import { PANES, PANE_DIRS, paneAt, paneBox, type PaneName } from "./viewport/quad";
+import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR,MAX_PERSPECTIVE_NEAR, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
 import { styledEdges, averagedNormals, smoothNormals } from "./viewport/edges";
@@ -224,6 +224,8 @@ export default function Viewport(props: Props) {
   /** Four Views: each pane's own camera and target (the active pane's live in t.camera and t.controls while it's active) */
   const quad = useRef<{ on: boolean; active: number; panes: { name: PaneName; cam: THREE.PerspectiveCamera | THREE.OrthographicCamera; target: THREE.Vector3 }[] }>({ on: false, active: 1, panes: [] });
   const [quadActive, setQuadActive] = useState(1);
+  /** each pane's name, from where its camera looks (Top, Front, Perspective...): it follows the view, not the pane */
+  const [paneNames, setPaneNames] = useState<string[]>(["menu.view.top", "menu.perspective", "menu.view.front", "menu.view.right"]);
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
   // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
@@ -476,6 +478,7 @@ export default function Viewport(props: Props) {
     resize();
 
     let raf = 0;
+    let paneNamesNow: string[] = [];
     const loop = () => {
       // put away under the Layout workspace: nothing moves, nothing is drawn, until it shows again
       if (live.current.paused) {
@@ -515,6 +518,21 @@ export default function Viewport(props: Props) {
       turnFigures();
       // render on demand: a frame only when the picture would change (see viewport/framewatch.ts)
       const q = quad.current;
+      if (q.on) {
+        // name each pane from where it looks; Top, Front, Right... stay square to their axis (pan and zoom only), as in
+        // Maya and Blender, and any other view orbits
+        const look = (c: THREE.Camera) => c.getWorldDirection(new THREE.Vector3()).toArray() as [number, number, number];
+        const flat = (c: THREE.Camera) => (c as THREE.OrthographicCamera).isOrthographicCamera === true;
+        const names = q.panes.map((p, i) => {
+          const c = i === q.active ? cam : p.cam;
+          return paneLabel(look(c), flat(c));
+        });
+        controls.enableRotate = !isFlatView(names[q.active], flat(cam));
+        if (names.join() !== paneNamesNow.join()) {
+          paneNamesNow = names;
+          setPaneNames(names);
+        }
+      }
       const extra = [live.current.styles.ao ? 1 : 0, q.on ? q.active + 1 : 0];
       const draw = frames.shouldDraw(performance.now(), renderer, world, cam, extra);
       if (!draw) {
@@ -1435,8 +1453,6 @@ export default function Viewport(props: Props) {
     T.camera = flat ? T.ortho : T.persp;
     T.controls.object = T.camera;
     T.controls.target.copy(p.target);
-    // Top, Front and Right stay square to their axis (pan and zoom only), as in Maya and Blender
-    T.controls.enableRotate = p.name === "persp";
     T.controls.update();
     autoParallel.current = null;
     q.active = i;
@@ -2175,7 +2191,7 @@ export default function Viewport(props: Props) {
     const d = V(dirs[name]).normalize();
     const dist = T.camera.position.distanceTo(T.controls.target);
     // leave parallel first (if it was switched on for an earlier view), so the camera below is the one shown
-    if (!flat && autoParallel.current) {
+    if (!flat && (autoParallel.current || (quad.current.on && T.camera === T.ortho))) {
       autoParallel.current = null;
       live.current.onParallel?.(false);
     }
@@ -5073,7 +5089,7 @@ export default function Viewport(props: Props) {
         <div className="quad-panes" aria-hidden>
           {PANES.map((name, i) => (
             <div key={name} className={`quad-pane${i === quadActive ? " active" : ""}`} data-pane={name}>
-              <span>{tl(name === "persp" ? "menu.perspective" : `menu.view.${name}`)}</span>
+              <span>{tl(paneNames[i] ?? (name === "persp" ? "menu.perspective" : `menu.view.${name}`))}</span>
             </div>
           ))}
         </div>

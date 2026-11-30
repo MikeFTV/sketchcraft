@@ -1392,6 +1392,7 @@ export default {
   "app.t.parallel": "平行",
   "app.fourViews": "4 视图",
   "app.fourViewsTip": "顶视、透视、前视和右视并排显示；在指针所在的视图中操作",
+  "vp.pane.bottom": "底视",
   "app.t.notes": "注释",
   "app.t.notesTip": "标注、标签和门的开启方向",
   "app.t.helpTip": "工具提示助手（左上角）：显示每个工具下一步需要什么",
