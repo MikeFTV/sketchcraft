@@ -145,6 +145,12 @@ file or download from the sites they name, starting with Map region.
   behind a face, more the further away the camera was (a blind hole's bottom showed as a dash from 6 m). Thanks to
   telcopro for tracking it down. (#376)
 
+- **Double-clicking a .sketchcraft file opens that file.** Opening a file from Explorer or Finder showed the last
+  model opened instead, while the title could show the new file's name, so a save could land on the wrong file. Now
+  the double-clicked file opens exactly as File › Open does, and a second file double-clicked while SketchCraft is
+  open goes to the window already open. .sketchcraft files are also registered with the app when it's installed.
+  Thanks to bigstation17 for the careful report. (#377)
+
 ### Security
 - Hardening for 0.3.13.
 
