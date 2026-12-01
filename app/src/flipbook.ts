@@ -124,11 +124,43 @@ export function parseFps(text: string): number | null {
   return Number.isFinite(n) && n >= 1 && n <= 60 ? n : null;
 }
 
-/** Playing a flipbook only shows frames, so the whole run is one batch: one undo step at most, however long it plays.
+/** The engine closes any batch after 150 s and an app batch that goes quiet after 30 s; the Play batch is renewed well before. */
+export const PLAY_RENEW_MS = 100_000;
+export const PLAY_QUIET_MS = 25_000;
+
+export type Playback = (() => Promise<void>) & {
+  /** Call before each frame is shown. When the batch is old (or has gone quiet) it is renewed: `restore` puts the model back
+   *  as Play found it first, so the batch that ends changed nothing and leaves no undo step (the caller then shows its frame
+   *  again). True when it was renewed. */
+  renew(restore: () => Promise<void>): Promise<boolean>;
+};
+
+type Run = (cmd: Record<string, unknown>) => Promise<{ ok?: boolean; batch?: unknown }>;
+
+/** Playing a flipbook only shows frames, so the whole run is one batch: one undo step at most, however long it plays. A long
+ *  Play renews its batch (see `PLAY_RENEW_MS`) so the engine never closes it behind our back and the rest becomes undo steps.
+ *  Edits the person makes while it plays join the batch (one Undo takes them with the visibility changes).
  *  Returns what ends it (call once the last frame change has finished). */
-export async function beginPlayback(run: (cmd: Record<string, unknown>) => Promise<{ ok?: boolean; batch?: unknown }>): Promise<() => Promise<void>> {
-  const b = await run({ cmd: "begin_batch" });
-  return async () => {
+export async function beginPlayback(run: Run, now: () => number = Date.now): Promise<Playback> {
+  let b = await run({ cmd: "begin_batch" });
+  let since = now();
+  let last = since;
+  const close = async () => {
     if (b && b.ok) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
   };
+  const fn = (async () => close()) as Playback;
+  fn.renew = async (restore) => {
+    const t = now();
+    const old = t - since >= PLAY_RENEW_MS;
+    const quiet = t - last >= PLAY_QUIET_MS;
+    last = t;
+    if (!old && !quiet) return false;
+    // an old batch is put back as it was so it is dropped; a quiet one the engine may have closed already
+    if (old && !quiet) await restore();
+    await close();
+    b = await run({ cmd: "begin_batch" });
+    since = last = now();
+    return true;
+  };
+  return fn;
 }

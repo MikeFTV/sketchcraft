@@ -1,9 +1,7 @@
-// How big a picture may get on its way to the GPU, and how many are kept. Pure, so it can be tested without a canvas.
+// How big a picture may get on its way to the GPU, and how much memory the kept ones may use. Pure, so it can be tested without a canvas.
 
 /** Never larger than this on a side, whatever the graphics card says it can do. */
 export const TEXTURE_MAX_SIDE = 4096;
-/** Pictures kept in the cache at once (the oldest unused ones go first). */
-export const TEXTURE_CACHE_MAX = 64;
 
 /** The largest side to use: the card's own limit when it is smaller. */
 export function maxSide(gpuMax?: number): number {
@@ -18,14 +16,24 @@ export function fitSize(w: number, h: number, max: number): { w: number; h: numb
   return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), scaled: true };
 }
 
-/** Keep a Map (in insertion order, re-inserted when used) to at most `limit` entries, dropping the oldest. Dropped values are
+/** What the cache of pictures may hold in all, estimated as width x height x 4 bytes each (a 4096 x 4096 picture is 64 MB). */
+export const TEXTURE_CACHE_BYTES = 512 * 1024 * 1024;
+
+/** The estimated memory of a w x h picture. */
+export const textureBytes = (w: number, h: number): number => (w > 0 && h > 0 ? Math.round(w) * Math.round(h) * 4 : 0);
+
+/** Keep a Map (in insertion order, re-inserted when used) within `limit` bytes by dropping the oldest entries that are not in
+ *  use; one that is in use is never dropped, so a scene that needs more than the limit keeps all it needs. Dropped values are
  *  handed to `drop` (to dispose a texture). Returns how many went. */
-export function capCache<K, V>(cache: Map<K, V>, limit: number, drop?: (v: V) => void, keep?: (v: V) => boolean): number {
+export function trimCache<K, V>(cache: Map<K, V>, limit: number, bytesOf: (v: V) => number, inUse: (k: K, v: V) => boolean, drop?: (v: V) => void): number {
+  let total = 0;
+  for (const v of cache.values()) total += bytesOf(v);
   let n = 0;
   for (const [k, v] of cache) {
-    if (cache.size <= limit) break;
-    if (keep?.(v)) continue;
+    if (total <= limit) break;
+    if (inUse(k, v)) continue;
     cache.delete(k);
+    total -= bytesOf(v);
     drop?.(v);
     n++;
   }
