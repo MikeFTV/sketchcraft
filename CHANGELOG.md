@@ -6,6 +6,71 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-01
+
+No extension tax: what used to need a paid extension is built in. Round corners, bend and taper, thicken, loft,
+railings and profile sweeps, a live real-time render, a GIF tracer, painting in TextureCraft, and panels for the
+Previz, Arch and Layout tabs.
+
+### Added
+- **Round corner.** **Tools › Round corner…** or the Shape strip: fillet or chamfer outside and inside edges, and
+  round the corners where three edges meet, with a radius and a segment count. Too big a radius is cut back to what
+  the faces allow, with a message. Solids stay closed, one Undo. Agents use `round_corner`. (#26)
+- **Loft.** **Tools › Loft…**: a surface through two or more profiles (faces, groups, curves or edges), optionally
+  along rails: a vase from circles, a boat hull from sections, a round-to-square duct. Closed profiles with caps make
+  a solid, open ones a sheet. A loft keeps its profiles and settings: change them in Entity Info › Edit loft….
+  Agents use `loft`. (#27)
+- **Thicken and Joint Push/Pull.** **Tools › Thicken…** turns a surface (a curved roof shell, a dome patch) into a
+  solid of one thickness, on one side or both. **Option/Alt + Push/Pull** with several faces picked pushes them along
+  their joined normals, so the seams stay joined. A thickness the curve can't take is refused with the largest that
+  works. Agents use `thicken` and `joint_pushpull`. (#28)
+- **Bend, taper and twist.** **Tools › Bend / Taper / Twist…**: bend a bench along an arc (or one you drew), taper a
+  column, twist a bar, with a live preview. Add segments first so a plain box bends smoothly. Solids stay solid; a
+  shape that would cut through itself is refused. Agents use `deform`. (#29)
+- **Railings and profile sweeps that keep their settings.** **Tools › Railing** (posts, balusters, a swept top rail
+  and an optional bottom rail, along straight, cornered, closed or sloping paths) and **Tools › Profile sweep** (a
+  handrail, gutter or trim profile, or one you drew, along picked edges). Stairs can carry a railing on either side.
+  Change a stair's rise or a railing's spacing in Entity Info and it rebuilds in place; Cut list counts every post
+  and baluster. Agents use `railing` and `profile_sweep`. (#30)
+- **Live render.** **View › Live render**, or **Live** on the view bar: a real-time, Enscape-style picture of the
+  model with lit materials, glass, glow, a physical sky and the real sun for the model's location, date and time,
+  soft shadows, ambient occlusion and bloom. It sharpens while the camera rests (Draft, Good, Best), stays smooth on
+  big models, and is never saved into the model or its style. Walk through it, take a screenshot, or open the Render
+  window from it. In the Previz tab its controls sit in the Previz panel. (#297)
+- **Trace a GIF.** **Plugins › Trace a GIF…** (built in) turns each frame of an animated GIF into a see-through,
+  locked board. A flipbook bar steps through the frames, with onion skin, Play at the GIF's own timing, boards on
+  and off, and Copy frame → next; what you draw goes in that frame's own group. **File › Export › Flipbook…** makes
+  your tracing a GIF or an MP4. Saved in the model with no format change. **Use the sample** loads a dancing bird
+  to practise on, and Learn has a lesson and a demo for it. (#361)
+- **Paint in TextureCraft.** **Tools › Paint in TextureCraft…** (desktop, when TextureCraft is installed) sends the
+  picked part to TextureCraft and brings the painted textures back as one Undo: the colour map becomes the
+  material's picture, and roughness and metalness its Finish. (#395)
+- **Previz, Arch and Layout tabs get their own panels.** Previz: cameras, sun and shadows, render, animation,
+  environments and Live render. Arch: a Floors list (click for that floor's plan), wall, door, window and room
+  settings, dimensions and notes, line weights and hatches. Layout: the page inspector split into Page, Title block,
+  Blueprint look and Views, plus line styles. Customize workspace can still put anything back. (#353)
+- **Mouse and trackpad settings.** **View › Scroll wheel › Customize…**: choose what scrolling, Shift and Ctrl/⌘
+  scrolling, pinch and the middle and right buttons do, with SketchCraft, SketchUp, Blender and CreaBIM-like
+  presets, zoom speed, invert and zoom toward the cursor. Two-finger scroll can now zoom, as in SketchUp. Thanks to
+  batoceragaming for the request. (#402)
+- **Plugins can offer a sample file.** A built-in plugin's `ctx.pickFile({ sample })` adds a **Use the sample**
+  button that loads a file shipped with the app (docs/PLUGINS.md).
+
+### Changed
+- **The Vertical layout uses the window's height.** The tool strip runs down the whole left side in two tighter
+  columns, and the view bar moves to the bottom of the model, leaving the top clear. Thanks to Optogram for the
+  mockup. (#338)
+- **Render with Blender finds Blender on Windows.** It looks in Steam, Microsoft Store and registry installs, and in
+  Flatpak and `~/.local/bin` on Linux. **Locate Blender…** in the Render window takes the program or its folder and
+  remembers it. A Blender that's found but won't start shows its real error. (#397)
+
+### Fixed
+- Toasts no longer hide behind toolbars and panels; error toasts stay long enough to read and close on a click.
+  (#397)
+- Drawing on a see-through picture (a GIF board or a reference image) lands on the picture, not on the ground behind
+  it, and snaps no longer pull points off it. (#361)
+- Round corner's "which side is inside the face" test now works for L-shaped faces and faces with holes. (#26)
+
 ## [0.3.13] - 2026-11-30
 
 The Modeler: mesh tools (select loops and rings, Insert Loop, Inset, Knife, merge and dissolve), Four Views,
@@ -1410,7 +1475,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.13...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...HEAD
+[0.3.14]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.10...v0.3.11
