@@ -13,6 +13,7 @@ pub mod flipbook;
 pub mod backups;
 pub mod assets;
 pub mod builders;
+pub mod assemblies;
 pub mod recipe;
 pub mod doorwin;
 pub mod callouts;

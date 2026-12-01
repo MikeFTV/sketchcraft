@@ -24,6 +24,18 @@ export interface BuildSettings {
   wallHeight: number;
   stairWidth: number;
   stairRise: number;
+  /** a railing up the stair, and the Railing tool's settings (#30) */
+  stairRailing: "none" | "left" | "right" | "both";
+  railHeight: number;
+  railPostSpacing: number;
+  railBalSpacing: number;
+  railPostSize: number;
+  railBalSize: number;
+  railProfile: string;
+  railBottom: boolean;
+  /** the Profile sweep tool: which built-in profile, and how big */
+  sweepProfile: string;
+  sweepScale: number;
   roofKind: "gable" | "hip" | "shed";
   roofPitch: number;
   roofOverhang: number;

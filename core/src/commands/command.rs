@@ -1732,6 +1732,50 @@ pub enum Command {
         width: f64,
         #[serde(default = "stair_t")]
         tread: f64,
+        /// how many steps (0: as many as the rise needs)
+        #[serde(default)]
+        steps: u32,
+        /// none | left | right | both: a railing up the side
+        #[serde(default = "rail_none")]
+        railing: String,
+        #[serde(default = "rail_h")]
+        rail_height: f64,
+        #[serde(default = "rail_bal")]
+        baluster_spacing: f64,
+    },
+    /// A profile swept along a path: `profile` is a preset name (round_handrail, flat_handrail, square_rail,
+    /// gutter_half_round, gutter_k_style, base_trim, crown_trim) or a loop of edge ids near the path's start; `path` is
+    /// edge ids or [x, y, z] points. It keeps its settings: change them (or the path or profile) with `rebuild`.
+    ProfileSweep {
+        path: Vec<serde_json::Value>,
+        #[serde(default)]
+        profile: serde_json::Value,
+        #[serde(default = "one_f")]
+        scale: f64,
+        #[serde(default)]
+        closed: Option<bool>,
+    },
+    /// A railing along a path (edge ids or [x, y, z] points): posts at the ends, corners and every `post_spacing`,
+    /// balusters between them every `baluster_spacing` (0: none), a top rail swept from `rail_profile` (or "none") and an
+    /// optional bottom rail. Every part is a group. It keeps its settings: change them with `rebuild`.
+    Railing {
+        path: Vec<serde_json::Value>,
+        #[serde(default)]
+        closed: Option<bool>,
+        #[serde(default = "rail_h")]
+        height: f64,
+        #[serde(default = "rail_post_sp")]
+        post_spacing: f64,
+        #[serde(default = "rail_bal")]
+        baluster_spacing: f64,
+        #[serde(default = "rail_post_sz")]
+        post_size: f64,
+        #[serde(default = "rail_bal_sz")]
+        baluster_size: f64,
+        #[serde(default = "rail_profile")]
+        rail_profile: String,
+        #[serde(default)]
+        bottom_rail: bool,
     },
     /// A roof over a flat face: kind gable | hip | shed, pitch in degrees.
     Roof {
@@ -2232,6 +2276,31 @@ fn wall_t() -> f64 {
 
 fn wall_h() -> f64 {
     2.7
+}
+
+fn rail_none() -> String {
+    "none".into()
+}
+fn rail_h() -> f64 {
+    0.9
+}
+fn rail_bal() -> f64 {
+    0.12
+}
+fn rail_post_sp() -> f64 {
+    1.2
+}
+fn rail_post_sz() -> f64 {
+    0.06
+}
+fn rail_bal_sz() -> f64 {
+    0.025
+}
+fn rail_profile() -> String {
+    "round_handrail".into()
+}
+fn one_f() -> f64 {
+    1.0
 }
 
 fn stair_w() -> f64 {

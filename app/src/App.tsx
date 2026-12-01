@@ -47,6 +47,8 @@ import Viewport, { type Backdrop, type BuildSettings, type FaceStyle, type Style
 import { MatchPhoto, type PhotoMatch } from "./matchphoto";
 import { prepareImage } from "./textures";
 import { savedSettings, store } from "./skins";
+import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary } from "./assemblies";
+import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
 import { AiPanel } from "./aibox";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
@@ -110,6 +112,16 @@ const DEFAULT_BUILD: BuildSettings = {
   wallHeight: 2.7,
   stairWidth: 1.0,
   stairRise: 2.7,
+  stairRailing: "none",
+  railHeight: 0.9,
+  railPostSpacing: 1.2,
+  railBalSpacing: 0.12,
+  railPostSize: 0.06,
+  railBalSize: 0.025,
+  railProfile: "round_handrail",
+  railBottom: false,
+  sweepProfile: "base_trim",
+  sweepScale: 1,
   roofKind: "gable",
   roofPitch: 30,
   roofOverhang: 0.4,
@@ -130,7 +142,7 @@ const DEFAULT_BUILD: BuildSettings = {
 };
 
 function loadBuild(): BuildSettings {
-  return savedSettings("sketchcraft.build", DEFAULT_BUILD, { roofKind: ["gable", "hip", "shed"], roomOpening: ["door", "window"] });
+  return savedSettings("sketchcraft.build", DEFAULT_BUILD, { roofKind: ["gable", "hip", "shed"], roomOpening: ["door", "window"], stairRailing: ["none", "left", "right", "both"], railProfile: [...PROFILE_IDS], sweepProfile: [...PROFILE_IDS] });
 }
 
 /** The cut's height for a floor-plan cut: type one (4', 14', 1.2 m) to move it. */
@@ -514,6 +526,17 @@ function ModelingApp() {
     const said = makeFacesSummary(r, tr);
     say(said.text, said.bad, ((r.created as number) ?? 0) + ((r.split as number) ?? 0) > 0);
   };
+  // Railing and Profile sweep (#30): along the picked edges, with the settings in the Arch panel; each keeps its settings
+  const askRailing = async () => {
+    if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
+    const r = await run(railingCommand(build, sel.edges));
+    if (r.ok) say(railingSummary(r, tr), false, true);
+  };
+  const askSweep = async () => {
+    if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
+    const r = await run(sweepCommand(build, sel.edges));
+    if (r.ok) say(sweepSummary(build, tr), false, true);
+  };
   // Joinery: two boards picked (click one, Shift-click the other), then a small prompt for the sizes
   const askJoint = (kind: JointKind) => {
     const boards = jointBoards(sel);
@@ -892,6 +915,8 @@ function ModelingApp() {
       { id: "tools.newpainttexture", label: tr("menu.newPaintTexture"), hint: hn("menu.tools", "palette.d.newPaint"), run: askNewPaintTexture },
       { id: "file.exporttexture", label: tr("menu.exportTexture"), hint: hn("menu.file", "palette.d.exportTexture"), run: askExportTexture },
       { id: "tools.fixmodel", label: tr("menu.fixModel"), hint: hn("menu.tools", "palette.d.fix"), run: () => void askFixModel(false) },
+      { id: "tools.railing", label: tr("menu.railing"), hint: hn("menu.tools", "palette.d.railing"), run: () => void askRailing() },
+      { id: "tools.profilesweep", label: tr("menu.profileSweep"), hint: hn("menu.tools", "palette.d.profileSweep"), run: () => void askSweep() },
       { id: "tools.makefaces", label: tr("menu.makeFaces"), hint: hn("menu.tools", "palette.d.makeFaces"), run: () => void askMakeFaces() },
       { id: "tools.flatten", label: tr("menu.flatten"), hint: hn("menu.tools", "palette.d.flatten"), run: () => void askFlatten() },
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
@@ -1058,6 +1083,8 @@ function ModelingApp() {
       rabbet: () => askJoint("rabbet"),
       tenon: () => askJoint("tenon"),
       makeFaces: () => void askMakeFaces(),
+      railing: () => void askRailing(),
+      profileSweep: () => void askSweep(),
       flatten: () => void askFlatten(),
       plugins: () => (reloadPlugins(), setShowPlugins(true)),
       themes: () => setShowSkins(true),
@@ -1368,6 +1395,7 @@ function ModelingApp() {
                 {archBuild("stairs")}
                 {archBuild("roof")}
                 {archBuild("column")}
+                <AssemblyOptions build={build} setBuild={setBuild} units={scene.units || "m"} onRailing={() => void askRailing()} onSweep={() => void askSweep()} />
               </>
             }
             dimensions={
