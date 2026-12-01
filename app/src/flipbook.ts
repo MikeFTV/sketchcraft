@@ -123,3 +123,12 @@ export function parseFps(text: string): number | null {
   const n = Number(text.trim().replace(",", "."));
   return Number.isFinite(n) && n >= 1 && n <= 60 ? n : null;
 }
+
+/** Playing a flipbook only shows frames, so the whole run is one batch: one undo step at most, however long it plays.
+ *  Returns what ends it (call once the last frame change has finished). */
+export async function beginPlayback(run: (cmd: Record<string, unknown>) => Promise<{ ok?: boolean; batch?: unknown }>): Promise<() => Promise<void>> {
+  const b = await run({ cmd: "begin_batch" });
+  return async () => {
+    if (b && b.ok) await run(typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
+  };
+}

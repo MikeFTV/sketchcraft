@@ -4,7 +4,7 @@ import { exec, type Reply, type Scene } from "./engine";
 import { pickSave } from "./files";
 import { Sheet, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
-import { boardsOn, changes, currentOf, exportPlan, findFrames, frameTag, gifFps, onionTags, ONION_AFTER, ONION_BEFORE, parseFps, step, traceName, wanted, type FlipFrame, type FlipView } from "./flipbook";
+import { beginPlayback, boardsOn, changes, currentOf, exportPlan, findFrames, frameTag, gifFps, onionTags, ONION_AFTER, ONION_BEFORE, parseFps, step, traceName, wanted, type FlipFrame, type FlipView } from "./flipbook";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 
@@ -76,20 +76,28 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     await refresh();
   };
 
+  const made = useRef(new Map<number, number>());
   /** The frame's tracing group, made (and opened, so the next line goes into it) when there isn't one yet. */
   const openTrace = async (n: number) => {
     const fs = framesRef.current;
     const f = fs.find((x) => x.n === n);
     if (!f) return;
     await exec({ cmd: "close" });
-    let id = f.trace;
-    if (id === null) {
-      const g = await exec({ cmd: "begin_group", name: traceName(n) });
-      await exec({ cmd: "end_group" });
-      id = typeof g.group === "number" ? g.group : null;
-      if (id !== null) await exec({ cmd: "tag", ids: [id], tag: frameTag(n) });
+    // the frames are a render behind: a group this bar made a moment ago may not be in them yet, so it is remembered
+    // (two quick opens of one frame used to make two "Frame N" groups)
+    const known = f.trace ?? made.current.get(n) ?? null;
+    if (known !== null && (await exec({ cmd: "edit", id: known })).ok) {
+      await refresh();
+      return;
     }
-    if (id !== null) await exec({ cmd: "edit", id });
+    const g = await exec({ cmd: "begin_group", name: traceName(n) });
+    await exec({ cmd: "end_group" });
+    const id = typeof g.group === "number" ? g.group : null;
+    if (id !== null) {
+      made.current.set(n, id);
+      await exec({ cmd: "tag", ids: [id], tag: frameTag(n) });
+      await exec({ cmd: "edit", id });
+    }
     await refresh();
   };
 
@@ -105,11 +113,26 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     return queue.current;
   };
 
-  // Play: each frame for its own delay, the whole run in a loop; the model is only shown, nothing is opened
+  // Play: each frame for its own delay, the whole run in a loop; the model is only shown, nothing is opened.
+  // The whole run is one batch (one undo step at most), so watching a flipbook never fills the history.
+  const endPlay = useRef<null | (() => Promise<void>)>(null);
   useEffect(() => {
     if (!playing || !frames.length) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
+    let inflight: Promise<unknown> = Promise.resolve();
+    const begun = beginPlayback(exec);
+    let ended: Promise<void> | null = null;
+    const end = () => {
+      stop = true;
+      clearTimeout(timer);
+      ended ??= (async () => {
+        await inflight;
+        await (await begun)();
+      })();
+      return ended;
+    };
+    endPlay.current = end;
     const tick = async (cur: number) => {
       if (stop) return;
       const v: FlipView = { ...latest.current, cur, before: 0, after: 0 };
@@ -117,12 +140,13 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
       latest.current = { ...latest.current, cur };
       setView((o) => ({ ...o, cur }));
       const f = framesRef.current.find((x) => x.n === cur);
-      timer = setTimeout(() => void tick(step(framesRef.current, cur, 1)), f?.delay ?? 100);
+      if (!stop) timer = setTimeout(() => void (inflight = tick(step(framesRef.current, cur, 1))), f?.delay ?? 100);
     };
-    void tick(latest.current.cur);
+    void begun.then(() => {
+      if (!stop) inflight = tick(latest.current.cur);
+    });
     return () => {
-      stop = true;
-      clearTimeout(timer);
+      void end();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
@@ -141,6 +165,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     if (next.trace !== null) await exec({ cmd: "delete", ids: [next.trace] });
     const c = await exec({ cmd: "copy", group: f.trace, by: [0, 0, 0], name: traceName(next.n) });
     const id = typeof c.group === "number" ? c.group : null;
+    if (id !== null) made.current.set(next.n, id);
     if (id !== null) await exec({ cmd: "tag", ids: [id], tag: frameTag(next.n) });
     await refresh();
     setMsg(t("flip.copied").replace("{n}", () => String(f.n)).replace("{m}", () => String(next.n)));
@@ -164,7 +189,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
         onClick={() => {
           if (playing) {
             setPlaying(false);
-            void go((v) => v);
+            void (endPlay.current?.() ?? Promise.resolve()).then(() => go((v) => v));
           } else setPlaying(true);
         }}
         data-testid="flip-play"

@@ -324,7 +324,7 @@ fn texturecraft_prepare(state: tauri::State<App>, name: String) -> Result<Value,
         return Err("Painting in TextureCraft works on a computer".into());
     }
     let dir = texturecraft::prepare(&textures_dir(&state), &name)?;
-    let glb = texturecraft::glb_path(&dir, &name);
+    let glb = texturecraft::fresh_glb(&dir, &name)?;
     Ok(serde_json::json!({"dir": dir.display().to_string(), "glb": glb.display().to_string()}))
 }
 

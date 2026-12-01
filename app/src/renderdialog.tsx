@@ -289,8 +289,9 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
   const [blender, setBlender] = useState<BlenderState | null>(null);
   // what went wrong with Blender, shown here beside Locate Blender… (not only in a toast)
   const [blenderErr, setBlenderErr] = useState<string | null>(null);
-  const loadBlender = async () => {
-    const st = blenderState(await exec({ cmd: "blender_info", ...blenderArg() }));
+  // `candidate`: a path just picked, tried before it is remembered
+  const loadBlender = async (candidate?: string) => {
+    const st = blenderState(await exec({ cmd: "blender_info", ...(candidate ? { blender: candidate } : blenderArg()) }));
     setBlender(st);
     setBlenderErr(st.found ? null : blenderProblem(st, t("render.blender.missing")));
     return st;
@@ -300,7 +301,7 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const locate = async (kind: "file" | "folder") => {
-    const st = await locateBlender(() => pickBlender(kind), loadBlender);
+    const st = await locateBlender(() => pickBlender(kind), (p) => loadBlender(p));
     if (st?.found)onToast(t("render.blender.located").replace("{version}", () => String(st.version ?? "Blender")));
   };
   // File › Render with Blender…: once we know whether Blender is there, start it (or say it's missing)
