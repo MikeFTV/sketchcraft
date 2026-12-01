@@ -122,3 +122,24 @@
 .render-controls .warn {
   color: var(--danger, #c0392b);
 }
+
+/* Where Blender is, or why it can't be used (#397): the reason in full, wrapped, beside the buttons that fix it */
+.render-controls .render-blender {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+
+  .render-blender-error,
+  .render-blender-at {
+    flex: 1 1 220px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .render-blender-error {
+    color: var(--danger, #c0392b);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+}

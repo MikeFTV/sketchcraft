@@ -69,7 +69,8 @@ import { usePlugins } from "./useplugins";
 import { MenuBar, type PluginEntry } from "./menubar";
 import { MENUS } from "./menumodel";
 import type { WheelMode } from "./viewport/wheel";
-import { readWheelMode, WHEEL_MODE_KEY } from "./viewport/wheelpref";
+import { loadPrefs, savePrefs, type MousePrefs } from "./viewport/mouseprefs";
+import { MouseDialog } from "./mousedialog";
 import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
@@ -93,6 +94,7 @@ import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
 import { flattenCommand, flattenHeight, flattenSummary, flattenTargets, makeFacesCommand, makeFacesSummary } from "./smalltools";
 import { PrintCheckDialog } from "./printcheckdialog";
+import { DeformDialog } from "./deformdialog";
 import { CutPlanDialog } from "./cutplandialog";
 import { JoineryDialog } from "./joinerydialog";
 import { jointBoards, type JointKind } from "./joinery";
@@ -262,6 +264,7 @@ function ModelingApp() {
   const [showWelcome, setShowWelcome] = useState(() => welcomeAtStart());
   const [showAbout, setShowAbout] = useState(false);
   const [showPrintCheck, setShowPrintCheck] = useState(false);
+  const [showDeform, setShowDeform] = useState(false);
   const [showCutPlan, setShowCutPlan] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { preference, setPreference, t: tr } = useLocale();
@@ -283,13 +286,26 @@ function ModelingApp() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [showPlugins, setShowPlugins] = useState(false);
   // who stands at the origin of a new model, for scale
-  const [wheelMode, setWheelModeRaw] = useState<WheelMode>(readWheelMode);
-  const setWheelMode = (m: WheelMode) => {
-    setWheelModeRaw(m);
+  // Mouse & trackpad settings (#402); View › Scroll wheel › Auto, Mouse, Trackpad is their `device`
+  const [mousePrefs, setMousePrefsRaw] = useState<MousePrefs>(() =>
+    loadPrefs((k) => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const setMousePrefs = (p: MousePrefs) => {
+    setMousePrefsRaw(p);
     try {
-      localStorage.setItem(WHEEL_MODE_KEY, m);
+      savePrefs(p, (k, v) => localStorage.setItem(k, v));
     } catch {}
   };
+  const wheelMode = mousePrefs.device;
+  const setWheelMode = (m: WheelMode) => setMousePrefs({ ...mousePrefs, device: m });
+  const [showMouse, setShowMouse] = useState(false);
+  const [mouseHint, setMouseHint] = useState(false);
   const [figure, setFigureRaw] = useState<FigureChoice>(() => readFigure());
   const setFigure = (f: FigureChoice) => {
     setFigureRaw(f);
@@ -367,7 +383,8 @@ function ModelingApp() {
     // characters, and a sane length
     const text = cleanText(raw, 600);
     setToast({ text, bad, undo });
-    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad && text.length > 120 ? 9000 : 3600);
+    // an error stays long enough to read (and goes when clicked); a plain note goes quickly
+    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
   const refresh = useCallback(async () => setScene(await loadScene()), []);
@@ -867,6 +884,7 @@ function ModelingApp() {
       },
       { id: "help.shortcuts", label: tr("menu.shortcuts"), hint: tr("menu.help"), run: () => setShowKeys(true) },
       { label: tr("palette.customizeKeys"), hint: hn("menu.help", "palette.d.keyEditor"), run: () => setShowKeyEditor(true) },
+      { id: "view.mouse", label: tr("mouse.title"), hint: hn("menu.view", "palette.d.mouse"), run: () => setShowMouse(true) },
       { label: tr("palette.mouse3d"), hint: hn("menu.window", "palette.d.spacemouse"), run: () => setShowSpaceMouse(true) },
       { id: "help.search", label: tr("palette.label"), hint: tr("menu.help"), run: () => setShowPalette(true) },
       ...(inTauri ? [{ label: tr("menu.updates"), hint: tr("menu.help"), run: checkForUpdatesNow }] : []),
@@ -917,6 +935,7 @@ function ModelingApp() {
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
       { id: "tools.tenon", label: tr("menu.tenon"), hint: hn("menu.tools", "menu.joinery", "palette.d.tenon"), run: () => askJoint("tenon") },
       { id: "tools.printcheck", label: tr("menu.printCheck"), hint: hn("menu.tools", "palette.d.printCheck"), run: () => setShowPrintCheck(true) },
+      { id: "tools.deform", label: tr("menu.deform"), hint: hn("menu.tools", "palette.d.deform"), run: () => setShowDeform(true) },
       { id: "tools.uveditor", label: tr("tp.uv"), hint: hn("menu.tools", "palette.d.uv"), run: askUv },
       { id: "tools.projecttexture", label: tr("menu.projectTexture"), hint: hn("menu.tools", "palette.d.project"), run: askProjection },
       { label: tr("context.subdivide"), hint: `${tr("menu.tools")} · ${tr("palette.d.subdivide").replace("{how}", () => String(tr("app.subdHow")))}`, run: askSubdivide },
@@ -1070,6 +1089,7 @@ function ModelingApp() {
       fixModel: () => void askFixModel(false),
       checkModel: () => void askFixModel(true),
       printCheck: () => setShowPrintCheck(true),
+      deform: () => setShowDeform(true),
       cutPlan: () => setShowCutPlan(true),
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
@@ -1082,6 +1102,7 @@ function ModelingApp() {
       keys: () => setShowKeys(true),
       keyEditor: () => setShowKeyEditor(true),
       spaceMouse: () => setShowSpaceMouse(true),
+      mouseSettings: () => setShowMouse(true),
       palette: () => setShowPalette(true),
       learn: () => setShowLearn(true),
       welcome: () => setShowWelcome(true),
@@ -1687,6 +1708,8 @@ function ModelingApp() {
           typedDraft={typed}
           onTypedUsed={() => setTyped("")}
           wheelMode={wheelMode}
+          mousePrefs={mousePrefs}
+          onMouseHint={() => setMouseHint(true)}
           pluginTool={
             tool === "plugin" && pluginTool
               ? { ...pluginTool, move: (at) => toolSession.current?.move(at), click: (at) => toolSession.current?.click(at) }
@@ -1987,7 +2010,7 @@ function ModelingApp() {
         {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
         {toast && (
-          <div className={`toast ${toast.bad ? "bad" : ""}`}>
+          <div className={`toast ${toast.bad ? "bad" : ""}`} role={toast.bad ? "alert" : "status"} title={toast.bad && !toast.undo ? tr("app.toastDismiss") : undefined} onClick={toast.bad && !toast.undo ? () => setToast(null) : undefined}>
             {toast.text}
             {toast.undo && (
               <button className="toast-undo" onClick={() => (setToast(null), void run({ cmd: "undo" }))}>
@@ -2039,10 +2062,23 @@ function ModelingApp() {
             onClose={() => setShowPrintCheck(false)}
           />
         )}
+        {showDeform && <DeformDialog sel={sel} run={run} onSay={say} onClose={() => setShowDeform(false)} />}
         {importReport && <ImportReportDialog report={importReport} onClose={() => setImportReport(null)} />}
         {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}
         {showKeyEditor && <ShortcutEditor onClose={() => setShowKeyEditor(false)} />}
+        {showMouse && <MouseDialog prefs={mousePrefs} onChange={setMousePrefs} onClose={() => setShowMouse(false)} />}
+        {mouseHint && (
+          <div className="mouse-hint" role="status">
+            <span>{tr("mouse.hint")}</span>
+            <button className="btn small" onClick={() => (setMouseHint(false), setShowMouse(true))}>
+              {tr("mouse.hint.open")}
+            </button>
+            <button className="btn small ghost" aria-label={tr("mouse.hint.dismiss")} onClick={() => setMouseHint(false)}>
+              ×
+            </button>
+          </div>
+        )}
         {showSpaceMouse && <SpaceMouseDialog onClose={() => setShowSpaceMouse(false)} />}
         {showPalette && <CommandPalette commands={commands()} onClose={() => setShowPalette(false)} />}
         {showLocation && (

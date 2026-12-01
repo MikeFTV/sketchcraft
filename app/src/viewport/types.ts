@@ -190,6 +190,10 @@ export interface Props {
   onTypedUsed?: () => void;
   /** View › Scroll wheel: what a wheel event is (auto: worked out from the events, viewport/wheel.ts) */
   wheelMode?: import("./wheel").WheelMode;
+  /** View › Scroll wheel › Customize…: what each wheel, trackpad and mouse-button gesture does (viewport/mouseprefs.ts, #402) */
+  mousePrefs?: import("./mouseprefs").MousePrefs;
+  /** Auto read the scroll as a trackpad's and it orbited, for the first time: offer the settings */
+  onMouseHint?: () => void;
   api: React.MutableRefObject<ViewportApi | null>;
   /** a plugin's tool in use (tool "plugin"): where its moves and clicks go,
    * what it draws, its hint, and the point its rubber band starts from */

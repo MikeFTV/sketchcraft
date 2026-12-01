@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { exec } from "./engine";
 import { savedSettings } from "./skins";
-import { pickSave } from "./files";
+import { pickSave, pickBlender } from "./files";
+import { blenderArg, blenderProblem, blenderState, locateBlender, type BlenderState } from "./blenderpath";
 import type { Cam } from "./Viewport";
 import { SheetHead, useEscapeToClose } from "./sheet";
 import { useLocale } from "./locale";
@@ -285,10 +286,23 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
     setBusy(false);
   };
   // Blender (#318): the same view, size, quality and sun, rendered by Blender's Cycles in the background
-  const [blender, setBlender] = useState<{ found: boolean; version?: string } | null>(null);
+  const [blender, setBlender] = useState<BlenderState | null>(null);
+  // what went wrong with Blender, shown here beside Locate Blender… (not only in a toast)
+  const [blenderErr, setBlenderErr] = useState<string | null>(null);
+  const loadBlender = async () => {
+    const st = blenderState(await exec({ cmd: "blender_info", ...blenderArg() }));
+    setBlender(st);
+    setBlenderErr(st.found ? null : blenderProblem(st, t("render.blender.missing")));
+    return st;
+  };
   useEffect(() => {
-    void exec({ cmd: "blender_info" }).then((r) => setBlender(r.ok ? { found: !!r.found, version: r.version as string | undefined } : { found: false }));
+    void loadBlender();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const locate = async (kind: "file" | "folder") => {
+    const st = await locateBlender(() => pickBlender(kind), loadBlender);
+    if (st?.found)onToast(t("render.blender.located").replace("{version}", () => String(st.version ?? "Blender")));
+  };
   // File › Render with Blender…: once we know whether Blender is there, start it (or say it's missing)
   const autoStarted = useRef(false);
   useEffect(() => {
@@ -299,7 +313,12 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
   }, [startBlender, blender]);
   const [viaBlender, setViaBlender] = useState(false);
   const goBlender = async () => {
-    if (!blender?.found) return onToast(t("render.blender.missing"), true);
+    if (!blender?.found) {
+      const why = blenderProblem(blender ?? { found: false }, t("render.blender.missing"));
+      setBlenderErr(why);
+      return onToast(why, true);
+    }
+    setBlenderErr(null);
     const preset = QUALITY.find((x) => x.id === q)!;
     const size = RENDER_SIZES.find((x) => x.id === adv.size);
     const [w, h] =
@@ -312,8 +331,12 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
             : [Math.round(preset.long * aspect), preset.long];
     const samples = { preview: 32, good: 128, final: 512 }[preset.id as "preview" | "good" | "final"] ?? 64;
     const sunArgs = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
-    const started = await exec({ cmd: "render_blender", width: w, height: h, samples, camera: cam.current, exposure: Math.pow(2, adv.ev), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs });
-    if (!started.ok) return onToast(started.error ?? t("render.failed"), true);
+    const started = await exec({ cmd: "render_blender", width: w, height: h, samples, camera: cam.current, exposure: Math.pow(2, adv.ev), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs, ...blenderArg() });
+    if (!started.ok) {
+      const why = started.error ?? t("render.failed");
+      setBlenderErr(why);
+      return onToast(why, true);
+    }
     stopRef.current = false;
     setViaBlender(true);
     setBusy(true);
@@ -333,7 +356,11 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
       if (typeof s.image === "string") {
         setImg(s.image);
         setProgress({ done: samples, goal: samples });
-      } else onToast(String(s.error ?? t("render.failed")), true);
+      } else {
+        const why = String(s.error ?? t("render.failed"));
+        setBlenderErr(why);
+        onToast(why, true);
+      }
       break;
     }
     setBusy(false);
@@ -378,6 +405,27 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
             {more ? "▾" : "▸"} {t("render.more")}
           </button>
           {more && <MoreSettings adv={adv} setAdv={setAdv} busy={busy} />}
+          {blender && (blenderErr || blender.path) && (
+            <div className={`render-blender${blenderErr ? " bad" : ""}`}>
+              {blenderErr ? (
+                <span role="alert" className="render-blender-error">
+                  {blenderErr}
+                </span>
+              ) : (
+                <span className="muted small render-blender-at" title={blender.version}>
+                  {t("render.blender.at").replace("{path}", () => String(blender.path))}
+                </span>
+              )}
+              <span className="row gap render-blender-pick">
+                <button className="btn small ghost" onClick={() => void locate("file")} disabled={busy}>
+                  {blenderErr ? t("render.blender.locate") : t("render.blender.change")}
+                </button>
+                <button className="btn small ghost" onClick={() => void locate("folder")} disabled={busy} title={t("render.blender.folder.tip")}>
+                  {t("render.blender.folder")}
+                </button>
+              </span>
+            </div>
+          )}
           <div className="row gap">
             {busy ? (
               <button className="btn small" onClick={() => (stopRef.current = true)} title={t("render.stop.tip")}>
@@ -388,7 +436,7 @@ export function RenderDialog({ camera, aspect, name, onClose, onToast, startBlen
                 <button className="btn small" onClick={() => go(false)} disabled={sunDown}>
                   {img ? t("render.again") : t("render.go")}
                 </button>
-                <button className="btn small ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : t("render.blender.missing")}>
+                <button className="btn small ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                   {t("render.blender")}
                 </button>
                 {img && progress && !viaBlender && (

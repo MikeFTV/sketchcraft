@@ -1567,6 +1567,8 @@ pub enum Command {
     Weld { edges: Vec<Id> },
     /// Split curves back into separate edges.
     ExplodeCurve { edges: Vec<Id> },
+    /// Bend, taper or twist a selection along an axis (see `deform`).
+    Deform(crate::deform::Spec),
     /// Give one placement of a shared component its own definition.
     MakeUnique { id: Id },
     /// Flip a surface's faces to face the same way as `face`.
