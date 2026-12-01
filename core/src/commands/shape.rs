@@ -148,6 +148,7 @@ impl Engine {
                 let groups = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.bevel(&edges, size, segments))?;
                 json!({"groups": groups, "group": groups.first()})
             }
+            Command::Deform(spec) => crate::deform::run(m, spec)?,
             Command::Divide { edge, count } => json!({"points": m.divide(edge, count)?}),
             Command::Slice { id, origin, normal } => {
                 let groups = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.slice(id, v3(origin), v3(normal)))?;

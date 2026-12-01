@@ -92,6 +92,7 @@ import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
 import { flattenCommand, flattenHeight, flattenSummary, flattenTargets, makeFacesCommand, makeFacesSummary } from "./smalltools";
 import { PrintCheckDialog } from "./printcheckdialog";
+import { DeformDialog } from "./deformdialog";
 import { CutPlanDialog } from "./cutplandialog";
 import { JoineryDialog } from "./joinerydialog";
 import { jointBoards, type JointKind } from "./joinery";
@@ -261,6 +262,7 @@ function ModelingApp() {
   const [showWelcome, setShowWelcome] = useState(() => welcomeAtStart());
   const [showAbout, setShowAbout] = useState(false);
   const [showPrintCheck, setShowPrintCheck] = useState(false);
+  const [showDeform, setShowDeform] = useState(false);
   const [showCutPlan, setShowCutPlan] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { preference, setPreference, t: tr } = useLocale();
@@ -900,6 +902,7 @@ function ModelingApp() {
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
       { id: "tools.tenon", label: tr("menu.tenon"), hint: hn("menu.tools", "menu.joinery", "palette.d.tenon"), run: () => askJoint("tenon") },
       { id: "tools.printcheck", label: tr("menu.printCheck"), hint: hn("menu.tools", "palette.d.printCheck"), run: () => setShowPrintCheck(true) },
+      { id: "tools.deform", label: tr("menu.deform"), hint: hn("menu.tools", "palette.d.deform"), run: () => setShowDeform(true) },
       { id: "tools.uveditor", label: tr("tp.uv"), hint: hn("menu.tools", "palette.d.uv"), run: askUv },
       { id: "tools.projecttexture", label: tr("menu.projectTexture"), hint: hn("menu.tools", "palette.d.project"), run: askProjection },
       { label: tr("context.subdivide"), hint: `${tr("menu.tools")} · ${tr("palette.d.subdivide").replace("{how}", () => String(tr("app.subdHow")))}`, run: askSubdivide },
@@ -1053,6 +1056,7 @@ function ModelingApp() {
       fixModel: () => void askFixModel(false),
       checkModel: () => void askFixModel(true),
       printCheck: () => setShowPrintCheck(true),
+      deform: () => setShowDeform(true),
       cutPlan: () => setShowCutPlan(true),
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
@@ -2021,6 +2025,7 @@ function ModelingApp() {
             onClose={() => setShowPrintCheck(false)}
           />
         )}
+        {showDeform && <DeformDialog sel={sel} run={run} onSay={say} onClose={() => setShowDeform(false)} />}
         {importReport && <ImportReportDialog report={importReport} onClose={() => setImportReport(null)} />}
         {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}
