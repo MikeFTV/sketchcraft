@@ -56,7 +56,7 @@ self.onmessage = async (e) => {
     /** The person picks a file (a form with a file field): { name, bytes } or null. Only the bytes, never a path. */
     pickFile: async (o) => {
       o = o || {};
-      const a = await new Promise((res) => { const rid = ++__rid; __waiting.set(rid, res); postMessage({ type: "ask", rid, form: { title: o.title, text: o.text, ok: o.ok, fields: [{ id: "file", label: o.label || "File", type: "file", accept: Array.isArray(o.accept) ? o.accept.map(String) : [] }] } }); });
+      const a = await new Promise((res) => { const rid = ++__rid; __waiting.set(rid, res); postMessage({ type: "ask", rid, form: { title: o.title, text: o.text, ok: o.ok, fields: [{ id: "file", label: o.label || "File", type: "file", accept: Array.isArray(o.accept) ? o.accept.map(String) : [], sample: typeof o.sample === "string" ? o.sample : undefined }] } }); });
       return a && a.file ? a.file : null;
     },
     /** Download an https address from a host this plugin lists under "network" in plugin.json (the engine checks):

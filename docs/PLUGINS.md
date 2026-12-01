@@ -134,6 +134,12 @@ ctx.toast(`${f.name}: ${f.bytes.length} bytes`);
 A plugin gets only the files the person picks, one at a time. It can't list
 folders, read anything else or write files.
 
+A built-in plugin can also offer a sample that ships with the app, from
+`app/public/samples/`: `ctx.pickFile({ accept: ["gif"], sample: "dancing-bird.gif" })`
+adds a **Use the sample** button next to the file chooser (Trace a GIF's
+Learn lesson starts from it). The name must be a plain file name. Other
+plugins' `sample` is ignored.
+
 ## Downloads: `ctx.fetch` and `"network"`
 
 A plugin that needs data from the web lists the hosts in plugin.json:

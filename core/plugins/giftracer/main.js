@@ -32,7 +32,7 @@ function corners(plane, w, h) {
 }
 
 sketchcraft.command("trace-gif", async (ctx) => {
-  const f = await ctx.pickFile({ title: "Trace a GIF", accept: ["gif"], text: "Pick an animated GIF. Each of its frames becomes a see-through, locked board for you to trace over." });
+  const f = await ctx.pickFile({ title: "Trace a GIF", accept: ["gif"], sample: "dancing-bird.gif", text: "Pick an animated GIF. Each of its frames becomes a see-through, locked board for you to trace over." });
   if (!f) return;
   ctx.progress("Reading " + f.name + "…");
   const r = await ctx.run({ cmd: "gif_frames", data: toBase64(f.bytes) });
