@@ -1,0 +1,14 @@
+{
+  "name": "Trace a GIF",
+  "version": "1.0.0",
+  "author": "SketchCraft",
+  "description": "Trace an animated GIF frame by frame (rotoscoping): every frame becomes a see-through, locked board with its own Frame group, ready for the flipbook bar, then export your tracing as a GIF or an MP4.",
+  "commands": [
+    {
+      "id": "trace-gif",
+      "label": "Trace a GIF…",
+      "hint": "Pick an animated GIF; each frame becomes a board to trace, with a flipbook bar to step, play and export",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"6\" width=\"13\" height=\"13\" rx=\"1.5\"/><path d=\"M7 4h13a1 1 0 0 1 1 1v12\"/><path d=\"M6.5 15.5l3-4 2 2.5 2-3 2 4.5\"/></svg>"
+    }
+  ]
+}

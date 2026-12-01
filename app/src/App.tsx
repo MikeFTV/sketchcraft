@@ -67,12 +67,13 @@ import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
-import { readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
+import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
 import { ImportReportDialog } from "./importreportdialog";
 import type { NamedReport } from "./importreport";
 import { ErrorBoundary } from "./boundary";
 import { PhotoModeler } from "./photomodel";
 import { RefImageDialog } from "./refimage";
+import { FlipbookBar, FlipbookExportDialog } from "./flipbookbar";
 import { Text3dDialog } from "./text3d";
 import { ProjectionPanel } from "./projectionpanel";
 import { VertexPaintPanel } from "./vertexpaintpanel";
@@ -229,6 +230,7 @@ function ModelingApp() {
   const [showSkins, setShowSkins] = useState(false);
   const [showPhotoModel, setShowPhotoModel] = useState(false);
   const [showRef, setShowRef] = useState(false);
+  const [showFlipExport, setShowFlipExport] = useState(false);
   const [showText3d, setShowText3d] = useState(false);
   // Project texture: the panel is about the selection it opened on
   const [showProjection, setShowProjection] = useState(false);
@@ -921,6 +923,7 @@ function ModelingApp() {
       png: file.render,
       exportTexture: askExportTexture,
       tour: file.animation,
+      flipbook: () => setShowFlipExport(true),
       blueprint: file.blueprint,
       report: file.report,
     },
@@ -1809,6 +1812,7 @@ function ModelingApp() {
         {showUv && scene && <UvPanel scene={scene} sel={sel} setSel={setSel} run={run} color={color} setColor={setColor} tpaint={tpaint} setTPaint={setTPaint} checker={!!styles.checker} setChecker={(on) => setStyles((s) => ({ ...s, checker: on }))} onClose={() => setShowUv(false)} onToast={say} />}
         {showProjection && scene && <ProjectionPanel scene={scene} sel={sel} run={run} camera={() => api.current!.camera()} onClose={() => setShowProjection(false)} onToast={say} />}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}
+        {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
         {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} onClose={() => setShowSkins(false)} onToast={say} layout={layout} onLayout={setLayout} tray={tray} onTray={setTray} />}
@@ -1838,6 +1842,7 @@ function ModelingApp() {
             <BuildOptions tool={tool} build={build} setBuild={setBuild} units={scene.units || "m"} scene={scene} run={run} compact />
           </div>
         )}
+        {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
         {toast && (
           <div className={`toast ${toast.bad ? "bad" : ""}`}>

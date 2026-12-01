@@ -1484,6 +1484,23 @@ pub enum Command {
     VideoFrame { session: String, index: usize, data: String },
     /// ...then encode them (ffmpeg) to `path` (.mp4 / .mov) and clean up.
     VideoFinish { session: String, path: String, #[serde(default = "anim_fps")] fps: f64 },
+    /// Read-only: the frames of an animated GIF (Trace a GIF). `data`: the file's bytes, base64 (or a data: URL).
+    /// Reply: `{width, height, frames: [{data: PNG data: URL, delay_ms}]}`. Limits: 120 frames, 4096 x 4096 canvas, 160 million
+    /// pixels in all, pictures scaled to 800 px, 32 MB of pictures.
+    GifFrames { data: String },
+    /// Render a flipbook to `path` (.gif or .mp4, the latter needs ffmpeg): each of `frames` is the tags to show
+    /// (`show`) with `delay_ms`; `hide` lists every flipbook tag (turned off first); `fps` overrides the delays.
+    /// Render options apply (camera, width, height...). The person's alone, like `animate`.
+    FlipbookExport {
+        path: String,
+        frames: Vec<crate::flipbook::FlipFrame>,
+        #[serde(default)]
+        hide: Vec<String>,
+        #[serde(default)]
+        fps: Option<f64>,
+        #[serde(flatten)]
+        opts: RenderOpts,
+    },
     /// Import a DXF drawing (text DXF): a group with a group per layer, tagged
     /// by layer; closed outlines become faces. `units` overrides the file's.
     ImportDxf {

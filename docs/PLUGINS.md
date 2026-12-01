@@ -167,6 +167,11 @@ plugin runs, the window shows it with a Stop button; a plugin may show up to 20 
 a run, one at a time, and is stopped after 5 cancelled in a row. Downloads need the
 desktop app (the browser version has no network for plugins).
 
+`ctx.run({ cmd: "gif_frames", data: <base64> })` reads an animated GIF's bytes (what `pickFile`
+gave you, as base64) into `{ width, height, frames: [{ data: <PNG data: URL>, delay_ms }] }`:
+at most 120 frames, a 4096 × 4096 canvas and 160 million pixels in all, pictures scaled to
+800 px. The built-in [Trace a GIF](../core/plugins/giftracer/main.js) plugin uses it.
+
 ## Tools: `sketchcraft.tool`
 
 A command with `"tool": true` in plugin.json starts an interactive tool instead
