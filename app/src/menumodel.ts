@@ -232,6 +232,7 @@ export const MENUS: Menu[] = [
       act("tools.positiontexture", "menu.positionTexture"),
       act("tools.uveditor", "menu.uvEditor"),
       act("tools.photocraft", "menu.photocraft"),
+      act("tools.texturecraft", "menu.texturecraft"),
       tool("erase"),
       tool("section"),
       SEP,

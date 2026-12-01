@@ -80,6 +80,7 @@ import { DEFAULT_VPAINT, effectiveRadius, sceneDiagonal, type VPaintSettings } f
 import { DEFAULT_TPAINT, paintMaterialOf, type TPaintSettings } from "./texturepaint";
 import { exportTexture, TexturePaintPanel } from "./texturepaintpanel";
 import { editInPhotoCraft, photocraftHere } from "./photocraft";
+import { paintInTextureCraft, textureCraftFound } from "./texturecraft";
 import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
 import { flattenCommand, flattenHeight, flattenSummary, flattenTargets, makeFacesCommand, makeFacesSummary } from "./smalltools";
@@ -234,6 +235,11 @@ function ModelingApp() {
   const [showProjection, setShowProjection] = useState(false);
   // the UV editor
   const [showUv, setShowUv] = useState(false);
+  // TextureCraft installed here? (asked of the desktop side once; the menu item shows only when it is)
+  const [textureCraft, setTextureCraft] = useState(false);
+  useEffect(() => {
+    if (photocraftHere) void textureCraftFound().then(setTextureCraft);
+  }, []);
   const [vpaint, setVPaint] = useState<VPaintSettings>(DEFAULT_VPAINT);
   const [tpaint, setTPaint] = useState<TPaintSettings>(DEFAULT_TPAINT);
   // Position texture: the face being positioned
@@ -466,6 +472,18 @@ function ModelingApp() {
     if (!photocraftHere) return say(tr("pc.desktop"), true);
     if (!scene) return;
     void editInPhotoCraft(scene, targetIds(sel), sel, run, say, tr);
+  };
+  // Paint in TextureCraft: asks the desktop side again (the menu may be stale, e.g. from the palette), and says so when it
+  // isn't installed
+  const askTextureCraft = async () => {
+    if (!photocraftHere) return say(tr("tc.desktop"), true);
+    if (!scene) return;
+    if (!(await textureCraftFound())) {
+      setTextureCraft(false);
+      return say(tr("tc.missing"), true);
+    }
+    setTextureCraft(true);
+    void paintInTextureCraft({ run, reload: loadScene, say, t: tr }, scene, targetIds(sel), sel);
   };
   // Fix model / Check model: one engine command (one undo step); the toast says what it did
   const askFixModel = async (dryRun: boolean) => {
@@ -855,6 +873,7 @@ function ModelingApp() {
       },
       { id: "tools.positiontexture", label: tr("menu.positionTexture"), hint: hn("menu.tools", "palette.d.positionTexture"), run: askPosition },
       { id: "tools.photocraft", label: tr("menu.photocraft"), hint: hn("menu.tools", "palette.d.photocraft"), run: askPhotoCraft },
+      { id: "tools.texturecraft", label: tr("menu.texturecraft"), hint: hn("menu.tools", "palette.d.texturecraft"), run: () => void askTextureCraft() },
       { id: "tools.newpainttexture", label: tr("menu.newPaintTexture"), hint: hn("menu.tools", "palette.d.newPaint"), run: askNewPaintTexture },
       { id: "file.exporttexture", label: tr("menu.exportTexture"), hint: hn("menu.file", "palette.d.exportTexture"), run: askExportTexture },
       { id: "tools.fixmodel", label: tr("menu.fixModel"), hint: hn("menu.tools", "palette.d.fix"), run: () => void askFixModel(false) },
@@ -910,6 +929,7 @@ function ModelingApp() {
     showRight: oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showRight,
     leftTabs: panelTabs(wsId, layout),
     desktop: inTauri,
+    textureCraft,
     file: {
       new: file.new,
       open: file.open,
@@ -1012,6 +1032,7 @@ function ModelingApp() {
       uvEditor: askUv,
       newPaintTexture: askNewPaintTexture,
       photocraft: askPhotoCraft,
+      textureCraft: () => void askTextureCraft(),
       fixModel: () => void askFixModel(false),
       checkModel: () => void askFixModel(true),
       printCheck: () => setShowPrintCheck(true),
