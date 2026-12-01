@@ -61,6 +61,7 @@ const SUITES = [
   ['feel-interior', 'tools/ui-tests/feel-interior.mjs', 300],
   ['feel-print', 'tools/ui-tests/feel-print.mjs', 300],
   ['feel-modeler', 'tools/ui-tests/feel-modeler.mjs', 420],
+  ['feel-loft', 'tools/ui-tests/feel-loft.mjs', 300],
   ['flipbook', 'tools/ui-tests/flipbook.mjs', 300],
   ['feel-designer', 'tools/ui-tests/feel-designer.mjs', 300],
   ['feel-previz', 'tools/ui-tests/feel-previz.mjs', 300],
