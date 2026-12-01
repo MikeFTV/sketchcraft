@@ -148,6 +148,11 @@ impl Engine {
                 let groups = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.bevel(&edges, size, segments))?;
                 json!({"groups": groups, "group": groups.first()})
             }
+            Command::RoundCorner { edges, faces, radius, segments, mode } => {
+                let mode = crate::roundcorner::Mode::parse(mode.as_deref().unwrap_or("round"))?;
+                let r = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.keep_closed(|m| m.round_corner(&edges, &faces, radius, segments, mode)))?;
+                r.to_json()
+            }
             Command::Divide { edge, count } => json!({"points": m.divide(edge, count)?}),
             Command::Slice { id, origin, normal } => {
                 let groups = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.slice(id, v3(origin), v3(normal)))?;

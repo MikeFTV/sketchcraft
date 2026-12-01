@@ -93,6 +93,8 @@ import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
 import { flattenCommand, flattenHeight, flattenSummary, flattenTargets, makeFacesCommand, makeFacesSummary } from "./smalltools";
 import { PrintCheckDialog } from "./printcheckdialog";
 import { CutPlanDialog } from "./cutplandialog";
+import { RoundCornerDialog } from "./roundcornerdialog";
+import { canRound } from "./roundcorner";
 import { JoineryDialog } from "./joinerydialog";
 import { jointBoards, type JointKind } from "./joinery";
 import { stockUnits } from "./cutplan";
@@ -262,6 +264,7 @@ function ModelingApp() {
   const [showAbout, setShowAbout] = useState(false);
   const [showPrintCheck, setShowPrintCheck] = useState(false);
   const [showCutPlan, setShowCutPlan] = useState(false);
+  const [showRoundCorner, setShowRoundCorner] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { preference, setPreference, t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
@@ -514,6 +517,8 @@ function ModelingApp() {
     const said = makeFacesSummary(r, tr);
     say(said.text, said.bad, ((r.created as number) ?? 0) + ((r.split as number) ?? 0) > 0);
   };
+  // Round corner: edges or faces picked, then radius, segments and mode
+  const askRoundCorner = () => (canRound(sel) ? setShowRoundCorner(true) : say(tr("round.pick"), true));
   // Joinery: two boards picked (click one, Shift-click the other), then a small prompt for the sizes
   const askJoint = (kind: JointKind) => {
     const boards = jointBoards(sel);
@@ -896,6 +901,7 @@ function ModelingApp() {
       { id: "tools.flatten", label: tr("menu.flatten"), hint: hn("menu.tools", "palette.d.flatten"), run: () => void askFlatten() },
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
       { id: "tools.cutplan", label: tr("menu.cutPlan"), hint: hn("menu.tools", "palette.d.cutPlan"), run: () => setShowCutPlan(true) },
+      { id: "tools.roundcorner", label: tr("menu.roundCorner"), hint: hn("menu.tools", "palette.d.roundCorner"), run: askRoundCorner },
       { id: "tools.dado", label: tr("menu.dado"), hint: hn("menu.tools", "menu.joinery", "palette.d.dado"), run: () => askJoint("dado") },
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
       { id: "tools.tenon", label: tr("menu.tenon"), hint: hn("menu.tools", "menu.joinery", "palette.d.tenon"), run: () => askJoint("tenon") },
@@ -1054,6 +1060,7 @@ function ModelingApp() {
       checkModel: () => void askFixModel(true),
       printCheck: () => setShowPrintCheck(true),
       cutPlan: () => setShowCutPlan(true),
+      roundCorner: askRoundCorner,
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
       tenon: () => askJoint("tenon"),
@@ -1878,7 +1885,7 @@ function ModelingApp() {
             section={section}
             setSection={setSectionOn}
             floorsInPanel={showSide && curTab === "floors"}
-            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
+            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
           />
         )}
         <UpdateCard />
@@ -2011,6 +2018,7 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
+        {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
           <PrintCheckDialog

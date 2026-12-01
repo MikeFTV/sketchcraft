@@ -1275,7 +1275,7 @@ impl Engine {
                 Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } | Command::ExtrudeFaces { .. } |
                 Command::MergeVertices { .. } | Command::MergeByDistance { .. } | Command::CollapseEdge { .. } | Command::Dissolve { .. } | Command::Knife { .. } |
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
-                Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } |
+                Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } | Command::RoundCorner { .. } |
                 Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
                 Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. }
             ) => self.run_shape(c),

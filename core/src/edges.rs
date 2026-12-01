@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 /// Sort cutters into batches in which no two are near each other (their boxes, grown a little, don't touch), and
 /// join each batch into one polygon soup. Cutting a batch at once gives the same solid as cutting its members one
 /// at a time, since they don't meet.
-fn apart_batches(m: &Model, cutters: Vec<Vec<Poly>>) -> Result<Vec<Vec<Poly>>> {
+pub(crate) fn apart_batches(m: &Model, cutters: Vec<Vec<Poly>>) -> Result<Vec<Vec<Poly>>> {
     const GROW: f64 = 1e-3;
     let boxes: Vec<(DVec3, DVec3)> = cutters
         .iter()
