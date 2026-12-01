@@ -36,6 +36,8 @@ export interface MenuCtx {
   showRight: boolean;
   leftTabs: string[];
   desktop: boolean;
+  /** TextureCraft is installed here (found by the desktop side); the Tools item is hidden otherwise */
+  textureCraft: boolean;
   // files
   file: {
     new: () => void;
@@ -105,7 +107,7 @@ export interface MenuCtx {
   solid: (op: string) => void;
   setLanguage: (l: string) => void;
   // dialogs and links
-  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "fixModel" | "checkModel" | "printCheck" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -219,6 +221,10 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("tools.newpainttexture", c.open.newPaintTexture, model && has);
   // Edit texture in PhotoCraft: the selection's picture, with its UV layout as a guide; saved there, it comes back
   add("tools.photocraft", c.open.photocraft, model && has && c.desktop);
+  // Paint in TextureCraft: the selection goes there as a GLB with UVs; its exported textures come back as the material.
+  // Shown only where TextureCraft is installed.
+  add("tools.texturecraft", c.open.textureCraft, model && has && c.desktop && c.textureCraft);
+  out["tools.texturecraft"].hidden = !(c.desktop && c.textureCraft);
   // Fix model and Check model: the engine repairs (or only reports on) the selection, or the whole model
   add("tools.fixmodel", c.open.fixModel, model);
   add("tools.checkmodel", c.open.checkModel, model);

@@ -77,7 +77,7 @@ impl Engine {
                 group_repair.add_to(&mut v);
                 v
             }
-            Command::ExportGlb { path } => json!({"path": path, "triangles": export::write_glb(&self.model, &path)?}),
+            Command::ExportGlb { path, only } => json!({"path": path, "triangles": export::write_glb_only(&self.model, &path, &only)?}),
             Command::ExportFbx { path, binary } => {
                 let r = crate::fbx_export::write_fbx(&self.model, &path, binary.unwrap_or(true))?;
                 json!({"path": path, "meshes": r.meshes, "triangles": r.triangles, "binary": binary.unwrap_or(true)})

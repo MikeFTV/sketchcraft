@@ -483,8 +483,9 @@ pub enum Command {
     },
     /// Wavefront OBJ (+ .mtl) for Blender and friends.
     ExportObj { path: String },
-    /// Binary glTF (.glb): Blender, three.js, game engines, Quick Look.
-    ExportGlb { path: String },
+    /// Binary glTF (.glb): Blender, three.js, game engines, Quick Look. `only`: just these groups, placed components and
+    /// faces (what is inside them too); none or empty: the whole model.
+    ExportGlb { path: String, #[serde(default)] only: Vec<Id> },
     /// FBX (.fbx): binary 7.4 by default (`binary` false writes ASCII); a model per group and placement, UVs, materials, textures beside it.
     ExportFbx { path: String, #[serde(default)] binary: Option<bool> },
     /// Binary STL for 3D printing; `scale` 1000 gives millimeters.
