@@ -25,6 +25,8 @@ import { Outliner, Tags } from "./outliner";
 import { ModelPanel } from "./modelpanel";
 import { DesignPanel } from "./designpanel";
 import { RenderDialog } from "./renderdialog";
+import { LivePanel } from "./livepanel";
+import { liveAvailable } from "./viewport/live";
 import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
@@ -211,7 +213,9 @@ function ModelingApp() {
   /** what a scene remembers besides the camera: the style and the section cut */
   const sceneProps = () => {
     const sp = api.current?.sectionPlane();
-    return { style: styles, section: sp ? [...sp.origin, ...sp.normal] : null };
+    // Live render is a way of looking, not part of the model's style: a saved scene does not bring it back
+    const { live: _live, liveQuality: _q, liveExposure: _x, liveEdges: _e, ...style } = styles;
+    return { style, section: sp ? [...sp.origin, ...sp.normal] : null };
   };
   /** go to a scene: its tags, hidden things, style and section cut, then its camera */
   const showView = async (v: { name: string; eye: Vec3; target: Vec3; fov: number; photo?: string | null }) => {
@@ -874,6 +878,7 @@ function ModelingApp() {
       toggle("showHidden", tr("palette.hidden"), "view.hidden"),
       toggle("xray", tr("menu.xray"), "view.xray"),
       toggle("shadows", tr("menu.shadows"), "view.shadows"),
+      ...(liveAvailable() ? [toggle("live", tr("menu.live"), "view.live")] : []),
       toggle("edges", tr("menu.edges"), "view.edges"),
       { id: "view.backedges", label: tr("menu.backEdges"), hint: tr("menu.view"), run: () => setStyles((s) => ({ ...s, backEdges: !s.backEdges, xray: false })) },
       toggle("parallel", tr("menu.parallel"), "view.parallel"),
@@ -1558,6 +1563,17 @@ function ModelingApp() {
               : null
           }
         />
+        {styles.live && !inLayout && (
+          <LivePanel
+            api={api}
+            styles={styles}
+            setStyles={(patch) => setStyles((s) => ({ ...s, ...patch }))}
+            setWalk={() => chooseTool("walk")}
+            onRender={() => setShowRender("photo")}
+            onToast={say}
+            name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
+          />
+        )}
         {layout === "desktop" && (
           <>
             {!inLayout && (
@@ -1667,6 +1683,7 @@ function ModelingApp() {
               ["xray", tr("app.t.xray")],
               ["backEdges", tr("menu.backEdges")],
               ["shadows", tr("menu.shadows")],
+              ...(liveAvailable() ? ([["live", tr("app.t.live")]] as [keyof Styles, string][]) : []),
               ["edges", tr("menu.edges")],
               ["parallel", tr("app.t.parallel")],
               ["notes", tr("app.t.notes")],

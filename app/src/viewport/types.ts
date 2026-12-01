@@ -82,6 +82,14 @@ export interface Styles {
   shadows: boolean;
   edges: boolean;
   parallel: boolean;
+  /** Live render (#297): a real-time, good-looking view that refines while the camera is still. Worn over the other styles, never saved. */
+  live?: boolean;
+  /** Live render's quality (default Good) */
+  liveQuality?: "draft" | "good" | "best";
+  /** Live render's exposure, in stops (-3..3, default 0) */
+  liveExposure?: number;
+  /** edges drawn over a Live picture (off by default) */
+  liveEdges?: boolean;
 }
 
 export interface Cam {
@@ -136,6 +144,10 @@ export interface ViewportApi {
   navigate: (n: import("../spacemouse").Nav) => void;
   /** call `cb` whenever the camera moves; returns the way to stop */
   watchCamera: (cb: () => void) => () => void;
+  /** Live render: where the picture is in its refinement, and what it costs (null when it is off) */
+  liveStats: () => import("./live").LiveStats | null;
+  /** Live render: the picture the view has now, as a PNG data URL, at the size it is drawn */
+  liveShot: () => string | null;
 }
 
 export interface Props {
