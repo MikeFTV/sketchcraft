@@ -40,7 +40,7 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { FrameWatch } from "./viewport/framewatch";
-import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
+import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
 import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
@@ -2560,8 +2560,9 @@ export default function Viewport(props: Props) {
     if (live.current.styles.live) {
       const up = Math.max(0, dir.z);
       T.world.environment = liveRef.current.sky.setSun(T.renderer, dir);
-      // the sky is the soft fill; the sun is the key (about five to one, like a clear day), so walls have a lit and a shaded side
-      T.world.environmentIntensity = 0.4 + 0.6 * Math.min(1, up * 2.5);
+      // the sky is the soft fill; the sun is the key (about five to one, like a clear day), so walls have a lit and a shaded side.
+      // A low sun's sky is far dimmer than its sun: without more fill then, the shaded sides of a winter afternoon go black.
+      T.world.environmentIntensity = liveFill(up);
       if (hemi) hemi.intensity = 0.05;
       if (T.sun.intensity > 0) T.sun.intensity = 4.2 * Math.min(1, 0.2 + up * 2.2);
     } else T.world.environmentIntensity = 1;
