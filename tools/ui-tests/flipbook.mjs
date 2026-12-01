@@ -75,6 +75,9 @@ check((s.materials ?? []).filter((m) => /^Flipbook /.test(m.name) && m.opacity =
 check(/Frame 1 of 10/.test(await count()), `the bar shows Frame 1 of 10 (${await count()})`);
 s = await scene();
 check(shownTags(s).filter((t) => t.startsWith('Board')).join() === 'Board 1', `only the first board shows (${shownTags(s).join(', ')})`);
+// the plugin's "done" note is a dialog over everything, the bar too: close it as a person would
+await p.locator('.sheet-backdrop').getByRole('button', { name: 'Close' }).click();
+await p.locator('.sheet-backdrop').waitFor({ state: 'detached', timeout: 5000 });
 
 // 2. step
 await p.locator('[data-testid=flip-next]').click();
