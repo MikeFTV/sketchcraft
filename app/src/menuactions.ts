@@ -109,7 +109,7 @@ export interface MenuCtx {
   solid: (op: string) => void;
   setLanguage: (l: string) => void;
   // dialogs and links
-  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -243,6 +243,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   // Cut plan: the cut list packed onto sheets and boards, with prices, diagrams and labels
   add("tools.cutplan", c.open.cutPlan, model);
   // Joinery: a dado, rabbet or tenon between the two boards picked
+  // Round corner: edges or faces picked, then radius, segments and mode
+  add("tools.roundcorner", c.open.roundCorner, model && sel.edges + sel.faces > 0);
   add("tools.dado", c.open.dado, model);
   add("tools.rabbet", c.open.rabbet, model);
   add("tools.tenon", c.open.tenon, model);

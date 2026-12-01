@@ -100,6 +100,8 @@ import { DeformDialog } from "./deformdialog";
 import { CutPlanDialog } from "./cutplandialog";
 import { LoftPanel } from "./loftpanel";
 import { EDIT_LOFT_EVENT } from "./loft";
+import { RoundCornerDialog } from "./roundcornerdialog";
+import { canRound } from "./roundcorner";
 import { JoineryDialog } from "./joinerydialog";
 import { jointBoards, type JointKind } from "./joinery";
 import { stockUnits } from "./cutplan";
@@ -291,6 +293,7 @@ function ModelingApp() {
     window.addEventListener(EDIT_LOFT_EVENT, open);
     return () => window.removeEventListener(EDIT_LOFT_EVENT, open);
   }, []);
+  const [showRoundCorner, setShowRoundCorner] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { preference, setPreference, t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
@@ -557,6 +560,8 @@ function ModelingApp() {
     const said = makeFacesSummary(r, tr);
     say(said.text, said.bad, ((r.created as number) ?? 0) + ((r.split as number) ?? 0) > 0);
   };
+  // Round corner: edges or faces picked, then radius, segments and mode
+  const askRoundCorner = () => (canRound(sel) ? setShowRoundCorner(true) : say(tr("round.pick"), true));
   // Railing and Profile sweep (#30): along the picked edges, with the settings in the Arch panel; each keeps its settings
   const askRailing = async () => {
     if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
@@ -970,6 +975,7 @@ function ModelingApp() {
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
       { id: "tools.loft", label: tr("menu.loft"), hint: hn("menu.tools", "palette.d.loft"), run: () => setLoftPanel({}) },
       { id: "tools.cutplan", label: tr("menu.cutPlan"), hint: hn("menu.tools", "palette.d.cutPlan"), run: () => setShowCutPlan(true) },
+      { id: "tools.roundcorner", label: tr("menu.roundCorner"), hint: hn("menu.tools", "palette.d.roundCorner"), run: askRoundCorner },
       { id: "tools.dado", label: tr("menu.dado"), hint: hn("menu.tools", "menu.joinery", "palette.d.dado"), run: () => askJoint("dado") },
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
       { id: "tools.tenon", label: tr("menu.tenon"), hint: hn("menu.tools", "menu.joinery", "palette.d.tenon"), run: () => askJoint("tenon") },
@@ -1131,6 +1137,7 @@ function ModelingApp() {
       loft: () => setLoftPanel({}),
       deform: () => setShowDeform(true),
       cutPlan: () => setShowCutPlan(true),
+      roundCorner: askRoundCorner,
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
       tenon: () => askJoint("tenon"),
@@ -1962,7 +1969,7 @@ function ModelingApp() {
             section={section}
             setSection={setSectionOn}
             floorsInPanel={showSide && curTab === "floors"}
-            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
+            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
           />
         )}
         <UpdateCard />
@@ -2096,6 +2103,7 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
+        {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
           <PrintCheckDialog

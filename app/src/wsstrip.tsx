@@ -8,6 +8,7 @@ import { ask } from "./ask";
 import { useLocale } from "./locale";
 import { type Reply, type Scene } from "./engine";
 import { contextItems } from "./contextmenu";
+import { canRound } from "./roundcorner";
 import { ENVIRONMENTS } from "./environments";
 import type { Sel } from "./selection";
 import type { ViewportApi } from "./Viewport";
@@ -36,6 +37,8 @@ interface Props {
     showView: (v: { name: string; eye: [number, number, number]; target: [number, number, number]; fov: number; photo?: string | null }) => void;
     /** the style and section to remember in a new scene */
     sceneProps: () => Record<string, unknown>;
+    /** open Tools > Round corner… */
+    roundCorner?: () => void;
   };
 }
 
@@ -128,20 +131,26 @@ function ArchStrip({ scene, api, section, setSection, actions, run, floorsInPane
 
 const DESIGN_ACTIONS = /^(Solid: |Bevel|Round|Divide|Slice|Intersect Faces|Flip Along)/;
 
-function ShapeStrip({ scene, sel, setSel, run, api }: Props) {
+function ShapeStrip({ scene, sel, setSel, run, api, actions }: Props) {
   const { t } = useLocale();
   const items = contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane() ?? undefined, undefined, undefined, undefined, undefined, t).filter((i) => i.label && DESIGN_ACTIONS.test(i.label));
   const solids = sel.groups.length + sel.instances.length;
+  const roundable = canRound(sel) && !!actions.roundCorner;
   const hint = sel.edges.length ? "" : solids === 1 ? t("wsstrip.hint.second") : t("wsstrip.hint.two");
   return (
     <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.shape")}>
       <span className="lbl">{t("wsstrip.shape")}</span>
-      {items.length === 0 && <span className="hint">{hint}</span>}
+      {items.length === 0 && !roundable && <span className="hint">{hint}</span>}
       {items.map((i) => (
         <button key={i.label} onClick={() => i.run?.()} title={i.labelId ? t(i.labelId) : i.label}>
           {i.short ? t(i.short) : i.labelId ? t(i.labelId) : i.label!.replace(/^Solid: /, "").replace(/ \(first cuts second(, kept)?\)/, "")}
         </button>
       ))}
+      {roundable && (
+        <button data-action="round-corner" onClick={() => actions.roundCorner?.()} title={t("wsstrip.roundCornerTip")}>
+          {t("wsstrip.roundCorner")}
+        </button>
+      )}
     </div>
   );
 }
