@@ -79,6 +79,40 @@ check(shownTags(s).filter((t) => t.startsWith('Board')).join() === 'Board 1', `o
 await p.locator('.sheet-backdrop').getByRole('button', { name: 'Close' }).click();
 await p.locator('.sheet-backdrop').waitFor({ state: 'detached', timeout: 5000 });
 
+// 1b. trace by hand straight after the import: a Circle clicked on the see-through board stands on it (it used to
+// fall through to the ground behind), inside frame 1's own group (it used to land loose, in no frame)
+s = await until((s) => s.groups.some((g) => g.name === 'Frame 1' && s.activeGroup === g.id));
+check(s.groups.some((g) => g.name === 'Frame 1' && g.tag === 'Frame 1' && s.activeGroup === g.id), 'the import opens frame 1 for tracing');
+await p.evaluate(() => {
+  const T = window.__sketchcraftView.current;
+  T.controls.target.set(0, 0, 0.75);
+  T.camera.position.set(0.2, -3.4, 1);
+  T.controls.update();
+});
+await wait(400);
+const onScreen = (w) => p.evaluate((w) => {
+  const T = window.__sketchcraftView.current;
+  const v = T.camera.position.clone().set(w[0], w[1], w[2]).project(T.camera);
+  const r = T.renderer.domElement.getBoundingClientRect();
+  return [r.left + (v.x * 0.5 + 0.5) * r.width, r.top + (-v.y * 0.5 + 0.5) * r.height];
+}, w);
+const edgesBefore = s.edgeList.length;
+const [cx, cy] = await onScreen([-0.75, 0, 0.42]);
+const [ex] = await onScreen([-0.5, 0, 0.42]);
+await p.mouse.move(cx, cy);
+await p.keyboard.press('c');
+await wait(200);
+await p.mouse.click(cx, cy);
+for (let i = 1; i <= 6; i++) await p.mouse.move(cx + ((ex - cx) * i) / 6, cy);
+await p.keyboard.type('0.19');
+await p.keyboard.press('Enter');
+s = await until((s) => s.edgeList.length > edgesBefore);
+const ring = s.edgeList.slice(edgesBefore);
+check(ring.length >= 8 && ring.every((e) => Math.abs(e.a[1]) < 1e-3 && Math.abs(e.b[1]) < 1e-3 && e.a[2] > 0.1), `a Circle clicked on the board stands on it (${ring.length} edges, first at ${ring[0]?.a.map((v) => v.toFixed(2))})`);
+check(ring.length > 0 && ring.every((e) => e.group === s.activeGroup), 'and goes into frame 1');
+await p.keyboard.press('Space');
+await X({ cmd: 'undo' }); // take the circle back: the steps below count frame 1's lines
+
 // 2. step
 await p.locator('[data-testid=flip-next]').click();
 s = await until((s) => s.tags['Board 2'] === true);

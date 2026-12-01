@@ -30,6 +30,8 @@ export function FlipbookBar({ scene, run, refresh }: { scene: Scene; run: Run; r
   const sceneTags = scene.tags;
   const framesRef = useRef(frames);
   framesRef.current = frames;
+  const activeRef = useRef(scene.activeGroup);
+  activeRef.current = scene.activeGroup;
 
   // a model with a flipbook opened (or the frames changed): start from what the model shows
   useEffect(() => {
@@ -40,6 +42,9 @@ export function FlipbookBar({ scene, run, refresh }: { scene: Scene; run: Run; r
     latest.current = v;
     setView(v);
     setPlaying(false);
+    // and with nothing else open, open this frame's tracing group as a step does, so the first line drawn on
+    // frame 1 straight after the import is frame 1's (it used to land loose, in no frame)
+    if (activeRef.current == null) queue.current = queue.current.then(() => openTrace(v.cur));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
