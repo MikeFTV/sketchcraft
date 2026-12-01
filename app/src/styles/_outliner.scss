@@ -402,3 +402,27 @@
     width: 52px;
   }
 }
+
+// the tags' pen weights, line styles and hatches outside the Outliner (Arch, Layout): a name over each row of controls
+.tag-styles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    padding: 3px 0;
+  }
+
+  .name {
+    display: block;
+    padding: 0 6px;
+    font-size: $font-xs;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tag-line {
+    justify-content: flex-start;
+  }
+}

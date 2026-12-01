@@ -11,7 +11,7 @@ export type Dock = "bottom" | "left" | "classic";
 export type Layout = "classic" | "floating" | "side" | "web" | "desktop";
 /** layouts with one sidebar on the right (Properties is one of its tabs) and tools down the left */
 export const oneSidebar = (l: Layout) => l === "side" || l === "web";
-export type LeftTab = "outliner" | "library" | "views" | "pages";
+export type LeftTab = "outliner" | "library" | "views" | "pages" | "floors";
 
 export interface Workspace {
   id: WorkspaceId;
@@ -100,9 +100,11 @@ export const WORKSPACES: Workspace[] = [
   {
     id: "arch",
     name: "Arch",
-    blurb: "Buildings: walls, stairs, roofs, floor-by-floor plans, blueprints and sheets.",
+    blurb: "Buildings: walls, stairs, roofs, floor-by-floor plans, blueprints and sheets, with the floors beside the model.",
     tools: [["select"], ["room", "wall", "wallpull", "door", "window", "stairs", "roof", "column"], ["line", "rect", "push", "offset"], ["move", "rotate"], ["tape", "dimension", "text", "paint", "erase"], NAV],
-    leftTab: "library",
+    // drafting: the floors on the left; wall, door and window settings, dimensions, line weights and hatches on the right
+    // (the paint swatches are folded away; Customize workspace brings the Library or Outliner back)
+    leftTab: "floors",
     showLeft: true,
     showRight: true,
     dock: "bottom",
@@ -123,11 +125,12 @@ export const WORKSPACES: Workspace[] = [
   {
     id: "previz",
     name: "Previz",
-    blurb: "Presenting: scenes, camera moves, sun and shadows, photoreal renders.",
+    blurb: "Presenting: scenes and cameras, sun and shadows, photoreal and Blender renders, animation.",
     tools: [["select"], ["move", "rotate", "scale"], ["paint"], CAMERA, ["section"]],
+    // scenes and cameras on the left; the setting, sun, renders and the timeline on the right
     leftTab: "views",
     showLeft: true,
-    showRight: false,
+    showRight: true,
     dock: "bottom",
     styles: { shadows: true },
   },
@@ -146,7 +149,9 @@ export const WORKSPACES: Workspace[] = [
 
 /** The left panel's tabs in a workspace: Layout leads with its pages (the model's Library isn't for paper). */
 export function leftTabs(id: WorkspaceId): LeftTab[] {
-  return id === "layout" ? ["pages", "outliner", "views"] : ["outliner", "library", "views"];
+  if (id === "layout") return ["pages", "outliner", "views"];
+  if (id === "arch") return ["floors", "outliner", "library", "views"];
+  return ["outliner", "library", "views"];
 }
 
 /**
@@ -174,7 +179,7 @@ export function cleanEdits(raw: unknown): Partial<Record<WorkspaceId, WorkspaceE
     if (typeof r.showLeft === "boolean") c.showLeft = r.showLeft;
     if (typeof r.showRight === "boolean") c.showRight = r.showRight;
     if (r.dock === "bottom" || r.dock === "left" || r.dock === "classic") c.dock = r.dock;
-    if (r.leftTab === "outliner" || r.leftTab === "library" || r.leftTab === "views" || r.leftTab === "pages") c.leftTab = r.leftTab;
+    if (r.leftTab === "outliner" || r.leftTab === "library" || r.leftTab === "views" || r.leftTab === "pages" || r.leftTab === "floors") c.leftTab = r.leftTab;
     if (Object.keys(c).length) out[w.id] = c;
   }
   return out;
