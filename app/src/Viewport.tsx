@@ -3280,7 +3280,11 @@ export default function Viewport(props: Props) {
     if (Math.abs(op.d) < 1e-3) return;
     const d = r4(op.d);
     if (op.faces) {
-      await run({ cmd: "extrude_faces", faces: op.faces, distance: d, mode: op.individual ? "individual" : "region" });
+      // Option (several faces picked): joint push/pull, along joined normals so the seams stay joined
+      if (op.joint) {
+        const r = await run({ cmd: "joint_pushpull", faces: op.faces, distance: d });
+        if (r.ok) live.current.onToast(tl("joint.done").replace("{n}", () => String(op.faces!.length)).replace("{d}", () => fmt(d)));
+      } else await run({ cmd: "extrude_faces", faces: op.faces, distance: d, mode: op.individual ? "individual" : "region" });
       return;
     }
     if (op.keep && d > 0) {
@@ -4390,9 +4394,10 @@ export default function Viewport(props: Props) {
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
       if (!h?.face) return;
-      // a face among several picked ones: they all go (#315); as one block, or with Shift each along its own normal
+      // a face among several picked ones: they all go (#315); as one block, with Shift each along its own normal, with Option
+      // joined along shared normals (#28)
       const several = sel.faces.length > 1 && sel.faces.includes(h.face.id);
-      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: !several && (e.altKey || e.ctrlKey), ...(several ? { faces: [...sel.faces], individual: e.shiftKey } : {}) };
+      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: !several && (e.altKey || e.ctrlKey), ...(several ? { faces: [...sel.faces], individual: e.shiftKey && !e.altKey, joint: e.altKey } : {}) };
       el.setPointerCapture(e.pointerId);
       return;
     };

@@ -51,6 +51,7 @@ pub mod mcp;
 pub mod mesh;
 pub mod meshsel;
 pub mod meshedit;
+pub mod thicken;
 pub mod blender;
 pub mod matchphoto;
 pub mod model;

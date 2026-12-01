@@ -274,7 +274,7 @@ export type Op =
   | { t: "free"; pts: THREE.Vector3[]; n: THREE.Vector3; o: THREE.Vector3 }
   /** Axes: the new origin, then the red direction, then green */
   | { t: "axes"; o: THREE.Vector3; x: THREE.Vector3 | null; cur: THREE.Vector3 }
-  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean; /** several picked faces pushed together (#315), and whether each goes its own way */ faces?: number[]; individual?: boolean }
+  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean; /** several picked faces pushed together (#315), and whether each goes its own way */ faces?: number[]; individual?: boolean; /** Option with several faces: joint push/pull (#28), along joined normals */ joint?: boolean }
   | { t: "offset"; face: FaceInfo; start: THREE.Vector3; d: number }
   | { t: "inset"; face: FaceInfo; faces: number[]; start: THREE.Vector3; d: number; individual: boolean }
   /** Wall pull: the wall the picked face belongs to, and what the engine says moves with it */

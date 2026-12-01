@@ -41,6 +41,7 @@ import { Textures } from "./materialspanel";
 import { Views } from "./views";
 import { EMPTY, isEmpty, selIds, type Sel } from "./selection";
 import { formatLength, parseLength, UNIT_OPTIONS } from "./units";
+import { parseThickness, thickenCommand, thickenTargets } from "./thicken";
 import { pickSave, rememberedFile, rememberFile } from "./files";
 import { recentFiles } from "./recent";
 import Viewport, { type Backdrop, type BuildSettings, type FaceStyle, type Styles, type Tool, type ViewportApi } from "./Viewport";
@@ -550,6 +551,21 @@ function ModelingApp() {
     const said = flattenSummary(r, formatLength(z, units), tr);
     say(said.text, said.bad, !r.unchanged);
   };
+  // Thicken: the picked faces (or the picked group's) become a closed solid of one thickness; one undo step
+  const askThicken = async () => {
+    if (!thickenTargets(sel)) return say(tr("thicken.none"), true);
+    const units = scene?.units || "m";
+    const raw = await ask(tr("thicken.ask"), formatLength(0.1, units), tr("thicken.hint"), "thicken.ask");
+    const t = parseThickness(raw, tr("thicken.bothWord"), (text) => parseLength(text, units));
+    if (raw == null) return;
+    if (!t) return say(tr("thicken.bad"), true);
+    const cmd = thickenCommand(sel, t.distance, t.both);
+    if (!cmd) return;
+    const r = await run(cmd);
+    if (!r.ok) return;
+    const n = ((r.faces as number[]) ?? []).length;
+    say(tr("thicken.done").replace("{n}", () => String(n)).replace("{d}", () => formatLength(Math.abs(t.distance), units)), false, true);
+  };
   const askExportTexture = () => {
     const name = scene ? paintMaterialOf(scene, sel) ?? scene.materials.find((m) => m.texture && m.name.startsWith("Paint "))?.name ?? null : null;
     if (!scene || !name) return say(tr("tp.nomat"), true);
@@ -912,6 +928,7 @@ function ModelingApp() {
       { id: "tools.fixmodel", label: tr("menu.fixModel"), hint: hn("menu.tools", "palette.d.fix"), run: () => void askFixModel(false) },
       { id: "tools.makefaces", label: tr("menu.makeFaces"), hint: hn("menu.tools", "palette.d.makeFaces"), run: () => void askMakeFaces() },
       { id: "tools.flatten", label: tr("menu.flatten"), hint: hn("menu.tools", "palette.d.flatten"), run: () => void askFlatten() },
+      { id: "tools.thicken", label: tr("menu.thicken"), hint: hn("menu.tools", "palette.d.thicken"), run: () => void askThicken() },
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
       { id: "tools.cutplan", label: tr("menu.cutPlan"), hint: hn("menu.tools", "palette.d.cutPlan"), run: () => setShowCutPlan(true) },
       { id: "tools.dado", label: tr("menu.dado"), hint: hn("menu.tools", "menu.joinery", "palette.d.dado"), run: () => askJoint("dado") },
@@ -1079,6 +1096,7 @@ function ModelingApp() {
       tenon: () => askJoint("tenon"),
       makeFaces: () => void askMakeFaces(),
       flatten: () => void askFlatten(),
+      thicken: () => void askThicken(),
       plugins: () => (reloadPlugins(), setShowPlugins(true)),
       themes: () => setShowSkins(true),
       keys: () => setShowKeys(true),
