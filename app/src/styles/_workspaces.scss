@@ -364,3 +364,14 @@
     }
   }
 }
+
+/* four tabs in the left panel (Arch: Floors, Outliner, Library, Views): a little closer so none is clipped */
+.tabs.tight {
+  padding: 8px 6px 0;
+  gap: 0;
+
+  button {
+    padding: 8px 8px 9px;
+    white-space: nowrap;
+  }
+}

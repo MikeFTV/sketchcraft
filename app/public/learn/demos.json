@@ -85,7 +85,7 @@
     "topic": "Basics",
     "gif": "learn/workspaces.gif",
     "frames": 13,
-    "captured": "2026-11-30"
+    "captured": "2026-12-01"
   },
   "four-views": {
     "title": "Four Views",
@@ -134,5 +134,29 @@
     "gif": "learn/design-tab.gif",
     "frames": 30,
     "captured": "2026-11-30"
+  },
+  "previz-tab": {
+    "title": "The Previz tab: scenes, sun and renders",
+    "about": "Previz is for presenting: cameras and scenes on the left; sun and shadows, the renders and the timeline on the right.",
+    "topic": "Rendering",
+    "gif": "learn/previz-tab.gif",
+    "frames": 16,
+    "captured": "2026-12-01"
+  },
+  "arch-tab": {
+    "title": "The Arch tab: drafting",
+    "about": "Arch is for drafting: floors on the left; wall, door and window settings, dimensions, line weights and hatches on the right.",
+    "topic": "Architecture",
+    "gif": "learn/arch-tab.gif",
+    "frames": 14,
+    "captured": "2026-12-01"
+  },
+  "layout-tab": {
+    "title": "The Layout tab: sheets",
+    "about": "Layout is for sheets: pages on the left; the title block, blueprint look and line styles on the right.",
+    "topic": "Architecture",
+    "gif": "learn/layout-tab.gif",
+    "frames": 12,
+    "captured": "2026-12-01"
   }
 }

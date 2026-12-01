@@ -24,6 +24,10 @@ import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
 import { ModelPanel } from "./modelpanel";
 import { DesignPanel } from "./designpanel";
+import { ArchPanel } from "./archpanel";
+import { FloorsPanel } from "./floorspanel";
+import { CamerasSection, PrevizPanel } from "./previzpanel";
+import { TagStyles } from "./tagstyles";
 import { RenderDialog } from "./renderdialog";
 import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
@@ -314,6 +318,11 @@ function ModelingApp() {
   const [viewsMore, setViewsMore] = useState(false);
   // bumps when the section moves, so its height box refreshes
   const [sectionTick, setSectionTick] = useState(0);
+  /** a section cut turned on or off from a panel (the floors); the section controls in the toolbar follow */
+  const setSectionOn = (on: boolean) => {
+    setSection(on);
+    setSectionTick((t) => t + 1);
+  };
   // the active cut is a floor plan's (Plan, the Arch strip's floors): the views bar says so (#305)
   const floorPlanCut = section && !!scene?.sections?.some((x) => x.id === scene.activeSection && x.name === "Floor plan");
   /** Match Photo in progress: the photo being lined up */
@@ -1051,7 +1060,7 @@ function ModelingApp() {
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSidebar(layout);
   const panelW = usePanelWidths();
-  const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
+  const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // SketchCraft AI is in labs (labs.ts): hidden unless switched on
   const aiOn = labsAi();
   const tabs = panelTabs(wsId, layout, aiOn);
@@ -1275,6 +1284,8 @@ function ModelingApp() {
       </div>
     </>
   );
+  // Arch: the sizes the next wall, room, door, window, stair, roof or column is drawn at (the build tools' own settings)
+  const archBuild = (k: Tool) => (scene ? <BuildOptions tool={k} build={build} setBuild={setBuild} units={scene.units || "m"} scene={scene} run={run} compact /> : null);
   const inspector = (
     <>
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
@@ -1315,9 +1326,84 @@ function ModelingApp() {
             more={selCount === 0 ? documentSection : undefined}
           />
         )}
-        {scene && wsId !== "model" && wsId !== "design" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
-        {selCount === 0 && wsId !== "design" && documentSection}
-        {wsId !== "design" && !(wsId === "model" && selCount > 0) && (
+        {scene && wsId === "arch" && (
+          <ArchPanel
+            picked={selCount}
+            header={<EntityInfo scene={scene} sel={sel} run={run} />}
+            walls={archBuild("wall")}
+            rooms={archBuild("room")}
+            doors={archBuild("door")}
+            windows={archBuild("window")}
+            extraParts={
+              <>
+                {archBuild("stairs")}
+                {archBuild("roof")}
+                {archBuild("column")}
+              </>
+            }
+            dimensions={
+              <>
+                <div className="kv">
+                  <span>{tr("app.units")}</span>
+                  <select className="units-select" value={scene.units || "m"} onChange={(e) => run({ cmd: "units", units: e.target.value })}>
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {tr(`units.${u.id}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="btn-grid">
+                  <button className={`btn small ${tool === "dimension" ? "primary" : ""}`} title={tr("tool.dimension")} onClick={() => chooseTool(tool === "dimension" ? "select" : "dimension")}>
+                    {tr("arch.dimTool")}
+                  </button>
+                  <button className={`btn small ${tool === "text" ? "primary" : ""}`} title={tr("tool.text")} onClick={() => chooseTool(tool === "text" ? "select" : "text")}>
+                    {tr("arch.textTool")}
+                  </button>
+                </div>
+                <label className="field check" title={tr("app.t.notesTip")}>
+                  <input type="checkbox" checked={styles.notes !== false} onChange={(e) => setStyles((s) => ({ ...s, notes: e.target.checked }))} />
+                  <span>{tr("app.t.notes")}</span>
+                </label>
+                <label className="field check">
+                  <input type="checkbox" checked={styles.lineWeights !== false} onChange={(e) => setStyles((s) => ({ ...s, lineWeights: e.target.checked }))} />
+                  <span>{tr("app.lineWeights")}</span>
+                </label>
+              </>
+            }
+            lines={<TagStyles scene={scene} run={run} />}
+            paint={
+              <>
+                {paintSwatches}
+                {texturesPanel}
+              </>
+            }
+            actions={arrangeButtons}
+            more={selCount === 0 ? documentSection : undefined}
+          />
+        )}
+        {scene && wsId === "previz" && (
+          <PrevizPanel
+            picked={selCount}
+            setting={<Environments scene={scene} run={run} onToast={say} />}
+            styles={styles}
+            setStyles={setStyles}
+            onLocation={() => setShowLocation(true)}
+            onRender={() => setShowRender("photo")}
+            onBlender={() => setShowRender("blender")}
+            onTimeline={() => setShowTimeline(true)}
+            paint={
+              <>
+                {paintSwatches}
+                {texturesPanel}
+              </>
+            }
+            more={selCount === 0 ? documentSection : undefined}
+          />
+        )}
+        {scene && wsId !== "model" && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
+        {selCount === 0 && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && documentSection}
+        {wsId !== "design" && wsId !== "arch" && wsId !== "previz" && !(wsId === "model" && selCount > 0) && (
           <>
             <div className="section">
               <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
@@ -1326,7 +1412,7 @@ function ModelingApp() {
             {texturesPanel}
           </>
         )}
-        {selCount > 0 && wsId !== "model" && wsId !== "design" && (
+        {selCount > 0 && wsId !== "model" && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && (
           <div className="section">
             <div className="section-title">{tr("app.arrange")}</div>
             {arrangeButtons}
@@ -1353,7 +1439,7 @@ function ModelingApp() {
         </div>
       )}
       <div
-        className="tabs"
+        className={`tabs${tabs.length > 3 && !merged ? " tight" : ""}`}
         role="tablist"
         aria-label={tr("tab.panel")}
         onKeyDown={(e) => {
@@ -1415,6 +1501,8 @@ function ModelingApp() {
             </details>
           </>
         )}
+        {scene && curTab === "floors" && <FloorsPanel scene={scene} api={api} section={section} setSection={setSectionOn} />}
+        {curTab === "views" && wsId === "previz" && <CamerasSection tool={tool} setTool={chooseTool} />}
         {curTab === "views" && viewsEl}
       </div>
     </aside>
@@ -1747,10 +1835,8 @@ function ModelingApp() {
             run={run}
             api={api}
             section={section}
-            setSection={(on) => {
-              setSection(on);
-              setSectionTick((t) => t + 1);
-            }}
+            setSection={setSectionOn}
+            floorsInPanel={showSide && curTab === "floors"}
             actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
           />
         )}
