@@ -426,7 +426,18 @@ impl Job {
 
 /// Blender's version line ("Blender 4.5.3 LTS"), or why it can't be run (the real reason, as one line).
 pub fn version(blender: &Path) -> Result<String> {
-    let out = Command::new(blender).arg("--version").stdin(Stdio::null()).output().map_err(|e| anyhow!("{}", clean_error(&format!("couldn't run {}: {e}", blender.display()), 300)))?;
+    version_within(blender, VERSION_LIMIT)
+}
+
+/// How long the `--version` check may take (a real Blender answers at once; a program that ignores it is stopped).
+const VERSION_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// `version`, with the time it may take. The program runs under the helper runner: no keyboard, output kept to a small
+/// bound, and it and its children are killed at the limit (and with the app).
+pub fn version_within(blender: &Path, limit: std::time::Duration) -> Result<String> {
+    let mut cmd = Command::new(blender);
+    cmd.arg("--version");
+    let out = crate::helper::run(cmd, limit).map_err(|e| anyhow!("{}", clean_error(&format!("couldn't run {}: {e}", blender.display()), 300)))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let first = text.lines().find(|l| l.trim_start().starts_with("Blender")).unwrap_or("").trim().to_string();
     if first.is_empty() {
@@ -568,6 +579,28 @@ mod find_tests {
             std::fs::write(&f, "#!/bin/sh\necho 'Blender 4.2.1 LTS'\n").unwrap();
             assert_eq!(version(&f).unwrap(), "Blender 4.2.1 LTS");
         }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn version_stops_a_program_that_never_ends_or_never_stops_talking() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tree("verlimit");
+        let make = |name: &str, body: &str| {
+            let f = d.join(name);
+            std::fs::write(&f, body).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            f
+        };
+        let sleeper = make("sleeper", "#!/bin/sh\nsleep 30\n");
+        let t = std::time::Instant::now();
+        let e = version_within(&sleeper, std::time::Duration::from_millis(400)).unwrap_err().to_string();
+        assert!(t.elapsed() < std::time::Duration::from_secs(5) && e.contains("stopped"), "{e}");
+        let talker = make("talker", "#!/bin/sh\nwhile :; do echo yes yes yes yes yes yes yes yes; done\n");
+        let t = std::time::Instant::now();
+        let e = version_within(&talker, std::time::Duration::from_millis(600)).unwrap_err().to_string();
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{e}");
         let _ = std::fs::remove_dir_all(d);
     }
 }

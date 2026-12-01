@@ -43,14 +43,26 @@ it("works without storage", () => {
 
 it("the picker flow: pick, save, look again; Cancel changes nothing", async () => {
   const found = { found: true, version: "Blender 4.2.1", path: "D:\\B\\blender.exe" };
-  const reload = vi.fn(async () => found);
+  const reload = vi.fn(async (_p: string) => found);
   expect(await locateBlender(async () => null, reload)).toBeNull();
   expect(await locateBlender(async () => "   ", reload)).toBeNull();
   expect(reload).not.toHaveBeenCalled();
   expect(savedBlenderPath()).toBeNull();
   expect(await locateBlender(async () => "D:\\B", reload)).toBe(found);
   expect(reload).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalledWith("D:\\B");
   expect(savedBlenderPath()).toBe("D:\\B");
+});
+
+it("a picked path that doesn't pass the check is not remembered, and the old one stays", async () => {
+  saveBlenderPath("/good/blender");
+  const bad = { found: false, error: "/usr/bin/yes doesn't look like Blender" };
+  const st = await locateBlender(async () => "/usr/bin/yes", async () => bad);
+  expect(st).toBe(bad);
+  expect(savedBlenderPath()).toBe("/good/blender");
+  saveBlenderPath(null);
+  await locateBlender(async () => "/usr/bin/yes", async () => bad);
+  expect(savedBlenderPath()).toBeNull();
 });
 
 it("reads blender_info: found, not found, found but won't run", () => {

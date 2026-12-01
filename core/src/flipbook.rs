@@ -151,16 +151,7 @@ pub fn export(model: &Model, path: &str, frames: &[FlipFrame], hide: &[String], 
         bail!("a flipbook goes to a .gif or an .mp4");
     }
     let ms = delays(frames, fps);
-    let mut imgs = Vec::with_capacity(frames.len());
-    for f in frames {
-        crate::deadline::check()?;
-        let m = frame_model(model, hide, f);
-        let cam = render::camera_for(&m, base);
-        // flat figures turn to face this camera, as in a render
-        let turned = m.facing(glam::DVec3::from(cam.eye));
-        let fixed = RenderOpts { camera: Some(cam), ..base.clone() };
-        imgs.push(render::render(turned.as_ref().unwrap_or(&m), &fixed));
-    }
+    let n = frames.len();
     if ext == "gif" {
         use image::codecs::gif::{GifEncoder, Repeat};
         use image::{Delay, Frame};
@@ -168,23 +159,26 @@ pub fn export(model: &Model, path: &str, frames: &[FlipFrame], hide: &[String], 
         {
             let mut enc = GifEncoder::new_with_speed(&mut buf, 10);
             enc.set_repeat(Repeat::Infinite)?;
-            for (img, d) in imgs.iter().zip(&ms) {
-                crate::deadline::check()?;
-                let rgba = image::DynamicImage::ImageRgb8(img.clone()).to_rgba8();
-                enc.encode_frame(Frame::from_parts(rgba, 0, 0, Delay::from_numer_denom_ms(*d, 1)))?;
-            }
+            // each frame is encoded as it is rendered, so only one picture is ever held
+            render_each(model, frames, hide, base, |i, img| {
+                let rgba = image::DynamicImage::ImageRgb8(img).into_rgba8();
+                enc.encode_frame(Frame::from_parts(rgba, 0, 0, Delay::from_numer_denom_ms(ms[i], 1)))?;
+                Ok(())
+            })?;
         }
         crate::safety::write_output(path, buf)?;
-        return Ok(imgs.len());
+        return Ok(n);
     }
     let scratch = crate::safety::TempDir::new("sketchcraft-flipbook")?;
-    let dir = scratch.path();
+    let dir = scratch.path().to_path_buf();
     let mut names = Vec::new();
-    for (i, img) in imgs.iter().enumerate() {
-        let n = format!("frame_{i:05}.png");
-        crate::safety::save_image(img, dir.join(&n))?;
-        names.push(n);
-    }
+    // each frame goes to the temp folder as it is rendered
+    render_each(model, frames, hide, base, |i, img| {
+        let name = format!("frame_{i:05}.png");
+        crate::safety::save_image(&img, dir.join(&name))?;
+        names.push(name);
+        Ok(())
+    })?;
     let mut c = std::process::Command::new("ffmpeg");
     c.args(["-y", "-loglevel", "error"]);
     if ms.iter().all(|d| *d == ms[0]) {
@@ -198,11 +192,27 @@ pub fn export(model: &Model, path: &str, frames: &[FlipFrame], hide: &[String], 
     let total = ms.iter().map(|d| *d as f64).sum::<f64>() / 1000.0;
     c.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-t"]).arg(format!("{total:.3}")).arg(crate::safety::path_arg(path));
     match crate::helper::run(c, crate::helper::VIDEO) {
-        Ok(o) if o.status.success() => Ok(imgs.len()),
+        Ok(o) if o.status.success() => Ok(n),
         Ok(o) => bail!("ffmpeg couldn't make the video: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("")),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => bail!("ffmpeg {}", e),
         Err(_) => bail!("making a video needs ffmpeg installed (brew install ffmpeg); a GIF needs nothing"),
     }
+}
+
+/// Render the frames one at a time and hand each to `sink` (its index and picture) before the next is drawn, so a long
+/// flipbook never holds more than one picture. The agent's clock is checked before every frame.
+pub fn render_each(model: &Model, frames: &[FlipFrame], hide: &[String], base: &RenderOpts, mut sink: impl FnMut(usize, image::RgbImage) -> Result<()>) -> Result<()> {
+    for (i, f) in frames.iter().enumerate() {
+        crate::deadline::check()?;
+        let m = frame_model(model, hide, f);
+        let cam = render::camera_for(&m, base);
+        // flat figures turn to face this camera, as in a render
+        let turned = m.facing(glam::DVec3::from(cam.eye));
+        let fixed = RenderOpts { camera: Some(cam), ..base.clone() };
+        let img = render::render(turned.as_ref().unwrap_or(&m), &fixed);
+        sink(i, img)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -268,6 +278,47 @@ mod tests {
         let (w, h, f) = gif_frames(&buf).unwrap();
         assert_eq!((w, h), (OUT_SIDE, OUT_SIDE / 4));
         assert_eq!(f[0].delay_ms, 100, "no delay reads as a tenth of a second");
+    }
+
+    #[test]
+    fn frames_reach_the_encoder_one_at_a_time_in_order() {
+        let m = Model::default();
+        let frames: Vec<FlipFrame> = (0..5).map(|_| FlipFrame { show: vec![], delay_ms: None }).collect();
+        let base = RenderOpts { width: 32, height: 24, ..RenderOpts::default() };
+        let mut seen = Vec::new();
+        render_each(&m, &frames, &[], &base, |i, img| {
+            // the sink is handed frame i before frame i + 1 exists
+            assert_eq!(seen.len(), i);
+            assert_eq!((img.width(), img.height()), (32, 24));
+            seen.push(i);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(seen, vec![0, 1, 2, 3, 4]);
+        // an error from the sink stops the run at once
+        let mut n = 0;
+        let r = render_each(&m, &frames, &[], &base, |_, _| {
+            n += 1;
+            if n == 2 { bail!("stop") } else { Ok(()) }
+        });
+        assert!(r.is_err() && n == 2);
+    }
+
+    #[test]
+    fn a_gif_export_writes_every_frame_and_the_limits_still_hold() {
+        let m = Model::default();
+        let dir = std::env::temp_dir().join(format!("sc-flip-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("a.gif");
+        let base = RenderOpts { width: 32, height: 24, ..RenderOpts::default() };
+        let frames: Vec<FlipFrame> = (0..4).map(|_| FlipFrame { show: vec![], delay_ms: Some(50) }).collect();
+        assert_eq!(export(&m, out.to_str().unwrap(), &frames, &[], None, &base).unwrap(), 4);
+        let (_, _, got) = gif_frames(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(got.len(), 4);
+        let many: Vec<FlipFrame> = (0..MAX_EXPORT_FRAMES + 1).map(|_| FlipFrame { show: vec![], delay_ms: None }).collect();
+        assert!(export(&m, out.to_str().unwrap(), &many, &[], None, &base).is_err());
+        assert!(export(&m, dir.join("a.txt").to_str().unwrap(), &frames, &[], None, &base).is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

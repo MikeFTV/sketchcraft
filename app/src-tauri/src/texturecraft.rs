@@ -125,6 +125,18 @@ pub fn prepare(textures: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Clear the way for the model file: whatever is at `<dir>/<stem>.glb` (a link, a file with other names) is removed by
+/// name, never written through, so the export always creates a fresh file. A folder in that place is an error.
+pub fn fresh_glb(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let glb = glb_path(dir, name);
+    match std::fs::symlink_metadata(&glb) {
+        Ok(m) if m.is_dir() => return Err(format!("{} is a folder", glb.display())),
+        Ok(_) => std::fs::remove_file(&glb).map_err(|e| format!("can't replace {}: {e}", glb.display()))?,
+        Err(_) => {}
+    }
+    Ok(glb)
+}
+
 /// `<dir>/<stem>.glb`: where the model is written.
 pub fn glb_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{}.glb", file_stem(name)))
@@ -401,6 +413,34 @@ mod tests {
         assert_eq!(object_dir(t, "../../etc"), PathBuf::from("/m/Textures/etc"));
         assert_eq!(object_dir(t, ""), PathBuf::from("/m/Textures/texture"));
         assert_eq!(glb_path(&object_dir(t, "a/b"), "a/b"), PathBuf::from("/m/Textures/a_b/a_b.glb"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_model_file_is_never_written_through_a_link() {
+        let d = scratch("glbfresh");
+        let dir = prepare(&d.join("Textures"), "Crate").unwrap();
+        let victim = d.join("victim.txt");
+        let victim2 = d.join("victim2.txt");
+        std::fs::write(&victim, b"VICTIM").unwrap();
+        std::fs::write(&victim2, b"VICTIM2").unwrap();
+        // a symlink at the path
+        let glb = glb_path(&dir, "Crate");
+        std::os::unix::fs::symlink(&victim, &glb).unwrap();
+        let p = fresh_glb(&dir, "Crate").unwrap();
+        assert!(std::fs::symlink_metadata(&p).is_err());
+        std::fs::write(&p, b"glTF").unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"VICTIM");
+        // a hardlink at the path
+        std::fs::remove_file(&p).unwrap();
+        std::fs::hard_link(&victim2, &p).unwrap();
+        let p = fresh_glb(&dir, "Crate").unwrap();
+        std::fs::write(&p, b"glTF").unwrap();
+        assert_eq!(std::fs::read(&victim2).unwrap(), b"VICTIM2");
+        // a folder in the way is an error
+        std::fs::remove_file(&p).unwrap();
+        std::fs::create_dir(&p).unwrap();
+        assert!(fresh_glb(&dir, "Crate").is_err());
     }
 
     #[test]

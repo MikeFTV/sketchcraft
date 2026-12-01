@@ -187,3 +187,23 @@ describe("what an export is sent", () => {
     expect(frameTag(4)).toBe("Frame 4");
   });
 });
+
+import { beginPlayback } from "../src/flipbook";
+describe("playing a flipbook", () => {
+  it("is one batch, begun once and ended once, however many frames show", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const end = await beginPlayback(async (c) => {
+      sent.push(c);
+      return c.cmd === "begin_batch" ? { ok: true, batch: 7 } : { ok: true };
+    });
+    expect(sent).toEqual([{ cmd: "begin_batch" }]);
+    await end();
+    expect(sent).toEqual([{ cmd: "begin_batch" }, { cmd: "end_batch", id: 7 }]);
+  });
+  it("ends nothing when no batch was begun", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const end = await beginPlayback(async (c) => (sent.push(c), { ok: false }));
+    await end();
+    expect(sent).toHaveLength(1);
+  });
+});

@@ -46,7 +46,7 @@ import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR,MAX_PERSPECTIVE_NEAR, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
 import { styledEdges, averagedNormals, smoothNormals } from "./viewport/edges";
-import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, textureFor } from "./viewport/materials";
+import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, setGpuMaxTexture, textureFor } from "./viewport/materials";
 import { DEFAULT_TPAINT, decodePixels, Painter, sampleRgba, stroke3DCommand, trisOf, uvAt } from "./texturepaint";
 import { UP, r4, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
 import { DEFAULT_SPLINE_SEGMENTS, segmentCount, splinePoints } from "./curvemath";
@@ -247,6 +247,7 @@ export default function Viewport(props: Props) {
     const el = host.current!;
     // alpha: a matched photo can show through behind the model
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    setGpuMaxTexture(renderer.capabilities.maxTextureSize);
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setClearColor(0xf3f4f8);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;

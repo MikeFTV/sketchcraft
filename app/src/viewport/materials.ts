@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { capCache, fitSize, maxSide, TEXTURE_CACHE_MAX } from "./texturelimits";
 
 /** Back faces pushed out by a few screen pixels: a silhouette outline. */
 export function profileMaterial(color: number, px: number, clip: THREE.Plane[]): THREE.MeshBasicMaterial {
@@ -43,9 +44,35 @@ export function forgetPainted(name: string) {
   painted.delete(name);
 }
 
+let sideLimit = maxSide();
+/** The graphics card's own largest picture side (the renderer's `capabilities.maxTextureSize`). */
+export function setGpuMaxTexture(n: number) {
+  sideLimit = maxSide(n);
+}
+
+/** A picture over the limit is redrawn smaller before it becomes a GPU texture. */
+function fitTexture(t: THREE.Texture) {
+  const img = t.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
+  const w = img?.naturalWidth || img?.width || 0;
+  const h = img?.naturalHeight || img?.height || 0;
+  const f = fitSize(w, h, sideLimit);
+  if (!f.scaled || typeof document === "undefined") return;
+  const c = document.createElement("canvas");
+  c.width = f.w;
+  c.height = f.h;
+  c.getContext("2d")?.drawImage(img as CanvasImageSource, 0, 0, f.w, f.h);
+  t.image = c;
+  t.needsUpdate = true;
+}
+
 export function textureFor(name: string, data: string): THREE.Texture {
   const key = keyOf(name, data);
   let t = textureCache.get(key);
+  if (t) {
+    // used again: it becomes the newest
+    textureCache.delete(key);
+    textureCache.set(key, t);
+  }
   const p = painted.get(name);
   if (p && !t && key !== p.baseKey && Date.now() - p.at < 10000) {
     painted.delete(name);
@@ -53,11 +80,13 @@ export function textureFor(name: string, data: string): THREE.Texture {
     return p.tex;
   }
   if (!t) {
-    t = new THREE.TextureLoader().load(data);
+    t = new THREE.TextureLoader().load(data, fitTexture);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     textureCache.set(key, t);
+    // the oldest go (a texture still in use is made again on the next draw); a stroke's canvas is kept
+    capCache(textureCache, TEXTURE_CACHE_MAX, (v) => v.dispose(), (v) => [...painted.values()].some((p) => p.tex === v));
   }
   return t;
 }

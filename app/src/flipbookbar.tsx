@@ -4,7 +4,7 @@ import { exec, type Reply, type Scene } from "./engine";
 import { pickSave } from "./files";
 import { Sheet, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
-import { boardsOn, changes, currentOf, exportPlan, findFrames, frameTag, gifFps, onionTags, ONION_AFTER, ONION_BEFORE, parseFps, step, traceName, wanted, type FlipFrame, type FlipView } from "./flipbook";
+import { beginPlayback, boardsOn, changes, currentOf, exportPlan, findFrames, frameTag, gifFps, onionTags, ONION_AFTER, ONION_BEFORE, parseFps, step, traceName, wanted, type FlipFrame, type FlipView } from "./flipbook";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 
@@ -105,11 +105,26 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     return queue.current;
   };
 
-  // Play: each frame for its own delay, the whole run in a loop; the model is only shown, nothing is opened
+  // Play: each frame for its own delay, the whole run in a loop; the model is only shown, nothing is opened.
+  // The whole run is one batch (one undo step at most), so watching a flipbook never fills the history.
+  const endPlay = useRef<null | (() => Promise<void>)>(null);
   useEffect(() => {
     if (!playing || !frames.length) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
+    let inflight: Promise<unknown> = Promise.resolve();
+    const begun = beginPlayback(exec);
+    let ended: Promise<void> | null = null;
+    const end = () => {
+      stop = true;
+      clearTimeout(timer);
+      ended ??= (async () => {
+        await inflight;
+        await (await begun)();
+      })();
+      return ended;
+    };
+    endPlay.current = end;
     const tick = async (cur: number) => {
       if (stop) return;
       const v: FlipView = { ...latest.current, cur, before: 0, after: 0 };
@@ -117,12 +132,13 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
       latest.current = { ...latest.current, cur };
       setView((o) => ({ ...o, cur }));
       const f = framesRef.current.find((x) => x.n === cur);
-      timer = setTimeout(() => void tick(step(framesRef.current, cur, 1)), f?.delay ?? 100);
+      if (!stop) timer = setTimeout(() => void (inflight = tick(step(framesRef.current, cur, 1))), f?.delay ?? 100);
     };
-    void tick(latest.current.cur);
+    void begun.then(() => {
+      if (!stop) inflight = tick(latest.current.cur);
+    });
     return () => {
-      stop = true;
-      clearTimeout(timer);
+      void end();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
@@ -164,7 +180,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
         onClick={() => {
           if (playing) {
             setPlaying(false);
-            void go((v) => v);
+            void (endPlay.current?.() ?? Promise.resolve()).then(() => go((v) => v));
           } else setPlaying(true);
         }}
         data-testid="flip-play"

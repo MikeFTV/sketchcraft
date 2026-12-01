@@ -44,12 +44,14 @@ export function blenderState(r: { ok: boolean; found?: unknown; version?: unknow
   };
 }
 
-/** Locate Blender…: ask where it is, remember the answer, and look again. Cancel changes nothing (null). */
-export async function locateBlender(pick: () => Promise<string | null>, reload: () => Promise<BlenderState>): Promise<BlenderState | null> {
-  const picked = await pick();
+/** Locate Blender…: ask where it is and look at that path. It is remembered only once the engine says it works; a
+ *  path that doesn't work is left unsaved (and the one saved before stays). Cancel changes nothing (null). */
+export async function locateBlender(pick: () => Promise<string | null>, check: (path: string) => Promise<BlenderState>): Promise<BlenderState | null> {
+  const picked = pick && (await pick());
   if (!picked?.trim()) return null;
-  saveBlenderPath(picked);
-  return reload();
+  const st = await check(picked.trim());
+  if (st.found) saveBlenderPath(picked);
+  return st;
 }
 
 /** The words for a Blender that can't be used: the engine's own reason when it gave one. */
