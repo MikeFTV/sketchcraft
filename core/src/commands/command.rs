@@ -1065,6 +1065,21 @@ pub enum Command {
         #[serde(default)]
         mode: Option<String>,
     },
+    /// Thicken faces (or every face of a `group`) into a closed solid: the far layer is `distance` away along the
+    /// faces' side (negative: the other way), the same thickness all over a curved surface, with walls along the
+    /// borders. `both_sides`: `distance` in all, half each side.
+    Thicken {
+        #[serde(default)]
+        faces: Vec<Id>,
+        #[serde(default)]
+        group: Option<Id>,
+        distance: f64,
+        #[serde(default)]
+        both_sides: bool,
+    },
+    /// Joint Push/Pull: the faces move `distance` along joined normals (neighbours stay joined), with new faces only
+    /// along the selection's outer border.
+    JointPushpull { faces: Vec<Id>, distance: f64 },
     /// Merge points into one: `ids` are points, or edges and faces for their corners; `at` "center" (default), "first"
     /// or "last". What collapses (faces with no area, edges of no length, doubled edges) is removed.
     MergeVertices {
@@ -1552,6 +1567,8 @@ pub enum Command {
     Weld { edges: Vec<Id> },
     /// Split curves back into separate edges.
     ExplodeCurve { edges: Vec<Id> },
+    /// Bend, taper or twist a selection along an axis (see `deform`).
+    Deform(crate::deform::Spec),
     /// Give one placement of a shared component its own definition.
     MakeUnique { id: Id },
     /// Flip a surface's faces to face the same way as `face`.

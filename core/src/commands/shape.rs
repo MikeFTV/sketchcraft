@@ -28,6 +28,14 @@ impl Engine {
                 };
                 json!({"walls": m.extrude_faces(&faces, distance, individual)?, "faces": faces})
             }
+            Command::Thicken { faces, group, distance, both_sides } => {
+                let r = m.thicken(&faces, group, distance, both_sides)?;
+                json!({"faces": r.faces, "walls": r.walls})
+            }
+            Command::JointPushpull { faces, distance } => {
+                let r = m.joint_push_pull(&faces, distance)?;
+                json!({"faces": r.faces, "walls": r.walls})
+            }
             Command::Inset { faces, distance, depth, individual } => {
                 let (faces, border) = m.inset(&faces, distance, depth, individual)?;
                 json!({"faces": faces, "border": border})
@@ -148,6 +156,7 @@ impl Engine {
                 let groups = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.bevel(&edges, size, segments))?;
                 json!({"groups": groups, "group": groups.first()})
             }
+            Command::Deform(spec) => crate::deform::run(m, spec)?,
             Command::Divide { edge, count } => json!({"points": m.divide(edge, count)?}),
             Command::Slice { id, origin, normal } => {
                 let groups = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.slice(id, v3(origin), v3(normal)))?;

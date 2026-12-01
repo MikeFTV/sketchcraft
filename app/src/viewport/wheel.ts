@@ -40,7 +40,9 @@ export function wheelKind(e: WheelLike, mode: WheelMode, now: number, mem: Wheel
 }
 
 function read(e: WheelLike, mode: WheelMode, now: number, mem: WheelMemory): WheelKind {
-  if (e.ctrlKey) return "pinch"; // macOS reports a pinch as ctrl+wheel; ctrl+wheel on a mouse zooms too
+  // macOS reports a pinch as ctrl+wheel. With the setting on Mouse, or a wheel that steps in lines, Ctrl is a key
+  // held on a mouse (a modifier in Mouse & trackpad settings, #402), not a pinch
+  if (e.ctrlKey && mode !== "mouse" && e.deltaMode === 0) return "pinch";
   if (mode === "mouse") return "mouse";
   if (e.deltaMode !== 0) {
     // lines or pages: a wheel, whatever the setting says

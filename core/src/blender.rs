@@ -16,16 +16,140 @@ use std::sync::{Arc, Mutex};
 /// The script Blender runs; it ships inside the app and is written next to the model each time.
 pub const SCRIPT: &str = include_str!("blender_render.py");
 
-/// Where Blender usually is, newest first where there can be several.
+/// The program a path means: the file itself; or, for a folder (or a Blender.app), the Blender inside it, looking in
+/// the folder and one level down (`Blender\blender-4.2-windows-x64\blender.exe`, newest version first).
+pub fn resolve(p: &Path) -> Option<PathBuf> {
+    if is_program(p) {
+        return Some(p.to_path_buf());
+    }
+    // a Blender.app picked in a file dialog means the program inside it
+    if p.extension().is_some_and(|e| e == "app") {
+        let inner = p.join("Contents/MacOS/Blender");
+        return is_program(&inner).then_some(inner);
+    }
+    if !p.is_dir() {
+        return None;
+    }
+    let inside = |d: &Path| -> Option<PathBuf> {
+        ["blender.exe", "blender", "Blender.app/Contents/MacOS/Blender", "Contents/MacOS/Blender"].iter().map(|n| d.join(n)).find(|c| is_program(c))
+    };
+    if let Some(f) = inside(p) {
+        return Some(f);
+    }
+    let mut subs: Vec<PathBuf> = std::fs::read_dir(p).ok()?.flatten().map(|e| e.path()).filter(|c| c.is_dir()).collect();
+    // "blender-4.5.3-windows-x64" before "blender-4.2.0-windows-x64"
+    subs.sort_by_key(|c| std::cmp::Reverse(version_key(&c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())));
+    subs.iter().find_map(|d| inside(d))
+}
+
+/// A file Blender could be: a plain file, or (Microsoft Store) the zero-size app-execution alias, which `is_file` can
+/// refuse on Windows.
+fn is_program(p: &Path) -> bool {
+    p.is_file() || (cfg!(target_os = "windows") && std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir()))
+}
+
+/// The libraries listed in Steam's `libraryfolders.vdf`: the `"path"` lines (backslashes are doubled in the file).
+pub fn steam_libraries(vdf: &str) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for line in vdf.lines() {
+        let mut q = line.split('"').skip(1).step_by(2);
+        if let (Some(k), Some(v)) = (q.next(), q.next()) {
+            if k.eq_ignore_ascii_case("path") && !v.trim().is_empty() {
+                out.push(PathBuf::from(v.replace("\\\\", "\\")));
+            }
+        }
+    }
+    out
+}
+
+/// Where Steam keeps Blender: `steamapps/common/Blender` in the Steam folder and in each library it lists.
+pub fn steam_candidates(steam_root: &Path) -> Vec<PathBuf> {
+    let mut libs = vec![steam_root.to_path_buf()];
+    if let Ok(vdf) = std::fs::read_to_string(steam_root.join("steamapps/libraryfolders.vdf")) {
+        libs.extend(steam_libraries(&vdf));
+    }
+    let mut out: Vec<PathBuf> = vec![];
+    for l in libs {
+        let c = l.join("steamapps/common/Blender");
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The values in `reg query` output: lines like `    InstallDir    REG_SZ    D:\Blender` or
+/// `    (Default)    REG_SZ    "D:\Blender\blender.exe" "%1"`. A quoted value is the text in the first quotes (a
+/// command line); any other is the whole text. Only text values (`REG_SZ`, `REG_EXPAND_SZ`) count.
+pub fn parse_reg_query(text: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for line in text.lines() {
+        let t = line.trim();
+        for kind in ["REG_EXPAND_SZ", "REG_SZ"] {
+            if let Some(i) = t.find(&format!("    {kind}    ")).or_else(|| t.find(&format!("\t{kind}\t"))) {
+                let name = t[..i].trim().to_string();
+                let v = t[i..].trim_start().strip_prefix(kind).unwrap_or("").trim();
+                let v = match v.strip_prefix('"') {
+                    Some(r) => r.split('"').next().unwrap_or(""),
+                    None => v,
+                };
+                if !v.is_empty() {
+                    out.push((name, v.to_string()));
+                }
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// `reg query KEY [args]` as text (no shell, no window); empty when the key isn't there or this isn't Windows.
+#[cfg(target_os = "windows")]
+fn reg_query(args: &[&str]) -> String {
+    use std::os::windows::process::CommandExt;
+    Command::new("reg").arg("query").args(args).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+}
+#[cfg(not(target_os = "windows"))]
+fn reg_query(_args: &[&str]) -> String {
+    String::new()
+}
+
+/// What Windows' registry says: the program `.blend` files open with, and the Blender Foundation's install keys.
+fn registry_candidates() -> Vec<PathBuf> {
+    let mut out = vec![];
+    // .blend → its ProgID → that ProgID's open command
+    let assoc = parse_reg_query(&reg_query(&["HKCR\\.blend", "/ve"]));
+    for (_, prog) in assoc.iter().take(1) {
+        if prog.contains(['\\', '"']) {
+            continue;
+        }
+        for (_, cmd) in parse_reg_query(&reg_query(&[&format!("HKCR\\{prog}\\shell\\open\\command"), "/ve"])) {
+            out.push(PathBuf::from(cmd));
+        }
+    }
+    for root in ["HKLM", "HKCU"] {
+        for key in ["SOFTWARE\\BlenderFoundation", "SOFTWARE\\WOW6432Node\\BlenderFoundation"] {
+            for (name, v) in parse_reg_query(&reg_query(&[&format!("{root}\\{key}"), "/s"])) {
+                if name.eq_ignore_ascii_case("InstallDir") || name.eq_ignore_ascii_case("Install_Dir") || name == "(Default)" {
+                    out.push(PathBuf::from(v));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Where Blender usually is, newest first where there can be several. Each may be a program or a folder holding one.
 fn candidates() -> Vec<PathBuf> {
     let mut out = vec![];
     if let Some(p) = std::env::var_os("SKETCHCRAFT_BLENDER") {
         out.push(PathBuf::from(p));
     }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
     if cfg!(target_os = "macos") {
         out.push("/Applications/Blender.app/Contents/MacOS/Blender".into());
-        if let Some(h) = std::env::var_os("HOME") {
-            out.push(Path::new(&h).join("Applications/Blender.app/Contents/MacOS/Blender"));
+        if let Some(h) = &home {
+            out.push(h.join("Applications/Blender.app/Contents/MacOS/Blender"));
         }
     } else if cfg!(target_os = "windows") {
         for root in [std::env::var_os("ProgramFiles"), std::env::var_os("ProgramFiles(x86)")].into_iter().flatten() {
@@ -37,9 +161,27 @@ fn candidates() -> Vec<PathBuf> {
                 out.extend(dirs.into_iter().map(|d| d.join("blender.exe")));
             }
         }
+        // Microsoft Store
+        if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+            out.push(Path::new(&l).join("Microsoft/WindowsApps/blender.exe"));
+        }
+        // Steam: its own folder, from the registry or the default, and every library it lists
+        let mut steams: Vec<PathBuf> = parse_reg_query(&reg_query(&["HKCU\\Software\\Valve\\Steam", "/v", "SteamPath"])).into_iter().map(|(_, v)| PathBuf::from(v)).collect();
+        for root in [std::env::var_os("ProgramFiles(x86)"), std::env::var_os("ProgramFiles")].into_iter().flatten() {
+            steams.push(Path::new(&root).join("Steam"));
+        }
+        for s in steams {
+            out.extend(steam_candidates(&s));
+        }
+        out.extend(registry_candidates());
     } else {
         for d in ["/usr/bin/blender", "/usr/local/bin/blender", "/snap/bin/blender", "/var/lib/flatpak/exports/bin/org.blender.Blender"] {
             out.push(d.into());
+        }
+        if let Some(h) = &home {
+            out.push(h.join(".local/share/flatpak/exports/bin/org.blender.Blender"));
+            out.push(h.join(".local/bin/blender"));
+            out.push(h.join("blender"));
         }
     }
     // on the PATH
@@ -55,15 +197,32 @@ fn version_key(s: &str) -> Vec<u32> {
     s.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect()
 }
 
-/// The Blender to use: the one given (it must exist), else the first found in the usual places.
+/// The Blender to use: the one given (a program, or a folder with one in it; it must exist), else the first found in
+/// the usual places.
 pub fn find(given: Option<&str>) -> Option<PathBuf> {
-    if let Some(g) = given.filter(|g| !g.trim().is_empty()) {
-        let p = PathBuf::from(g.trim());
-        // a Blender.app picked in a file dialog means the program inside it
-        let p = if p.extension().is_some_and(|e| e == "app") { p.join("Contents/MacOS/Blender") } else { p };
-        return p.is_file().then_some(p);
+    if let Some(g) = given.map(|g| g.trim().trim_matches('"')).filter(|g| !g.is_empty()) {
+        return resolve(Path::new(g));
     }
-    candidates().into_iter().find(|p| p.is_file())
+    candidates().iter().find_map(|c| resolve(c))
+}
+
+/// The words for a Blender that wasn't found: where it was looked for, and how to point SketchCraft at it.
+pub fn not_found_message(given: Option<&str>) -> String {
+    match given.map(str::trim).filter(|g| !g.is_empty()) {
+        Some(g) => format!("There's no Blender at {g}. Pick blender.exe (or the Blender program), or the folder it's in."),
+        None => "Blender isn't installed where SketchCraft looks. Get it free from blender.org/download, or use Locate Blender… in the Render window to point SketchCraft at it.".into(),
+    }
+}
+
+/// An error as one short plain line: control characters and runs of spaces gone, cut at `max` characters.
+pub fn clean_error(s: &str, max: usize) -> String {
+    let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let one: String = one.chars().filter(|c| !c.is_control()).collect();
+    if one.chars().count() > max {
+        format!("{}…", one.chars().take(max).collect::<String>().trim_end())
+    } else {
+        one
+    }
 }
 
 /// How far a render got.
@@ -265,13 +424,150 @@ impl Job {
     }
 }
 
-/// Blender's version line ("Blender 4.5.3 LTS"), or why it can't be run.
+/// Blender's version line ("Blender 4.5.3 LTS"), or why it can't be run (the real reason, as one line).
 pub fn version(blender: &Path) -> Result<String> {
-    let out = Command::new(blender).arg("--version").stdin(Stdio::null()).output().with_context(|| format!("couldn't run {}", blender.display()))?;
+    let out = Command::new(blender).arg("--version").stdin(Stdio::null()).output().map_err(|e| anyhow!("{}", clean_error(&format!("couldn't run {}: {e}", blender.display()), 300)))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let first = text.lines().find(|l| l.trim_start().starts_with("Blender")).unwrap_or("").trim().to_string();
     if first.is_empty() {
-        bail!("{} doesn't look like Blender", blender.display());
+        let said = String::from_utf8_lossy(&out.stderr);
+        let said = said.lines().chain(text.lines()).map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        let why = if said.is_empty() { format!("it ended with {}", out.status) } else { format!("it said: {said}") };
+        bail!("{}", clean_error(&format!("{} doesn't look like Blender ({why})", blender.display()), 300));
     }
     Ok(first)
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    fn tree(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sk-blender-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn touch(p: &Path) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    }
+
+    #[test]
+    fn a_file_is_itself() {
+        let d = tree("file");
+        touch(&d.join("blender.exe"));
+        assert_eq!(find(Some(d.join("blender.exe").to_str().unwrap())), Some(d.join("blender.exe")));
+        // quotes pasted around the path are fine
+        assert_eq!(find(Some(&format!("\"{}\"", d.join("blender.exe").display()))), Some(d.join("blender.exe")));
+        assert_eq!(find(Some(d.join("nope.exe").to_str().unwrap())), None);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_folder_means_the_blender_in_it() {
+        let d = tree("folder");
+        touch(&d.join("Blender/blender.exe"));
+        assert_eq!(find(Some(d.join("Blender").to_str().unwrap())), Some(d.join("Blender/blender.exe")));
+        // an empty folder has none
+        std::fs::create_dir_all(d.join("Empty")).unwrap();
+        assert_eq!(find(Some(d.join("Empty").to_str().unwrap())), None);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_folder_looks_one_level_down_newest_first() {
+        let d = tree("down");
+        touch(&d.join("Blender/blender-4.2.0-windows-x64/blender.exe"));
+        touch(&d.join("Blender/blender-4.10.1-windows-x64/blender.exe"));
+        assert_eq!(resolve(&d.join("Blender")), Some(d.join("Blender/blender-4.10.1-windows-x64/blender.exe")));
+        // but not two levels
+        touch(&d.join("Deep/a/b/blender.exe"));
+        assert_eq!(resolve(&d.join("Deep")), None);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn app_bundles_and_folders_holding_one() {
+        let d = tree("app");
+        touch(&d.join("Blender.app/Contents/MacOS/Blender"));
+        assert_eq!(resolve(&d.join("Blender.app")), Some(d.join("Blender.app/Contents/MacOS/Blender")));
+        // the folder with the .app in it (Applications, say)
+        assert_eq!(resolve(&d), Some(d.join("Blender.app/Contents/MacOS/Blender")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn steam_libraries_from_the_vdf() {
+        let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t\t\"label\"\t\t\"\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"365670\"\t\t\"1234\"\n\t\t}\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}";
+        assert_eq!(steam_libraries(vdf), vec![PathBuf::from(r"C:\Program Files (x86)\Steam"), PathBuf::from(r"D:\SteamLibrary")]);
+        assert!(steam_libraries("").is_empty());
+    }
+
+    #[test]
+    fn steam_candidates_include_other_libraries() {
+        let d = tree("steam");
+        let lib = d.join("Games/SteamLibrary");
+        touch(&lib.join("steamapps/common/Blender/blender.exe"));
+        let steam = d.join("Steam");
+        std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+        let esc = |p: &Path| p.display().to_string().replace('\\', "\\\\");
+        let vdf = format!("\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}", esc(&steam), esc(&lib));
+        std::fs::write(steam.join("steamapps/libraryfolders.vdf"), vdf).unwrap();
+        let c = steam_candidates(&steam);
+        assert_eq!(c.len(), 2, "no duplicate for the default library: {c:?}");
+        assert_eq!(c.iter().find_map(|p| resolve(p)), Some(lib.join("steamapps/common/Blender/blender.exe")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_store_alias_counts_as_a_program() {
+        let d = tree("store");
+        touch(&d.join("Microsoft/WindowsApps/blender.exe"));
+        assert_eq!(resolve(&d.join("Microsoft/WindowsApps/blender.exe")), Some(d.join("Microsoft/WindowsApps/blender.exe")));
+        // the WindowsApps folder itself holds it too
+        assert_eq!(resolve(&d.join("Microsoft/WindowsApps")), Some(d.join("Microsoft/WindowsApps/blender.exe")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn reg_query_output() {
+        let text = "\r\nHKEY_CLASSES_ROOT\\blendfile\\shell\\open\\command\r\n    (Default)    REG_SZ    \"D:\\Tools\\Blender\\blender-launcher.exe\" \"%1\"\r\n\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\BlenderFoundation\r\n    InstallDir    REG_SZ    D:\\Blender Foundation\\Blender 4.2\\\r\n    Version    REG_DWORD    0x4\r\n    Path    REG_EXPAND_SZ    %ProgramFiles%\\Blender\r\n";
+        let v = parse_reg_query(text);
+        assert_eq!(v[0], ("(Default)".to_string(), r"D:\Tools\Blender\blender-launcher.exe".to_string()));
+        assert_eq!(v[1], ("InstallDir".to_string(), "D:\\Blender Foundation\\Blender 4.2\\".to_string()));
+        assert_eq!(v.len(), 3, "the DWORD isn't a path: {v:?}");
+        assert!(parse_reg_query("ERROR: The system was unable to find the specified registry key or value.").is_empty());
+    }
+
+    #[test]
+    fn errors_are_one_clean_line() {
+        assert_eq!(clean_error("  a\r\n\tb   c\u{0}\n", 50), "a b c");
+        assert_eq!(clean_error(&"x".repeat(400), 10), format!("{}…", "x".repeat(10)));
+    }
+
+    #[test]
+    fn not_found_words() {
+        assert!(not_found_message(None).contains("Locate Blender"));
+        assert!(not_found_message(Some("D:\\nope")).contains("D:\\nope"));
+    }
+
+    #[test]
+    fn version_says_why_not() {
+        let d = tree("ver");
+        let e = version(&d.join("missing.exe")).unwrap_err().to_string();
+        assert!(e.contains("missing.exe") && !e.contains('\n'), "{e}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let f = d.join("fake");
+            std::fs::write(&f, "#!/bin/sh\necho 'not a real program' >&2\n").unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let e = version(&f).unwrap_err().to_string();
+            assert!(e.contains("doesn't look like Blender") && e.contains("not a real program"), "{e}");
+            std::fs::write(&f, "#!/bin/sh\necho 'Blender 4.2.1 LTS'\n").unwrap();
+            assert_eq!(version(&f).unwrap(), "Blender 4.2.1 LTS");
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
 }
