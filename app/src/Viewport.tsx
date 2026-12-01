@@ -56,8 +56,10 @@ import { isMac, isTypingTarget } from "./keymap";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
 import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint, Props, Op, LabelSpec, Last, WallPlan, RoomPreview, RoomRow, TPaintRun } from "./viewport/types";
-import { newWheelMemory, notch, wheelKind } from "./viewport/wheel";
+import { stairRailingFields } from "./assemblies";
+import { newWheelMemory, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
+import { buttonAction, defaultPrefs, dragFor, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
 import { areaText, dragLabel, fillRects, gridStep, centreCorners, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
 
 /** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
@@ -304,8 +306,9 @@ export default function Viewport(props: Props) {
     let lastDown = { x: 0, y: 0 };
     window.addEventListener("pointerdown", (e) => (lastDown = { x: e.clientX, y: e.clientY }), true);
 
-    // Trackpad: two-finger swipe orbits, Shift+swipe pans, pinch zooms toward the cursor.
-    // Mouse wheel: zooms toward the cursor. Which is which: viewport/wheel.ts (#232).
+    // What a wheel event does (zoom, orbit or pan) comes from Mouse & trackpad settings (viewport/mouseprefs.ts, #402):
+    // by default a mouse wheel zooms, a trackpad swipe orbits (Shift pans) and a pinch zooms, toward the cursor.
+    // Which device sent it: viewport/wheel.ts (#232).
     const wheelMem = newWheelMemory(readWheelSeen());
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -313,31 +316,43 @@ export default function Viewport(props: Props) {
       if (!T) return;
       const cam = T.camera;
       const target = T.controls.target;
+      const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
       const sureBefore = wheelMem.sure;
-      const kind = wheelKind(e, live.current.wheelMode ?? "auto", performance.now(), wheelMem);
+      const kind = wheelKind(e, prefs.device, performance.now(), wheelMem);
       if (wheelMem.sure !== sureBefore && wheelMem.sure) {
         try {
           localStorage.setItem(WHEEL_SEEN_KEY, wheelMem.sure);
         } catch {}
       }
-      const pinch = kind === "pinch";
-      const trackpad = kind === "trackpad";
-      if (trackpad && e.shiftKey) {
-        // pan
+      const g = wheelGesture(e, kind, prefs);
+      if (!g) return;
+      if (g.type === "orbit" && live.current.onMouseHint) {
+        let seen = true;
+        try {
+          seen = localStorage.getItem(HINT_KEY) != null;
+        } catch {}
+        if (shouldShowHint({ prefs, kind, gesture: g, seen, touchOnly: touchOnly() })) {
+          try {
+            localStorage.setItem(HINT_KEY, "1");
+          } catch {}
+          live.current.onMouseHint();
+        }
+      }
+      if (g.type === "pan") {
         const dist = cam.position.distanceTo(target);
         const k = dist * 0.0016;
         const right = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 0);
         const up = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 1);
-        const d = right.multiplyScalar(e.deltaX * k).add(up.multiplyScalar(-e.deltaY * k));
+        const d = right.multiplyScalar(g.dx * k).add(up.multiplyScalar(-g.dy * k));
         cam.position.add(d);
         target.add(d);
-      } else if (trackpad) {
+      } else if (g.type === "orbit") {
         // orbit around the target, Z up
         const before = cam.quaternion.clone();
         const off = cam.position.clone().sub(target);
         const r = off.length();
-        const az = Math.atan2(off.y, off.x) - e.deltaX * 0.006;
-        let el = Math.asin(THREE.MathUtils.clamp(off.z / r, -1, 1)) + e.deltaY * 0.006;
+        const az = Math.atan2(off.y, off.x) - g.dx * 0.006;
+        let el = Math.asin(THREE.MathUtils.clamp(off.z / r, -1, 1)) + g.dy * 0.006;
         el = THREE.MathUtils.clamp(el, -1.5, 1.5);
         cam.position.set(target.x + r * Math.cos(el) * Math.cos(az), target.y + r * Math.cos(el) * Math.sin(az), target.z + r * Math.sin(el));
         cam.lookAt(target);
@@ -351,15 +366,17 @@ export default function Viewport(props: Props) {
           target.add(d);
         }
       } else {
-        // zoom toward what's under the cursor
-        const f = Math.exp(pinch ? e.deltaY * 0.012 : notch(e) * 0.12);
+        // zoom toward what's under the cursor (or the view's centre, if that is switched off)
+        const f = Math.exp(g.amount);
         const rc = new THREE.Raycaster();
         const rect = viewRect();
-        rc.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), cam);
-        const focus = rc.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()).negate(), target), new THREE.Vector3()) ?? target.clone();
+        const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        rc.setFromCamera(new THREE.Vector2(ndcX, ndcY), cam);
+        const focus = !prefs.zoomToCursor ? target.clone() : rc.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()).negate(), target), new THREE.Vector3()) ?? target.clone();
         if (cam === T.ortho) {
           // toward the cursor too: the point under it stays put
-          const ndc = new THREE.Vector3(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1, 0);
+          const ndc = new THREE.Vector3(prefs.zoomToCursor ? ndcX : 0, prefs.zoomToCursor ? ndcY : 0, 0);
           const before = ndc.clone().unproject(T.ortho);
           T.ortho.zoom = THREE.MathUtils.clamp(T.ortho.zoom / f, 0.02, 200);
           T.ortho.updateProjectionMatrix();
@@ -378,6 +395,21 @@ export default function Viewport(props: Props) {
       syncPerspectiveNear(T.camera.position.distanceTo(T.controls.target));
     };
     renderer.domElement.addEventListener("wheel", wheel, { passive: false });
+    // the middle and right buttons do what Mouse & trackpad settings say, with or without Shift (#402)
+    renderer.domElement.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.pointerType !== "mouse" || (e.button !== 1 && e.button !== 2)) return;
+        const prefs = live.current.mousePrefs;
+        if (!prefs) return;
+        const keyDown = e.shiftKey || e.ctrlKey || e.metaKey; // OrbitControls swaps rotate and pan while one is down
+        const m = dragFor(buttonAction(prefs, e.button, e.shiftKey), keyDown);
+        const to = m === "rotate" ? THREE.MOUSE.ROTATE : m === "pan" ? THREE.MOUSE.PAN : (null as unknown as THREE.MOUSE);
+        if (e.button === 1) controls.mouseButtons.MIDDLE = to;
+        else controls.mouseButtons.RIGHT = to;
+      },
+      true,
+    );
     // double-click the wheel (middle button): centre the view on the point clicked, keeping the angle (SketchUp)
     renderer.domElement.addEventListener("auxclick", (e) => {
       if (e.button !== 1 || e.detail !== 2) return;
@@ -1570,6 +1602,7 @@ export default function Viewport(props: Props) {
       MIDDLE: THREE.MOUSE.ROTATE,
       RIGHT: THREE.MOUSE.PAN,
     };
+    // (a press of the middle or right button sets these again for the keys held and the settings: see "pointerdown" by the wheel handler)
     T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH) as typeof T.controls.touches;
   }
 
@@ -3248,7 +3281,11 @@ export default function Viewport(props: Props) {
     if (Math.abs(op.d) < 1e-3) return;
     const d = r4(op.d);
     if (op.faces) {
-      await run({ cmd: "extrude_faces", faces: op.faces, distance: d, mode: op.individual ? "individual" : "region" });
+      // Option (several faces picked): joint push/pull, along joined normals so the seams stay joined
+      if (op.joint) {
+        const r = await run({ cmd: "joint_pushpull", faces: op.faces, distance: d });
+        if (r.ok) live.current.onToast(tl("joint.done").replace("{n}", () => String(op.faces!.length)).replace("{d}", () => fmt(d)));
+      } else await run({ cmd: "extrude_faces", faces: op.faces, distance: d, mode: op.individual ? "individual" : "region" });
       return;
     }
     if (op.keep && d > 0) {
@@ -4358,9 +4395,10 @@ export default function Viewport(props: Props) {
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
       if (!h?.face) return;
-      // a face among several picked ones: they all go (#315); as one block, or with Shift each along its own normal
+      // a face among several picked ones: they all go (#315); as one block, with Shift each along its own normal, with Option
+      // joined along shared normals (#28)
       const several = sel.faces.length > 1 && sel.faces.includes(h.face.id);
-      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: !several && (e.altKey || e.ctrlKey), ...(several ? { faces: [...sel.faces], individual: e.shiftKey } : {}) };
+      st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: !several && (e.altKey || e.ctrlKey), ...(several ? { faces: [...sel.faces], individual: e.shiftKey && !e.altKey, joint: e.altKey } : {}) };
       el.setPointerCapture(e.pointerId);
       return;
     };
@@ -4587,7 +4625,7 @@ export default function Viewport(props: Props) {
         st.current.op = null;
         clearPreview();
         const b = L.build;
-        const r = await run({ cmd: "stairs", at: arr(op.at), rise: b.stairRise, width: b.stairWidth, direction: r4(THREE.MathUtils.radToDeg(Math.atan2(d.y, d.x))) });
+        const r = await run({ cmd: "stairs", at: arr(op.at), rise: b.stairRise, width: b.stairWidth, direction: r4(THREE.MathUtils.radToDeg(Math.atan2(d.y, d.x))), ...stairRailingFields(b) });
         if (r.ok) L.onToast(tl("vp.risers").replace("{n}", () => String(String(r.risers))).replace("{h}", () => String(fmt(r.riser_height as number))));
         return;
       }

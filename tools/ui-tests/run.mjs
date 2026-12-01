@@ -36,6 +36,7 @@ const SUITES = [
   ['sheet-tables', 'tools/ui-tests/sheet-tables.mjs', 300],
   ['subdivide', 'tools/ui-tests/subdivide.mjs', 300],
   ['wall-pull', 'tools/ui-tests/wall-pull.mjs', 300],
+  ['assemblies', 'tools/ui-tests/assemblies.mjs', 300],
   ['room-mode', 'tools/ui-tests/room-mode.mjs', 300],
   ['fixtures', 'tools/ui-tests/fixtures.mjs', 300],
   ['texturing-set', 'tools/ui-tests/texturing-set.mjs', 300],

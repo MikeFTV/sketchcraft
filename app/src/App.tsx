@@ -41,12 +41,15 @@ import { Textures } from "./materialspanel";
 import { Views } from "./views";
 import { EMPTY, isEmpty, selIds, type Sel } from "./selection";
 import { formatLength, parseLength, UNIT_OPTIONS } from "./units";
+import { parseThickness, thickenCommand, thickenTargets } from "./thicken";
 import { pickSave, rememberedFile, rememberFile } from "./files";
 import { recentFiles } from "./recent";
 import Viewport, { type Backdrop, type BuildSettings, type FaceStyle, type Styles, type Tool, type ViewportApi } from "./Viewport";
 import { MatchPhoto, type PhotoMatch } from "./matchphoto";
 import { prepareImage } from "./textures";
 import { savedSettings, store } from "./skins";
+import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary } from "./assemblies";
+import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
 import { AiPanel } from "./aibox";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
@@ -68,7 +71,8 @@ import { usePlugins } from "./useplugins";
 import { MenuBar, type PluginEntry } from "./menubar";
 import { MENUS } from "./menumodel";
 import type { WheelMode } from "./viewport/wheel";
-import { readWheelMode, WHEEL_MODE_KEY } from "./viewport/wheelpref";
+import { loadPrefs, savePrefs, type MousePrefs } from "./viewport/mouseprefs";
+import { MouseDialog } from "./mousedialog";
 import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
@@ -92,6 +96,7 @@ import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
 import { flattenCommand, flattenHeight, flattenSummary, flattenTargets, makeFacesCommand, makeFacesSummary } from "./smalltools";
 import { PrintCheckDialog } from "./printcheckdialog";
+import { DeformDialog } from "./deformdialog";
 import { CutPlanDialog } from "./cutplandialog";
 import { RoundCornerDialog } from "./roundcornerdialog";
 import { canRound } from "./roundcorner";
@@ -112,6 +117,16 @@ const DEFAULT_BUILD: BuildSettings = {
   wallHeight: 2.7,
   stairWidth: 1.0,
   stairRise: 2.7,
+  stairRailing: "none",
+  railHeight: 0.9,
+  railPostSpacing: 1.2,
+  railBalSpacing: 0.12,
+  railPostSize: 0.06,
+  railBalSize: 0.025,
+  railProfile: "round_handrail",
+  railBottom: false,
+  sweepProfile: "base_trim",
+  sweepScale: 1,
   roofKind: "gable",
   roofPitch: 30,
   roofOverhang: 0.4,
@@ -132,7 +147,7 @@ const DEFAULT_BUILD: BuildSettings = {
 };
 
 function loadBuild(): BuildSettings {
-  return savedSettings("sketchcraft.build", DEFAULT_BUILD, { roofKind: ["gable", "hip", "shed"], roomOpening: ["door", "window"] });
+  return savedSettings("sketchcraft.build", DEFAULT_BUILD, { roofKind: ["gable", "hip", "shed"], roomOpening: ["door", "window"], stairRailing: ["none", "left", "right", "both"], railProfile: [...PROFILE_IDS], sweepProfile: [...PROFILE_IDS] });
 }
 
 /** The cut's height for a floor-plan cut: type one (4', 14', 1.2 m) to move it. */
@@ -263,6 +278,7 @@ function ModelingApp() {
   const [showWelcome, setShowWelcome] = useState(() => welcomeAtStart());
   const [showAbout, setShowAbout] = useState(false);
   const [showPrintCheck, setShowPrintCheck] = useState(false);
+  const [showDeform, setShowDeform] = useState(false);
   const [showCutPlan, setShowCutPlan] = useState(false);
   const [showRoundCorner, setShowRoundCorner] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
@@ -285,13 +301,26 @@ function ModelingApp() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [showPlugins, setShowPlugins] = useState(false);
   // who stands at the origin of a new model, for scale
-  const [wheelMode, setWheelModeRaw] = useState<WheelMode>(readWheelMode);
-  const setWheelMode = (m: WheelMode) => {
-    setWheelModeRaw(m);
+  // Mouse & trackpad settings (#402); View › Scroll wheel › Auto, Mouse, Trackpad is their `device`
+  const [mousePrefs, setMousePrefsRaw] = useState<MousePrefs>(() =>
+    loadPrefs((k) => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const setMousePrefs = (p: MousePrefs) => {
+    setMousePrefsRaw(p);
     try {
-      localStorage.setItem(WHEEL_MODE_KEY, m);
+      savePrefs(p, (k, v) => localStorage.setItem(k, v));
     } catch {}
   };
+  const wheelMode = mousePrefs.device;
+  const setWheelMode = (m: WheelMode) => setMousePrefs({ ...mousePrefs, device: m });
+  const [showMouse, setShowMouse] = useState(false);
+  const [mouseHint, setMouseHint] = useState(false);
   const [figure, setFigureRaw] = useState<FigureChoice>(() => readFigure());
   const setFigure = (f: FigureChoice) => {
     setFigureRaw(f);
@@ -369,7 +398,8 @@ function ModelingApp() {
     // characters, and a sane length
     const text = cleanText(raw, 600);
     setToast({ text, bad, undo });
-    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad && text.length > 120 ? 9000 : 3600);
+    // an error stays long enough to read (and goes when clicked); a plain note goes quickly
+    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
   const refresh = useCallback(async () => setScene(await loadScene()), []);
@@ -519,6 +549,17 @@ function ModelingApp() {
   };
   // Round corner: edges or faces picked, then radius, segments and mode
   const askRoundCorner = () => (canRound(sel) ? setShowRoundCorner(true) : say(tr("round.pick"), true));
+  // Railing and Profile sweep (#30): along the picked edges, with the settings in the Arch panel; each keeps its settings
+  const askRailing = async () => {
+    if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
+    const r = await run(railingCommand(build, sel.edges));
+    if (r.ok) say(railingSummary(r, tr), false, true);
+  };
+  const askSweep = async () => {
+    if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
+    const r = await run(sweepCommand(build, sel.edges));
+    if (r.ok) say(sweepSummary(build, tr), false, true);
+  };
   // Joinery: two boards picked (click one, Shift-click the other), then a small prompt for the sizes
   const askJoint = (kind: JointKind) => {
     const boards = jointBoards(sel);
@@ -537,6 +578,21 @@ function ModelingApp() {
     if (!r.ok) return;
     const said = flattenSummary(r, formatLength(z, units), tr);
     say(said.text, said.bad, !r.unchanged);
+  };
+  // Thicken: the picked faces (or the picked group's) become a closed solid of one thickness; one undo step
+  const askThicken = async () => {
+    if (!thickenTargets(sel)) return say(tr("thicken.none"), true);
+    const units = scene?.units || "m";
+    const raw = await ask(tr("thicken.ask"), formatLength(0.1, units), tr("thicken.hint"), "thicken.ask");
+    const t = parseThickness(raw, tr("thicken.bothWord"), (text) => parseLength(text, units));
+    if (raw == null) return;
+    if (!t) return say(tr("thicken.bad"), true);
+    const cmd = thickenCommand(sel, t.distance, t.both);
+    if (!cmd) return;
+    const r = await run(cmd);
+    if (!r.ok) return;
+    const n = ((r.faces as number[]) ?? []).length;
+    say(tr("thicken.done").replace("{n}", () => String(n)).replace("{d}", () => formatLength(Math.abs(t.distance), units)), false, true);
   };
   const askExportTexture = () => {
     const name = scene ? paintMaterialOf(scene, sel) ?? scene.materials.find((m) => m.texture && m.name.startsWith("Paint "))?.name ?? null : null;
@@ -856,6 +912,7 @@ function ModelingApp() {
       },
       { id: "help.shortcuts", label: tr("menu.shortcuts"), hint: tr("menu.help"), run: () => setShowKeys(true) },
       { label: tr("palette.customizeKeys"), hint: hn("menu.help", "palette.d.keyEditor"), run: () => setShowKeyEditor(true) },
+      { id: "view.mouse", label: tr("mouse.title"), hint: hn("menu.view", "palette.d.mouse"), run: () => setShowMouse(true) },
       { label: tr("palette.mouse3d"), hint: hn("menu.window", "palette.d.spacemouse"), run: () => setShowSpaceMouse(true) },
       { id: "help.search", label: tr("palette.label"), hint: tr("menu.help"), run: () => setShowPalette(true) },
       ...(inTauri ? [{ label: tr("menu.updates"), hint: tr("menu.help"), run: checkForUpdatesNow }] : []),
@@ -897,8 +954,11 @@ function ModelingApp() {
       { id: "tools.newpainttexture", label: tr("menu.newPaintTexture"), hint: hn("menu.tools", "palette.d.newPaint"), run: askNewPaintTexture },
       { id: "file.exporttexture", label: tr("menu.exportTexture"), hint: hn("menu.file", "palette.d.exportTexture"), run: askExportTexture },
       { id: "tools.fixmodel", label: tr("menu.fixModel"), hint: hn("menu.tools", "palette.d.fix"), run: () => void askFixModel(false) },
+      { id: "tools.railing", label: tr("menu.railing"), hint: hn("menu.tools", "palette.d.railing"), run: () => void askRailing() },
+      { id: "tools.profilesweep", label: tr("menu.profileSweep"), hint: hn("menu.tools", "palette.d.profileSweep"), run: () => void askSweep() },
       { id: "tools.makefaces", label: tr("menu.makeFaces"), hint: hn("menu.tools", "palette.d.makeFaces"), run: () => void askMakeFaces() },
       { id: "tools.flatten", label: tr("menu.flatten"), hint: hn("menu.tools", "palette.d.flatten"), run: () => void askFlatten() },
+      { id: "tools.thicken", label: tr("menu.thicken"), hint: hn("menu.tools", "palette.d.thicken"), run: () => void askThicken() },
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
       { id: "tools.cutplan", label: tr("menu.cutPlan"), hint: hn("menu.tools", "palette.d.cutPlan"), run: () => setShowCutPlan(true) },
       { id: "tools.roundcorner", label: tr("menu.roundCorner"), hint: hn("menu.tools", "palette.d.roundCorner"), run: askRoundCorner },
@@ -906,6 +966,7 @@ function ModelingApp() {
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
       { id: "tools.tenon", label: tr("menu.tenon"), hint: hn("menu.tools", "menu.joinery", "palette.d.tenon"), run: () => askJoint("tenon") },
       { id: "tools.printcheck", label: tr("menu.printCheck"), hint: hn("menu.tools", "palette.d.printCheck"), run: () => setShowPrintCheck(true) },
+      { id: "tools.deform", label: tr("menu.deform"), hint: hn("menu.tools", "palette.d.deform"), run: () => setShowDeform(true) },
       { id: "tools.uveditor", label: tr("tp.uv"), hint: hn("menu.tools", "palette.d.uv"), run: askUv },
       { id: "tools.projecttexture", label: tr("menu.projectTexture"), hint: hn("menu.tools", "palette.d.project"), run: askProjection },
       { label: tr("context.subdivide"), hint: `${tr("menu.tools")} · ${tr("palette.d.subdivide").replace("{how}", () => String(tr("app.subdHow")))}`, run: askSubdivide },
@@ -1059,18 +1120,23 @@ function ModelingApp() {
       fixModel: () => void askFixModel(false),
       checkModel: () => void askFixModel(true),
       printCheck: () => setShowPrintCheck(true),
+      deform: () => setShowDeform(true),
       cutPlan: () => setShowCutPlan(true),
       roundCorner: askRoundCorner,
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
       tenon: () => askJoint("tenon"),
       makeFaces: () => void askMakeFaces(),
+      railing: () => void askRailing(),
+      profileSweep: () => void askSweep(),
       flatten: () => void askFlatten(),
+      thicken: () => void askThicken(),
       plugins: () => (reloadPlugins(), setShowPlugins(true)),
       themes: () => setShowSkins(true),
       keys: () => setShowKeys(true),
       keyEditor: () => setShowKeyEditor(true),
       spaceMouse: () => setShowSpaceMouse(true),
+      mouseSettings: () => setShowMouse(true),
       palette: () => setShowPalette(true),
       learn: () => setShowLearn(true),
       welcome: () => setShowWelcome(true),
@@ -1375,6 +1441,7 @@ function ModelingApp() {
                 {archBuild("stairs")}
                 {archBuild("roof")}
                 {archBuild("column")}
+                <AssemblyOptions build={build} setBuild={setBuild} units={scene.units || "m"} onRailing={() => void askRailing()} onSweep={() => void askSweep()} />
               </>
             }
             dimensions={
@@ -1676,6 +1743,8 @@ function ModelingApp() {
           typedDraft={typed}
           onTypedUsed={() => setTyped("")}
           wheelMode={wheelMode}
+          mousePrefs={mousePrefs}
+          onMouseHint={() => setMouseHint(true)}
           pluginTool={
             tool === "plugin" && pluginTool
               ? { ...pluginTool, move: (at) => toolSession.current?.move(at), click: (at) => toolSession.current?.click(at) }
@@ -1976,7 +2045,7 @@ function ModelingApp() {
         {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
         {toast && (
-          <div className={`toast ${toast.bad ? "bad" : ""}`}>
+          <div className={`toast ${toast.bad ? "bad" : ""}`} role={toast.bad ? "alert" : "status"} title={toast.bad && !toast.undo ? tr("app.toastDismiss") : undefined} onClick={toast.bad && !toast.undo ? () => setToast(null) : undefined}>
             {toast.text}
             {toast.undo && (
               <button className="toast-undo" onClick={() => (setToast(null), void run({ cmd: "undo" }))}>
@@ -2029,10 +2098,23 @@ function ModelingApp() {
             onClose={() => setShowPrintCheck(false)}
           />
         )}
+        {showDeform && <DeformDialog sel={sel} run={run} onSay={say} onClose={() => setShowDeform(false)} />}
         {importReport && <ImportReportDialog report={importReport} onClose={() => setImportReport(null)} />}
         {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}
         {showKeyEditor && <ShortcutEditor onClose={() => setShowKeyEditor(false)} />}
+        {showMouse && <MouseDialog prefs={mousePrefs} onChange={setMousePrefs} onClose={() => setShowMouse(false)} />}
+        {mouseHint && (
+          <div className="mouse-hint" role="status">
+            <span>{tr("mouse.hint")}</span>
+            <button className="btn small" onClick={() => (setMouseHint(false), setShowMouse(true))}>
+              {tr("mouse.hint.open")}
+            </button>
+            <button className="btn small ghost" aria-label={tr("mouse.hint.dismiss")} onClick={() => setMouseHint(false)}>
+              ×
+            </button>
+          </div>
+        )}
         {showSpaceMouse && <SpaceMouseDialog onClose={() => setShowSpaceMouse(false)} />}
         {showPalette && <CommandPalette commands={commands()} onClose={() => setShowPalette(false)} />}
         {showLocation && (

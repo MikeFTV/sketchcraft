@@ -97,7 +97,7 @@ Sprints 5 to 10 come from research into what SketchUp users complain about most 
 ## Sprint 5: makers (from 2026-11-17)
 
 Quick wins for woodworkers and 3D printing, the people most likely to switch. Built ahead of the Compatibility
-work and shipping in **0.3.10**. Tracked on GitHub as the **0.4.1 — Makers** milestone (#22–#25).
+work and shipping in **0.3.10**. Tracked on GitHub as the Makers milestone (#22–#25).
 
 | # | Feature | Asked by | Added | Status | Completed |
 | - | ------- | -------- | ----- | ------ | --------- |
@@ -117,7 +117,7 @@ Requests and reports that came in on GitHub while 0.3.9 and 0.3.10 were being bu
 | 2 | **Simplified Chinese** (#126) | 652436962 (GitHub, contributed it) | 2026-11-20 | done (in 0.3.10) | 2026-11-23 |
 | 3 | **Italian** (#75) | Kad26 (GitHub, contributed it) | 2026-11-18 | done | 2026-11-21 |
 | 4 | **Linux on arm64** (#160) | batoceragaming (GitHub) | 2026-11-23 | done (in 0.3.10) | 2026-11-23 |
-| 5 | **Android** (#125) | Avbpp (GitHub) | 2026-11-20 | in progress (tablets, early, in 0.3.10; phones later) | |
+| 5 | **Android** (#125) | Avbpp (GitHub) | 2026-11-20 | done (signed APK in 0.3.13; touch-first phones later) | 2026-11-30 |
 | 6 | **From Points**: find the middle of a board or a floor by lining up with two points (#164) | telcopro (GitHub, contributed it) | 2026-11-23 | done (in 0.3.10) | 2026-11-23 |
 | 7 | **Lay out parts**: every part laid flat on the ground, and back with one click (#169) | telcopro (GitHub, contributed it) | 2026-11-23 | done (in 0.3.10) | 2026-11-23 |
 | 8 | A rectangle drawn at a face's edge kept the solid closed (bug, #162) | telcopro (GitHub) | 2026-11-23 | done | 2026-11-23 |
@@ -138,23 +138,41 @@ release shipped the Makers sprint instead, so these are still to come.
 | 5 | **Coming from SketchUp Make 2017** guide (#40) | SketchUp pain-point research | 2026-11-17 | planned | |
 | 6 | **3D mouse** (3Dconnexion SpaceMouse) (#58) | Jason | 2026-11-17 | planned | |
 
-## Sprint 7: 0.4.0, no extension tax (from 2026-11-17)
+## Sprint 11: 0.3.14, what came in around 0.3.13 (from 2026-11-30)
 
-The paid add-ons people buy most, built in.
-Tracked on GitHub as the **0.4.0 — No extension tax** milestone.
+Requests from GitHub, Discord and the contact form, built alongside the no-extension-tax tools.
+Tracked on GitHub as the **0.3.14 — No extension tax** milestone.
 
 | # | Feature | Asked by | Added | Status | Completed |
 | - | ------- | -------- | ----- | ------ | --------- |
-| 1 | **Round corners** on any edge and corner, concave too | SketchUp pain-point research | 2026-11-17 | planned | |
-| 2 | **Loft** between profiles | SketchUp pain-point research | 2026-11-17 | planned | |
-| 3 | **Thicken** and **Joint Push/Pull** | SketchUp pain-point research | 2026-11-17 | planned | |
-| 4 | **Bend, taper and twist** | SketchUp pain-point research | 2026-11-17 | planned | |
-| 5 | **Parametric profiles, railings and stairs** | SketchUp pain-point research | 2026-11-17 | planned | |
+| 1 | **Live render**: a real-time view with sun, sky and real materials that you can walk through, instead of Enscape (#297) | iconixgroups (GitHub), CodeUp (Discord) | 2026-11-27 | in review | |
+| 2 | **Trace a GIF** frame by frame into an animation, exported as GIF or MP4 (#361) | Jason | 2026-11-30 | done (merged) | 2026-12-01 |
+| 3 | **Paint in TextureCraft**: send a model, get its textures back (#395) | Jason | 2026-11-30 | done (merged) | 2026-12-01 |
+| 4 | **Previz, Arch and Layout tabs** with panels made for each job (#353) | Jason | 2026-11-30 | done (merged) | 2026-12-01 |
+| 5 | **Vertical layout** that uses the height (#338) | Optogram (GitHub) | 2026-11-29 | done (merged) | 2026-12-01 |
+| 6 | **Mouse & trackpad settings**, with a SketchUp preset: two-finger scroll zooms (#402) | batoceragaming (GitHub) | 2026-12-01 | in review | |
+| 7 | **Render with Blender finds Blender on Windows**, Locate Blender…, and error messages you can read (#397) | Common User (Discord) | 2026-11-30 | in review | |
+| 8 | **SketchUp tags and textures** from a SketchUp 26 file, checked with the reporter's model (#307) | bulldude (GitHub) | 2026-11-27 | waiting for the file | |
+| 9 | **SketchCraft opens on macOS 12** (white window on older Safari) (#391) | Adam Foizen (contact form) | 2026-11-30 | done (in 0.3.13) | 2026-11-30 |
+| 10 | **Dead-code pass** over the app (#404) | Jason | 2026-12-01 | in progress | |
 
-## Sprint 8: 0.4.2, big models (from 2026-11-17)
+## Sprint 7: 0.3.14, no extension tax (from 2026-11-17, built from 2026-12-01)
+
+The paid add-ons people buy most, built in. Planned as 0.4.0, merged into **0.3.14** on 2026-12-01.
+Tracked on GitHub as the **0.3.14 — No extension tax** milestone.
+
+| # | Feature | Asked by | Added | Status | Completed |
+| - | ------- | -------- | ----- | ------ | --------- |
+| 1 | **Round corners** on any edge and corner, concave too (#26) | SketchUp pain-point research | 2026-11-17 | in progress | |
+| 2 | **Loft** between profiles (#27) | SketchUp pain-point research | 2026-11-17 | in progress | |
+| 3 | **Thicken** and **Joint Push/Pull** (#28) | SketchUp pain-point research | 2026-11-17 | in progress | |
+| 4 | **Bend, taper and twist** (#29) | SketchUp pain-point research | 2026-11-17 | in progress | |
+| 5 | **Parametric profiles, railings and stairs** (#30) | SketchUp pain-point research | 2026-11-17 | in progress | |
+
+## Sprint 8: 0.3.15, big models (from 2026-11-17)
 
 Big models stay fast; the Rust core is the advantage.
-Tracked on GitHub as the **0.4.2 — Big models** milestone.
+Tracked on GitHub as the **0.3.15 — Big models** milestone.
 
 | # | Feature | Asked by | Added | Status | Completed |
 | - | ------- | -------- | ----- | ------ | --------- |
@@ -164,20 +182,20 @@ Tracked on GitHub as the **0.4.2 — Big models** milestone.
 | 4 | **Incremental viewport updates** | SketchUp pain-point research | 2026-11-17 | planned | |
 | 5 | **Public big-model benchmark** | SketchUp pain-point research | 2026-11-17 | planned | |
 
-## Sprint 9: 0.4.3, your own AI (from 2026-11-17)
+## Sprint 9: 0.3.16, your own AI (from 2026-11-17)
 
 AI without credits.
-Tracked on GitHub as the **0.4.3 — Your own AI** milestone.
+Tracked on GitHub as the **0.3.16 — Your own AI** milestone.
 
 | # | Feature | Asked by | Added | Status | Completed |
 | - | ------- | -------- | ----- | ------ | --------- |
 | 1 | **Bring your own AI**: setup guide and recipes (#39) | SketchUp pain-point research | 2026-11-17 | planned | |
 | 2 | **Open CC0 asset library** (#41) | SketchUp pain-point research | 2026-11-17 | planned | |
 
-## Sprint 10: 0.4.4, rendering (from 2026-11-17)
+## Sprint 10: 0.3.17, rendering (from 2026-11-17)
 
 Better renders without a paid plugin.
-Tracked on GitHub as the **0.4.4 — Rendering** milestone.
+Tracked on GitHub as the **0.3.17 — Rendering** milestone.
 
 | # | Feature | Asked by | Added | Status | Completed |
 | - | ------- | -------- | ----- | ------ | --------- |
@@ -189,7 +207,7 @@ Tracked on GitHub as the **0.4.4 — Rendering** milestone.
 
 | Feature | Asked by | Added | Status | Notes |
 | ------- | -------- | ----- | ------ | ----- |
-| SketchCraft on Android | RuliAvo25, Lasm998 (Reddit); Avbpp (GitHub #125) | 2026-11-16 | in progress | Tablets build and run (early, 0.3.10); a touch-first phone interface comes later |
+| SketchCraft on Android | RuliAvo25, Lasm998 (Reddit); Avbpp (GitHub #125) | 2026-11-16 | done (preview) | Signed APK with every release since 0.3.13; a touch-first phone interface comes later |
 | More of SketchUp's Ruby API: mouse tools (Sketchup::Tool), HtmlDialog, observers, followme, textures | rats4final (Reddit) | 2026-11-16 | later | The geometry-building core runs (sprint 2, #7) |
 | Library of scale figures (people, cyclists, cars) for pathways | EuphoricPenguin22 (Reddit) | 2026-11-16 | done (2026-11-16) | Ten figures in Library › Scale figures; original art drawn from simple shapes by tools/scale_figures/scale_figures.py, not traced from photos |
 | 2D drafting done right: a dimension style editor (arrows, text, units, precision) and fonts for text and tables, what people miss in CADCraft | Waste-Affect5021 (r/ArtCraftAI, about CADCraft) | 2026-11-16 | in 0.3.8, partly | Sprint 3 shipped line weights, styles and hatches; a full dimension style editor and fonts are still to do |
