@@ -135,6 +135,7 @@ export const MENUS: Menu[] = [
       act("view.vertexcolors", "menu.vertexColors", "check"),
       act("view.sketchy", "menu.sketchy", "check"),
       act("view.ao", "menu.ao", "check"),
+      act("view.live", "menu.live", "check"),
       SEP,
       act("view.notes", "menu.notes", "check"),
       act("view.coach", "menu.coach", "check"),

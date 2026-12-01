@@ -6,6 +6,7 @@ import type { Styles, Tool } from "./Viewport";
 import { BACKGROUNDS, EXPORT_FORMATS, FACE_STYLES, LANGUAGES, LAYOUTS } from "./menumodel";
 import { WORKSPACES, type Layout } from "./workspace";
 import { WHEEL_MODES, type WheelMode } from "./viewport/wheel";
+import { liveAvailable } from "./viewport/live";
 
 export interface MenuAction {
   run: () => void;
@@ -84,7 +85,7 @@ export interface MenuCtx {
   /** the parts are laid out flat to look at (`lay_out_parts`), and the switch */
   laidOut: boolean;
   layOutParts: () => void;
-  toggleStyle: (key: "shadows" | "xray" | "backEdges" | "edges" | "profiles" | "vertexColors" | "sketchy" | "ao" | "notes" | "help" | "hideRest" | "showHidden") => void;
+  toggleStyle: (key: "shadows" | "xray" | "backEdges" | "edges" | "profiles" | "vertexColors" | "sketchy" | "ao" | "notes" | "help" | "hideRest" | "showHidden" | "live") => void;
   setStyles: (patch: Partial<Styles>) => void;
   /** the camera glides to a stop after an orbit or pan (#251) */
   glide: boolean;
@@ -181,6 +182,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("view.vertexcolors", () => c.toggleStyle("vertexColors"), model, s.vertexColors !== false);
   add("view.sketchy", () => c.toggleStyle("sketchy"), model, !!s.sketchy);
   add("view.ao", () => c.toggleStyle("ao"), model, !!s.ao);
+  // Live render (#297): not on a phone or tablet held by touch, which keeps the ordinary view
+  add("view.live", () => c.toggleStyle("live"), model && liveAvailable(), !!s.live);
   add("view.notes", () => c.toggleStyle("notes"), model, s.notes !== false);
   add("view.coach", () => c.toggleStyle("help"), model, s.help !== false);
   add("view.hiderest", () => c.toggleStyle("hideRest"), model && c.editing, !!s.hideRest);
