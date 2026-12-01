@@ -57,8 +57,9 @@ describe("wheel: mouse or trackpad", () => {
     expect(kinds).toEqual(["trackpad", "mouse"]);
   });
 
-  it("pinch is ctrl+wheel, whatever the setting", () => {
-    for (const m of ["auto", "mouse", "trackpad"] as WheelMode[]) expect(run([[0, ev(3, 0, { ctrlKey: true })]], m).kinds).toEqual(["pinch"]);
+  it("pinch is ctrl+wheel, except with the setting on Mouse (Ctrl is a key held on a mouse, #402)", () => {
+    for (const m of ["auto", "trackpad"] as WheelMode[]) expect(run([[0, ev(3, 0, { ctrlKey: true })]], m).kinds).toEqual(["pinch"]);
+    expect(run([[0, ev(3, 0, { ctrlKey: true })]], "mouse").kinds).toEqual(["mouse"]);
   });
 
   it("Shift+wheel turned sideways is not taken as a swipe's sideways movement", () => {

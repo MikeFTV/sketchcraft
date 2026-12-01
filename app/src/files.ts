@@ -59,3 +59,11 @@ export function rememberFile(path: string | null) {
   }
 }
 
+
+/** Where Blender is (#397): its program, or the folder it's in. The native dialog picks one or the other, so the
+ *  render window offers both; in a browser the path is typed. */
+export async function pickBlender(kind: "file" | "folder"): Promise<string | null> {
+  if (!inTauri) return nonEmpty(await ask("Where is Blender?", "", "The full path of blender.exe (or Blender.app, or the blender program), or of the folder it's in."));
+  const r = await open({ multiple: false, directory: kind === "folder", title: kind === "folder" ? "The folder Blender is in" : "Blender (blender.exe)" });
+  return typeof r === "string" ? r : null;
+}

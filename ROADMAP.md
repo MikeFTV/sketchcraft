@@ -16,13 +16,18 @@ guess today.
 | **0.3.7** | Safety & polish | Older versions can't damage newer files, a Subdivide button, a contributor's Trim fix and Vertical layout, and the full test suite in CI |
 | **0.3.8** | Drafting | LayOut-class drawings: line weights, hatches and cut fills per tag, dimensions that stay attached, big documents that stay fast |
 | **0.3.9** | Texturing | A blocky beaver to paint, then put textures exactly where you want them, unwrap UVs, paint vertices, export to game engines |
-| **0.3.10** | Compatibility | Coming from SketchUp made easy: textures in 2017–2020 imports, an import report, saving to older SketchUp versions, your old extensions |
-| **0.4.0** | No extension tax | The add-ons people pay for most, built in: round corners, loft, thicken, bend, parametric railings and stairs |
-| **0.4.1** | Makers | Fix a model in one click, check it for 3D printing, cut lists with diagrams and CNC files |
-| **0.4.2** | Big models | Every CPU core, lighter imports, smooth orbiting on huge sites |
-| **0.4.3** | Your own AI | AI without credits, and an open asset library |
-| **0.4.4** | Rendering | Clean, fast renders on the GPU with HDRI lighting, no paid plugin |
-| **Later** | Phone and tablet | A touch-first SketchCraft for Android and iOS, last on the list and not planned out yet |
+| **0.3.10** | Makers | Fix model, 3D printing checks, cut plans with diagrams and CNC files, more languages, Android tablets (early) |
+| **0.3.11** | Architects | A welcome screen, Door and Window tools, and the dead-code finder |
+| **0.3.12** | Feels like SketchUp | SketchUp habits all through the tools, SketchUp files that look right, Japanese |
+| **0.3.13** | The Modeler | Mesh tools, Four Views, Model and Design tabs, Render with Blender, the Map region plugin, a signed Android APK |
+| **0.3.14** | No extension tax | The add-ons people pay for most, built in, plus a live render view, the GIF tracer, TextureCraft and tabs made for each job |
+| **0.3.15** | Big models | Every CPU core, lighter imports, smooth orbiting on huge sites |
+| **0.3.16** | Your own AI | AI without credits, and an open asset library |
+| **0.3.17** | Rendering | Clean, fast renders on the GPU with HDRI lighting, no paid plugin |
+| **Later** | Phone and tablet | A touch-first SketchCraft for phones and tablets, building on the Android preview |
+
+SketchCraft stays on **0.3.x** while it grows: each release is the next number, named for its theme. The milestones
+on GitHub use the same names.
 
 ## 0.3.7: Safety & polish
 
@@ -71,22 +76,34 @@ Also in 0.3.9: **Wall pull**, **Room mode** (draw rooms, combine and subtract th
 4. **Run the top free SketchUp extensions**, with a compatibility table
 5. **Coming from SketchUp Make 2017** guide
 
-## 0.4.0: No extension tax
+## 0.3.14: No extension tax
 
-1. **Round corners** on any edge and corner, concave too
-2. **Loft** between profiles
-3. **Thicken** and **Joint Push/Pull**
-4. **Bend, taper and twist**
-5. **Parametric profiles, railings and stairs** that remember their settings
+The add-ons people pay for most, built in:
 
-## 0.4.1: Makers
+1. **Round corners** on any edge and corner, concave too (#26)
+2. **Loft** between profiles (#27)
+3. **Thicken** and **Joint Push/Pull** (#28)
+4. **Bend, taper and twist** (#29)
+5. **Parametric profiles, railings and stairs** that remember their settings (#30)
+
+Also in 0.3.14:
+- **Live render**, our own Enscape-style real-time view (#297).
+- **Trace a GIF**, frame by frame, into an animation (#361).
+- **Paint in TextureCraft** (#395).
+- **Previz, Arch and Layout tabs** with panels for their job (#353).
+- The **Vertical layout** using the height (#338).
+- **Mouse & trackpad settings** with a SketchUp preset (#402).
+- **Render with Blender** finding Blender on Windows, with readable errors (#397).
+- A first **dead-code pass** (#404).
+
+## Shipped in 0.3.10: Makers
 
 1. **Fix model**: holes, stray edges, internal faces, reversed faces, merged coplanar faces, in one undoable step
 2. **3D printing check** and **3MF export**
 3. **Woodworker pack**: cutting diagrams, labels, cost, CNC parts, joinery helpers
 4. **Small tools**: Bezier curves, make faces, flatten to a height
 
-## 0.4.2: Big models
+## 0.3.15: Big models
 
 1. **Multithreaded** booleans, imports, scene building and exports
 2. **Decimate heavy imports**
@@ -94,12 +111,12 @@ Also in 0.3.9: **Wall pull**, **Room mode** (draw rooms, combine and subtract th
 4. **Incremental viewport updates**
 5. **A public benchmark**, run on every release
 
-## 0.4.3: Your own AI
+## 0.3.16: Your own AI
 
 1. **Bring your own AI**: connect Claude, Cursor or a local model, no credits, with ready-made recipes
 2. **An open CC0 asset library**
 
-## 0.4.4: Rendering
+## 0.3.17: Rendering
 
 1. **AI denoiser**: clean renders in a fraction of the time
 2. **GPU path tracing**
@@ -107,12 +124,10 @@ Also in 0.3.9: **Wall pull**, **Room mode** (draw rooms, combine and subtract th
 
 ## Later: Phone and tablet
 
-Last on the list, and not planned out yet. The idea is a touch-first SketchCraft
-for Android and iOS, built on tools that already exist on desktop, like Room
-mode and wall dragging. It would use the same engine and the same
-`.sketchcraft` files, work offline, and need no account. The full modeler stays
-on desktop. It would be released as a free APK on GitHub releases and F-Droid
-first.
+SketchCraft already runs on Android: a signed APK for 64-bit phones and tablets ships with every release since 0.3.13,
+with the same engine and interface as on a computer, made for touch. It works best on a tablet. Still to come is a
+touch-first interface for phones, and iOS. It would use the same `.sketchcraft` files, work offline, and need no
+account; F-Droid is the next place to publish it.
 
 ## Always
 
