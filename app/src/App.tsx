@@ -366,7 +366,8 @@ function ModelingApp() {
     // characters, and a sane length
     const text = cleanText(raw, 600);
     setToast({ text, bad, undo });
-    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad && text.length > 120 ? 9000 : 3600);
+    // an error stays long enough to read (and goes when clicked); a plain note goes quickly
+    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
   const refresh = useCallback(async () => setScene(await loadScene()), []);
@@ -1969,7 +1970,7 @@ function ModelingApp() {
         {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
         {toast && (
-          <div className={`toast ${toast.bad ? "bad" : ""}`}>
+          <div className={`toast ${toast.bad ? "bad" : ""}`} role={toast.bad ? "alert" : "status"} title={toast.bad && !toast.undo ? tr("app.toastDismiss") : undefined} onClick={toast.bad && !toast.undo ? () => setToast(null) : undefined}>
             {toast.text}
             {toast.undo && (
               <button className="toast-undo" onClick={() => (setToast(null), void run({ cmd: "undo" }))}>
