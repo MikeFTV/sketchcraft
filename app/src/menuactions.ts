@@ -109,7 +109,7 @@ export interface MenuCtx {
   solid: (op: string) => void;
   setLanguage: (l: string) => void;
   // dialogs and links
-  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "deform" | "cutPlan" | "roundCorner" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -236,6 +236,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("tools.checkmodel", c.open.checkModel, model);
   // Print check: solid, thin walls, overhangs, size, with Fix model one click away
   add("tools.printcheck", c.open.printCheck, model);
+  // Loft: a surface through the profiles picked, optionally along rails (the panel over the view)
+  add("tools.loft", c.open.loft, model);
   // Bend / Taper / Twist: deform the selection along an axis
   add("tools.deform", c.open.deform, model && has);
   // Cut plan: the cut list packed onto sheets and boards, with prices, diagrams and labels

@@ -91,6 +91,8 @@ pub enum Part {
         #[serde(default)]
         round: bool,
     },
+    /// A surface through profiles (see `loft`)
+    Loft(crate::loft::LoftSpec),
 }
 
 fn no_railing() -> String {
@@ -115,12 +117,13 @@ fn editable(kind: &str) -> &'static [&'static str] {
         "railing" => &["height", "post_spacing", "baluster_spacing", "post_size", "baluster_size", "rail_profile", "bottom_rail", "closed"],
         "roof" => &["style", "pitch", "overhang", "thickness"],
         "column" => &["size", "height", "round"],
+        "loft" => &["profiles", "rails", "segments", "smooth", "caps", "closed", "sources", "rail_sources"],
         _ => &[],
     }
 }
 
 impl Part {
-    fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Part::Wall { .. } => "wall",
             Part::Stairs { .. } => "stairs",
@@ -128,6 +131,7 @@ impl Part {
             Part::Railing { .. } => "railing",
             Part::Roof { .. } => "roof",
             Part::Column { .. } => "column",
+            Part::Loft(_) => "loft",
         }
     }
 
@@ -169,6 +173,7 @@ impl Part {
                 outline.len() <= MAX_POINTS && outline.iter().all(ok3) && ["gable", "hip", "shed"].contains(&style.as_str()) && [*pitch, *overhang, *thickness].iter().all(|&x| ok(x))
             }
             Part::Column { at, size, height, .. } => ok3(at) && ok(*size) && ok(*height),
+            Part::Loft(spec) => spec.check().is_ok(),
         };
         if !fine {
             bail!("those {} settings are out of range", self.kind());
@@ -258,6 +263,7 @@ impl Model {
             }
             Part::Roof { outline, style, pitch, overhang, thickness } => (self.roof_over(&outline.iter().map(v).collect::<Vec<_>>(), style, *pitch, *overhang, *thickness)?, json!({})),
             Part::Column { at, size, height, round } => (self.column(v(at), *size, *height, *round)?, json!({})),
+            Part::Loft(spec) => self.loft_make(spec)?,
         })
     }
 

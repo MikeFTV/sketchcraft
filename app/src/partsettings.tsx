@@ -4,13 +4,14 @@
 import { useEffect, useState } from "react";
 import { exec, type Scene } from "./engine";
 import { useLocale } from "./locale";
+import { EDIT_LOFT_EVENT, parseSegments } from "./loft";
 import { LengthInput, type Run } from "./panelkit";
 import { parsePitch } from "./pitch";
 import { PROFILE_IDS, STAIR_RAILINGS } from "./assemblies";
 
-type Info = { group: number; kind: "wall" | "stairs" | "roof" | "column" | "sweep" | "railing" | null; settings?: Record<string, number | string | boolean>; edited?: boolean; posts?: number; balusters?: number };
+type Info = { group: number; kind: "wall" | "stairs" | "roof" | "column" | "sweep" | "railing" | "loft" | null; settings?: Record<string, number | string | boolean>; edited?: boolean; posts?: number; balusters?: number };
 
-const NAME_KEYS: Record<string, string> = { wall: "build.wall", stairs: "build.stairs", roof: "build.roof", column: "tool.column", sweep: "asm.sweep", railing: "asm.railing" };
+const NAME_KEYS: Record<string, string> = { wall: "build.wall", stairs: "build.stairs", roof: "build.roof", column: "tool.column", sweep: "asm.sweep", railing: "asm.railing", loft: "loft.name" };
 
 export function PartSettings({ group, scene, run }: { group: number; scene: Scene; run: Run }) {
   const { t } = useLocale();
@@ -75,6 +76,35 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
         </label>
       )}
       <fieldset disabled={blocked}>
+      {info.kind === "loft" && (
+        <>
+          <label className="field">
+            <span>{t("loft.segments")}</span>
+            <input
+              key={`segments-${s.segments}`}
+              inputMode="numeric"
+              defaultValue={String(s.segments)}
+              onBlur={(e) => {
+                const n = parseSegments(e.target.value);
+                if (n != null) set("segments")(n);
+                else e.target.value = String(s.segments);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            />
+          </label>
+          <label className="field check">
+            <input type="checkbox" checked={Boolean(s.smooth)} onChange={(e) => set("smooth")(e.target.checked)} />
+            <span>{t("loft.smooth")}</span>
+          </label>
+          <label className="field check">
+            <input type="checkbox" checked={Boolean(s.caps)} onChange={(e) => set("caps")(e.target.checked)} />
+            <span>{t("loft.caps")}</span>
+          </label>
+          <button className="btn small" onClick={() => window.dispatchEvent(new CustomEvent(EDIT_LOFT_EVENT, { detail: { group } }))}>
+            {t("loft.edit")}
+          </button>
+        </>
+      )}
       {info.kind === "wall" && [len("thickness", t("build.f.thickness")), len("height", t("build.f.height"))]}
       {info.kind === "stairs" && [
         len("rise", t("build.f.rise")),
