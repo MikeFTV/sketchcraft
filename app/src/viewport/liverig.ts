@@ -18,6 +18,11 @@ import { pixelJitter, sunDiscJitter } from "./live";
 const SKY_GAIN = 0.25;
 /** And how much of it lights the model: the sun is the key light, the sky the soft fill under it. */
 const ENV_GAIN = 0.09;
+/** How much of the sky's blue the light on the model keeps (1: all of it, a blue cast on every white wall). */
+const ENV_SATURATION = 0.5;
+/** The ground's bounce light below the horizon, against the horizon's brightness, and its warm colour. */
+const ENV_BOUNCE = 1.0;
+const GROUND_TINT = [1.0, 0.94, 0.84];
 
 const VERT = "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }";
 
@@ -200,7 +205,21 @@ export class LiveSky {
     }
     // the picture's sky is scaled to a screen's range: left at physical brightness, bloom would glow over the whole view
     this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace("gl_FragColor = vec4( texColor, 1.0 );", `gl_FragColor = vec4( texColor * ${SKY_GAIN.toFixed(3)}, 1.0 );`);
-    this.envSky.material.fragmentShader = this.envSky.material.fragmentShader.replace("gl_FragColor = vec4( texColor, 1.0 );", `gl_FragColor = vec4( texColor * ${ENV_GAIN.toFixed(4)}, 1.0 );`);
+    // The light the model gets is not the sky as seen: a pure blue dome tints every white wall blue, and a sky below the
+    // horizon leaves nothing to light the undersides. So the lighting sky is partly grey, and below the horizon it is
+    // the sunlit ground bouncing a warm light back up (as bright as the horizon, in the ground's own colour).
+    const envU = this.envSky.material.uniforms;
+    envU.skySat = { value: ENV_SATURATION };
+    envU.bounce = { value: ENV_BOUNCE };
+    this.envSky.material.fragmentShader = this.envSky.material.fragmentShader
+      .replace("uniform float showSunDisc;", "uniform float showSunDisc;\nuniform float skySat;\nuniform float bounce;")
+      .replace(
+        "gl_FragColor = vec4( texColor, 1.0 );",
+        `float lum = dot( texColor, vec3( 0.2126, 0.7152, 0.0722 ) );
+        vec3 lit = mix( vec3( lum ), texColor, skySat );
+        if ( direction.y < 0.0 ) lit = vec3( ${GROUND_TINT.map((v) => v.toFixed(3)).join(", ")} ) * lum * bounce;
+        gl_FragColor = vec4( lit * ${ENV_GAIN.toFixed(4)}, 1.0 );`
+      );
     this.sky.material.uniforms.showSunDisc.value = true;
     this.envSky.material.uniforms.showSunDisc.value = false;
   }

@@ -74,6 +74,12 @@ export const LIVE_BASE_EXPOSURE = 0.7;
 /** The exposure slider's -2..+2 stops as the renderer's multiplier. */
 export const exposureOf = (s: Pick<Styles, "liveExposure">): number => 2 ** Math.max(-3, Math.min(3, s.liveExposure ?? 0));
 
+/** How strongly the sky lights the model (the scene's environment intensity) for a sun `up` high (its direction's
+ *  height, 0 at the horizon, 1 overhead). The sky's own light fades much faster than the sun's as the sun sinks, so
+ *  the fill is raised for a low sun: shaded walls stay readable on a winter afternoon instead of going black. */
+export const liveFill = (up: number): number => 1 + LOW_SUN_FILL * (1 - Math.min(1, Math.max(0, up) * 1.6));
+const LOW_SUN_FILL = 1.8;
+
 /** Van der Corput / Halton: a low-discrepancy sequence, so every prefix of the samples covers the pixel evenly. */
 export function halton(index: number, base: number): number {
   let f = 1;

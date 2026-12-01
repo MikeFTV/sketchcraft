@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FrameWatch } from "../src/viewport/framewatch";
-import { FrameGovernor, LIVE_PRESETS, LIVE_QUALITIES, effectiveQuality, exposureOf, halton, liveStyles, pixelJitter, qualityOf, sunDiscJitter } from "../src/viewport/live";
+import { FrameGovernor, LIVE_PRESETS, LIVE_QUALITIES, effectiveQuality, exposureOf, halton, liveFill, liveStyles, pixelJitter, qualityOf, sunDiscJitter } from "../src/viewport/live";
 import type { Styles } from "../src/viewport/types";
 
 const base: Styles = { xray: true, backEdges: true, shadows: false, edges: true, parallel: false, face: "textured", background: "paper", profiles: true, sketchy: true, extensions: true, ao: false, checker: true };
@@ -197,5 +197,16 @@ describe("live render: the picture keeps refining without the slow beat redrawin
     expect(w.shouldDraw(20, renderer(), scene, cam)).toBe(true);
     expect(w.shouldDraw(30, renderer(), scene, cam)).toBe(false);
     expect(w.shouldDraw(40, renderer(7), scene, cam)).toBe(true);
+  });
+});
+
+describe("live render: the sky's fill against the sun", () => {
+  it("is plain at a high sun and raised for a low one, so winter's shaded walls stay readable", () => {
+    expect(liveFill(1)).toBe(1);
+    expect(liveFill(0.7)).toBe(1);
+    expect(liveFill(0.3)).toBeGreaterThan(1.5);
+    expect(liveFill(0)).toBeCloseTo(2.8);
+    // never less light as the sun sinks
+    for (let up = 0; up < 1; up += 0.05) expect(liveFill(up)).toBeGreaterThanOrEqual(liveFill(up + 0.05));
   });
 });
