@@ -241,6 +241,7 @@ export const MENUS: Menu[] = [
       act("tools.fixmodel", "menu.fixModel"),
       act("tools.checkmodel", "menu.checkModel"),
       act("tools.printcheck", "menu.printCheck"),
+      act("tools.deform", "menu.deform"),
       act("tools.cutplan", "menu.cutPlan"),
       { label: "menu.joinery", items: [act("tools.dado", "menu.dado"), act("tools.rabbet", "menu.rabbet"), act("tools.tenon", "menu.tenon")] },
       // Solid Tools (SketchUp's Tools menu): with two solids picked it runs on them; otherwise click one, then the other
