@@ -188,6 +188,8 @@ impl Command {
                 | Command::TimelineFrames { .. }
                 | Command::VideoFrame { .. }
                 | Command::VideoFinish { .. }
+                | Command::GifFrames { .. }
+                | Command::FlipbookExport { .. }
                 | Command::ExportDwg { .. }
                 | Command::ExportDxf { .. }
                 | Command::ExportPdf { .. }
@@ -1345,7 +1347,7 @@ impl Engine {
             c @ (
                 Command::Animate { .. } | Command::Blueprint { .. } | Command::Levels { .. } |
                 Command::Timeline { .. } | Command::TimelineFrames { .. } | Command::VideoFrame { .. } |
-                Command::VideoFinish { .. }
+                Command::VideoFinish { .. } | Command::GifFrames { .. } | Command::FlipbookExport { .. }
             ) => self.run_media(c),
             c @ (
                 Command::Sheets { .. } | Command::ExportSheets { .. } | Command::SheetAdd { .. } | Command::SheetEdit { .. } |

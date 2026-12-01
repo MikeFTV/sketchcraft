@@ -76,7 +76,7 @@ const BROWSER_ACCEPT = ".sketchcraft,.skp,.fbx,.dxf,.obj";
 const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .fbx, .dxf and .obj files; scans, IFC and DWG open in the desktop app";
 
 /** The model's name without its folder or extension (what a saved file is called after). */
-const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
+export const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
 
 export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport }: {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;
