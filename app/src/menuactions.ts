@@ -109,7 +109,7 @@ export interface MenuCtx {
   solid: (op: string) => void;
   setLanguage: (l: string) => void;
   // dialogs and links
-  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -197,6 +197,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("view.panel.right", () => c.togglePanel("right"), true, c.showRight);
   for (const l of LAYOUTS) add(`view.layout.${l}`, () => c.setLayout(l), true, c.layout === l);
   for (const m of WHEEL_MODES) add(`view.wheel.${m}`, () => c.setWheelMode(m), true, c.wheelMode === m);
+  add("view.mouse", c.open.mouseSettings);
   add("view.customize", c.open.customize);
   add("win.themes", c.open.themes);
   for (const l of LANGUAGES) add(`lang.${l}`, () => c.setLanguage(l), true, c.language === l);
@@ -237,6 +238,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("tools.printcheck", c.open.printCheck, model);
   // Loft: a surface through the profiles picked, optionally along rails (the panel over the view)
   add("tools.loft", c.open.loft, model);
+  // Bend / Taper / Twist: deform the selection along an axis
+  add("tools.deform", c.open.deform, model && has);
   // Cut plan: the cut list packed onto sheets and boards, with prices, diagrams and labels
   add("tools.cutplan", c.open.cutPlan, model);
   // Joinery: a dado, rabbet or tenon between the two boards picked
@@ -249,8 +252,11 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("mesh.dissolve", () => c.mesh("dissolve"), model && sel.edges > 0);
   for (const op of ["outer_shell", "union", "intersect", "subtract", "trim", "split"]) add(`tools.solid.${op}`, () => c.solid(op), model);
   // Make faces and Flatten to height: the engine closes loops of loose lines / moves the picked points to one height
+  add("tools.railing", c.open.railing, model);
+  add("tools.profilesweep", c.open.profileSweep, model);
   add("tools.makefaces", c.open.makeFaces, model);
   add("tools.flatten", c.open.flatten, model);
+  add("tools.thicken", c.open.thicken, model);
   add("file.exporttexture", c.file.exportTexture, model);
   add("win.uveditor", c.open.uvEditor, model);
 

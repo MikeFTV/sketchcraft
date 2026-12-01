@@ -24,6 +24,18 @@ export interface BuildSettings {
   wallHeight: number;
   stairWidth: number;
   stairRise: number;
+  /** a railing up the stair, and the Railing tool's settings (#30) */
+  stairRailing: "none" | "left" | "right" | "both";
+  railHeight: number;
+  railPostSpacing: number;
+  railBalSpacing: number;
+  railPostSize: number;
+  railBalSize: number;
+  railProfile: string;
+  railBottom: boolean;
+  /** the Profile sweep tool: which built-in profile, and how big */
+  sweepProfile: string;
+  sweepScale: number;
   roofKind: "gable" | "hip" | "shed";
   roofPitch: number;
   roofOverhang: number;
@@ -190,6 +202,10 @@ export interface Props {
   onTypedUsed?: () => void;
   /** View › Scroll wheel: what a wheel event is (auto: worked out from the events, viewport/wheel.ts) */
   wheelMode?: import("./wheel").WheelMode;
+  /** View › Scroll wheel › Customize…: what each wheel, trackpad and mouse-button gesture does (viewport/mouseprefs.ts, #402) */
+  mousePrefs?: import("./mouseprefs").MousePrefs;
+  /** Auto read the scroll as a trackpad's and it orbited, for the first time: offer the settings */
+  onMouseHint?: () => void;
   api: React.MutableRefObject<ViewportApi | null>;
   /** a plugin's tool in use (tool "plugin"): where its moves and clicks go,
    * what it draws, its hint, and the point its rubber band starts from */
@@ -270,7 +286,7 @@ export type Op =
   | { t: "free"; pts: THREE.Vector3[]; n: THREE.Vector3; o: THREE.Vector3 }
   /** Axes: the new origin, then the red direction, then green */
   | { t: "axes"; o: THREE.Vector3; x: THREE.Vector3 | null; cur: THREE.Vector3 }
-  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean; /** several picked faces pushed together (#315), and whether each goes its own way */ faces?: number[]; individual?: boolean }
+  | { t: "push"; face: FaceInfo; origin: THREE.Vector3; n: THREE.Vector3; d: number; dragged: boolean; /** Option/Ctrl: keep the starting face (a new one is pulled out) */ keep?: boolean; /** several picked faces pushed together (#315), and whether each goes its own way */ faces?: number[]; individual?: boolean; /** Option with several faces: joint push/pull (#28), along joined normals */ joint?: boolean }
   | { t: "offset"; face: FaceInfo; start: THREE.Vector3; d: number }
   | { t: "inset"; face: FaceInfo; faces: number[]; start: THREE.Vector3; d: number; individual: boolean }
   /** Wall pull: the wall the picked face belongs to, and what the engine says moves with it */

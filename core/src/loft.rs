@@ -680,7 +680,7 @@ impl Model {
         if let Some(g) = group {
             let grp = self.groups.get(&g).ok_or_else(|| anyhow!("no group {g}"))?;
             let rec = grp.recipe.clone().ok_or_else(|| anyhow!("{} wasn't made by the Loft tool, so it has no profiles to change", grp.name))?;
-            let Part::Loft(old) = rec.part else { bail!("{} is a {}, not a loft", grp.name, rec_kind(&rec.part)) };
+            let Part::Loft(old) = rec.part else { bail!("{} is a {}, not a loft", grp.name, rec.part.kind()) };
             let frame = DMat4::from_cols_array(&rec.frame);
             let mut spec = old.clone();
             // new inputs, or (refresh) the old ones read again from the ids they were picked as
@@ -799,14 +799,3 @@ impl Model {
         Ok(out)
     }
 }
-
-fn rec_kind(p: &Part) -> &'static str {
-    match p {
-        Part::Wall { .. } => "wall",
-        Part::Stairs { .. } => "stairs",
-        Part::Roof { .. } => "roof",
-        Part::Column { .. } => "column",
-        Part::Loft(_) => "loft",
-    }
-}
-

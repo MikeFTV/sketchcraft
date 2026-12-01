@@ -165,18 +165,23 @@
   top: 14px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 70%;
+  /* above the toolbars, panels, splitters and the toolbar's own popups (z 5 to 70), which a toast used to sit under
+     (#397: an error drawn behind the tool rail on Windows); a message is a whole sentence, so it wraps, never clips */
+  z-index: 80;
+  width: max-content;
+  max-width: min(70%, 640px);
   padding: 8px 14px;
   border-radius: 10px;
   background: #1d1e24;
   color: $white;
   box-shadow: var(--shadow);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 
   &.bad {
     background: #c62a2f;
+    cursor: pointer;
   }
 
   // "Plugin X changed 3 things  Undo"

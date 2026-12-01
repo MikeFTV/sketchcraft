@@ -7,10 +7,11 @@ import { useLocale } from "./locale";
 import { EDIT_LOFT_EVENT, parseSegments } from "./loft";
 import { LengthInput, type Run } from "./panelkit";
 import { parsePitch } from "./pitch";
+import { PROFILE_IDS, STAIR_RAILINGS } from "./assemblies";
 
-type Info = { group: number; kind: "wall" | "stairs" | "roof" | "column" | "loft" | null; settings?: Record<string, number | string | boolean>; edited?: boolean };
+type Info = { group: number; kind: "wall" | "stairs" | "roof" | "column" | "sweep" | "railing" | "loft" | null; settings?: Record<string, number | string | boolean>; edited?: boolean; posts?: number; balusters?: number };
 
-const NAME_KEYS: Record<string, string> = { wall: "build.wall", stairs: "build.stairs", roof: "build.roof", column: "tool.column", loft: "loft.name" };
+const NAME_KEYS: Record<string, string> = { wall: "build.wall", stairs: "build.stairs", roof: "build.roof", column: "tool.column", sweep: "asm.sweep", railing: "asm.railing", loft: "loft.name" };
 
 export function PartSettings({ group, scene, run }: { group: number; scene: Scene; run: Run }) {
   const { t } = useLocale();
@@ -34,6 +35,36 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
   };
   const blocked = info.edited && !replace;
   const len = (k: string, label: string) => <LengthInput key={k} label={label} value={Number(s[k])} units={units} onChange={set(k)} />;
+  // a whole number or a plain factor (steps, size): typed, taken on Enter or leaving the field
+  const num = (k: string, label: string, min: number, whole = false) => (
+    <label className="field" key={k}>
+      <span>{label}</span>
+      <input
+        key={`${k}-${s[k]}`}
+        defaultValue={String(s[k])}
+        inputMode="decimal"
+        onBlur={(e) => {
+          const v = Number(e.target.value.trim());
+          if (Number.isFinite(v) && v >= min && (!whole || Number.isInteger(v))) set(k)(v);
+          else e.target.value = String(s[k]);
+        }}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      />
+    </label>
+  );
+  const pick = (k: string, label: string, ids: readonly string[], name: (id: string) => string) => (
+    <label className="field" key={k}>
+      <span>{label}</span>
+      <select value={String(s[k])} onChange={(e) => set(k)(e.target.value)}>
+        {!ids.includes(String(s[k])) && <option value={String(s[k])}>{String(s[k])}</option>}
+        {ids.map((id) => (
+          <option key={id} value={id}>
+            {name(id)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <div className="part-settings">
       <div className="part-settings-title">{t("part.title").replace("{name}", () => String(t(NAME_KEYS[info.kind!])))}</div>
@@ -75,7 +106,30 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
         </>
       )}
       {info.kind === "wall" && [len("thickness", t("build.f.thickness")), len("height", t("build.f.height"))]}
-      {info.kind === "stairs" && [len("rise", t("build.f.rise")), len("width", t("build.f.width")), len("tread", t("part.tread"))]}
+      {info.kind === "stairs" && [
+        len("rise", t("build.f.rise")),
+        len("width", t("build.f.width")),
+        len("tread", t("part.tread")),
+        num("steps", t("build.f.steps"), 0, true),
+        pick("railing", t("build.f.railing"), STAIR_RAILINGS, (id) => t(`stair.rail.${id}`)),
+        ...(s.railing !== "none" ? [len("rail_height", t("build.f.railHeight")), len("baluster_spacing", t("build.f.balusterSpacing"))] : []),
+      ]}
+      {info.kind === "railing" && [
+        len("height", t("build.f.railHeight")),
+        len("post_spacing", t("build.f.postSpacing")),
+        len("baluster_spacing", t("build.f.balusterSpacing")),
+        len("post_size", t("build.f.postSize")),
+        len("baluster_size", t("build.f.balusterSize")),
+        pick("rail_profile", t("build.f.railProfile"), ["none", ...PROFILE_IDS.slice(0, 3)], (id) => t(`profile.${id}`)),
+        <label className="field check" key="bottom_rail">
+          <input type="checkbox" checked={Boolean(s.bottom_rail)} onChange={(e) => set("bottom_rail")(e.target.checked)} />
+          <span>{t("build.f.bottomRail")}</span>
+        </label>,
+        <p className="hint-text" key="count">
+          {t("asm.parts").replace("{posts}", () => String(info.posts ?? 0)).replace("{balusters}", () => String(info.balusters ?? 0))}
+        </p>,
+      ]}
+      {info.kind === "sweep" && [pick("profile", t("build.f.profile"), PROFILE_IDS, (id) => t(`profile.${id}`)), num("scale", t("build.f.scale"), 0.01)]}
       {info.kind === "column" && (
         <>
           {len("size", t("build.f.size"))}
@@ -115,6 +169,11 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
         </>
       )}
       </fieldset>
+      {(info.kind === "stairs" || info.kind === "sweep" || info.kind === "railing") && (
+        <button className="btn small" title={t("asm.rebuildTip")} disabled={blocked} onClick={() => void run({ cmd: "rebuild", group, set: {}, force: replace })} data-testid="part-rebuild">
+          {t("asm.rebuild")}
+        </button>
+      )}
     </div>
   );
 }

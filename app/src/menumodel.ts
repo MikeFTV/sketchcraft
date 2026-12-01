@@ -149,7 +149,7 @@ export const MENUS: Menu[] = [
       act("view.panel.left", "menu.leftPanel", "check"),
       act("view.panel.right", "menu.rightPanel", "check"),
       { label: "menu.toolbarLayout", items: LAYOUTS.map((l) => act(`view.layout.${l}`, `menu.layout.${l}`, "radio")) },
-      { label: "menu.scrollWheel", items: WHEEL_MODES.map((m) => act(`view.wheel.${m}`, `menu.wheel.${m}`, "radio")) },
+      { label: "menu.scrollWheel", items: [...WHEEL_MODES.map((m) => act(`view.wheel.${m}`, `menu.wheel.${m}`, "radio")), SEP, act("view.mouse", "menu.mouseCustomize")] },
       act("view.customize", "menu.customizeWs"),
       SEP,
       act("win.themes", "menu.themes"),
@@ -216,6 +216,8 @@ export const MENUS: Menu[] = [
       tool("wallpull"),
       tool("followme"),
       act("tools.loft", "menu.loft"),
+      act("tools.profilesweep", "menu.profileSweep"),
+      act("tools.railing", "menu.railing"),
       tool("offset"),
       tool("inset"),
       tool("insertloop"),
@@ -242,6 +244,7 @@ export const MENUS: Menu[] = [
       act("tools.fixmodel", "menu.fixModel"),
       act("tools.checkmodel", "menu.checkModel"),
       act("tools.printcheck", "menu.printCheck"),
+      act("tools.deform", "menu.deform"),
       act("tools.cutplan", "menu.cutPlan"),
       { label: "menu.joinery", items: [act("tools.dado", "menu.dado"), act("tools.rabbet", "menu.rabbet"), act("tools.tenon", "menu.tenon")] },
       // Solid Tools (SketchUp's Tools menu): with two solids picked it runs on them; otherwise click one, then the other
@@ -249,6 +252,7 @@ export const MENUS: Menu[] = [
       SEP,
       act("tools.makefaces", "menu.makeFaces"),
       act("tools.flatten", "menu.flatten"),
+      act("tools.thicken", "menu.thicken"),
     ],
   },
   {

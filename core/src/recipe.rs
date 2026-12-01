@@ -36,6 +36,45 @@ pub enum Part {
         width: f64,
         rise: f64,
         tread: f64,
+        /// how many steps; 0 works it out from the rise (risers no taller than 19 cm)
+        #[serde(default)]
+        steps: u32,
+        /// none, left, right or both: a railing along the nosings (see `assemblies`)
+        #[serde(default = "no_railing")]
+        railing: String,
+        #[serde(default = "rail_height")]
+        rail_height: f64,
+        #[serde(default = "baluster_spacing")]
+        baluster_spacing: f64,
+    },
+    /// A profile swept along a path (#30): trim, gutters, handrails.
+    Sweep {
+        path: Vec<[f64; 3]>,
+        #[serde(default)]
+        closed: bool,
+        /// a preset name (see `assemblies::PROFILES`); ignored when `shape` is set
+        profile: String,
+        /// a drawn profile: corners as [across, up] in metres, across being to the left of travel
+        #[serde(default)]
+        shape: Vec<[f64; 2]>,
+        #[serde(default = "one")]
+        scale: f64,
+    },
+    /// Posts, balusters and a top rail along a path (#30); every part is a group of its own.
+    Railing {
+        path: Vec<[f64; 3]>,
+        #[serde(default)]
+        closed: bool,
+        height: f64,
+        post_spacing: f64,
+        /// 0: no balusters
+        baluster_spacing: f64,
+        post_size: f64,
+        baluster_size: f64,
+        /// a preset name, or "none" for no top rail
+        rail_profile: String,
+        #[serde(default)]
+        bottom_rail: bool,
     },
     Roof {
         outline: Vec<[f64; 3]>,
@@ -56,11 +95,26 @@ pub enum Part {
     Loft(crate::loft::LoftSpec),
 }
 
+fn no_railing() -> String {
+    "none".into()
+}
+fn rail_height() -> f64 {
+    0.9
+}
+fn baluster_spacing() -> f64 {
+    0.12
+}
+fn one() -> f64 {
+    1.0
+}
+
 /// The settings a person may change, per kind (the rest say where it stands).
 fn editable(kind: &str) -> &'static [&'static str] {
     match kind {
         "wall" => &["thickness", "height"],
-        "stairs" => &["width", "rise", "tread"],
+        "stairs" => &["width", "rise", "tread", "steps", "railing", "rail_height", "baluster_spacing"],
+        "sweep" => &["profile", "scale", "closed"],
+        "railing" => &["height", "post_spacing", "baluster_spacing", "post_size", "baluster_size", "rail_profile", "bottom_rail", "closed"],
         "roof" => &["style", "pitch", "overhang", "thickness"],
         "column" => &["size", "height", "round"],
         "loft" => &["profiles", "rails", "segments", "smooth", "caps", "closed", "sources", "rail_sources"],
@@ -69,14 +123,21 @@ fn editable(kind: &str) -> &'static [&'static str] {
 }
 
 impl Part {
-    fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Part::Wall { .. } => "wall",
             Part::Stairs { .. } => "stairs",
+            Part::Sweep { .. } => "sweep",
+            Part::Railing { .. } => "railing",
             Part::Roof { .. } => "roof",
             Part::Column { .. } => "column",
             Part::Loft(_) => "loft",
         }
+    }
+
+    /// Made of several groups (parts that each stay a group of their own).
+    pub(crate) fn assembly(&self) -> bool {
+        matches!(self, Part::Stairs { .. } | Part::Sweep { .. } | Part::Railing { .. })
     }
 
     /// Every number finite and in range, and no more corners than `MAX_POINTS` (a recipe can come from a file).
@@ -85,7 +146,29 @@ impl Part {
         let ok3 = |p: &[f64; 3]| p.iter().all(|&x| ok(x));
         let fine = match self {
             Part::Wall { points, thickness, height, .. } => points.len() <= MAX_POINTS && points.iter().all(ok3) && ok(*thickness) && ok(*height),
-            Part::Stairs { at, direction, width, rise, tread } => ok3(at) && [*direction, *width, *rise, *tread].iter().all(|&x| ok(x)),
+            Part::Stairs { at, direction, width, rise, tread, steps, railing, rail_height, baluster_spacing } => {
+                ok3(at) && [*direction, *width, *rise, *tread, *rail_height, *baluster_spacing].iter().all(|&x| ok(x)) && *steps <= 500 && ["none", "left", "right", "both"].contains(&railing.as_str()) && *rail_height > 0.0 && *baluster_spacing >= 0.0
+            }
+            Part::Sweep { path, profile, shape, scale, .. } => {
+                (2..=MAX_POINTS).contains(&path.len())
+                    && path.iter().all(ok3)
+                    && shape.len() <= 400
+                    && shape.iter().all(|p| ok(p[0]) && ok(p[1]))
+                    && (shape.len() >= 3 || (shape.is_empty() && crate::assemblies::profile_shape(profile).is_some()))
+                    && ok(*scale)
+                    && *scale > 0.0
+            }
+            Part::Railing { path, height, post_spacing, baluster_spacing, post_size, baluster_size, rail_profile, .. } => {
+                (2..=MAX_POINTS).contains(&path.len())
+                    && path.iter().all(ok3)
+                    && [*height, *post_spacing, *baluster_spacing, *post_size, *baluster_size].iter().all(|&x| ok(x))
+                    && *height > 0.0
+                    && *post_spacing > 0.0
+                    && *baluster_spacing >= 0.0
+                    && *post_size > 0.0
+                    && *baluster_size > 0.0
+                    && (rail_profile == "none" || crate::assemblies::profile_shape(rail_profile).is_some())
+            }
             Part::Roof { outline, style, pitch, overhang, thickness } => {
                 outline.len() <= MAX_POINTS && outline.iter().all(ok3) && ["gable", "hip", "shed"].contains(&style.as_str()) && [*pitch, *overhang, *thickness].iter().all(|&x| ok(x))
             }
@@ -146,14 +229,21 @@ fn rigid(t: DMat4) -> bool {
 impl Model {
     /// Make `part` in a new group and give the group its recipe. Returns the group and anything the tool reports.
     pub fn build_part(&mut self, part: Part) -> Result<(Id, Value)> {
+        if part.assembly() {
+            // these are made of many parts: their numbers are checked before any of it is built
+            part.check()?;
+        }
         let (g, extra) = self.make_part(&part)?;
         if part.check().is_err() {
             // built (the tool checks its own input) but too big to remember, e.g. a wall path of 10,000 corners
             return Ok((g, extra));
         }
-        let print = self.part_print(g, DMat4::IDENTITY);
         if let Some(grp) = self.groups.get_mut(&g) {
-            grp.recipe = Some(Recipe { part, frame: DMat4::IDENTITY.to_cols_array(), print });
+            grp.recipe = Some(Recipe { part, frame: DMat4::IDENTITY.to_cols_array(), print: 0 });
+        }
+        let print = self.part_print(g, DMat4::IDENTITY);
+        if let Some(r) = self.groups.get_mut(&g).and_then(|x| x.recipe.as_mut()) {
+            r.print = print;
         }
         Ok((g, extra))
     }
@@ -162,9 +252,14 @@ impl Model {
         let v = |p: &[f64; 3]| DVec3::from(*p);
         Ok(match part {
             Part::Wall { points, thickness, height, closed } => (self.wall(&points.iter().map(v).collect::<Vec<_>>(), *thickness, *height, *closed)?, json!({})),
-            Part::Stairs { at, direction, width, rise, tread } => {
-                let (g, n) = self.stairs(v(at), *direction, *width, *rise, *tread)?;
-                (g, json!({"risers": n, "riser_height": rise / n as f64}))
+            Part::Stairs { at, direction, width, rise, tread, steps, railing, rail_height, baluster_spacing } => self.stairs_with_railing(v(at), *direction, *width, *rise, *tread, *steps as usize, railing, *rail_height, *baluster_spacing)?,
+            Part::Sweep { path, closed, profile, shape, scale } => {
+                let shape = if shape.is_empty() { crate::assemblies::profile_shape(profile).ok_or_else(|| anyhow!("no profile called {profile}"))? } else { shape.clone() };
+                (self.sweep_group(&crate::assemblies::title(profile), &shape, *scale, &path.iter().map(v).collect::<Vec<_>>(), *closed)?, json!({}))
+            }
+            Part::Railing { path, closed, height, post_spacing, baluster_spacing, post_size, baluster_size, rail_profile, bottom_rail } => {
+                let spec = crate::assemblies::RailingSpec { height: *height, post_spacing: *post_spacing, baluster_spacing: *baluster_spacing, post_size: *post_size, baluster_size: *baluster_size, rail_profile: rail_profile.clone(), bottom_rail: *bottom_rail };
+                self.railing_group(&path.iter().map(v).collect::<Vec<_>>(), *closed, &spec)?
             }
             Part::Roof { outline, style, pitch, overhang, thickness } => (self.roof_over(&outline.iter().map(v).collect::<Vec<_>>(), style, *pitch, *overhang, *thickness)?, json!({})),
             Part::Column { at, size, height, round } => (self.column(v(at), *size, *height, *round)?, json!({})),
@@ -175,6 +270,7 @@ impl Model {
     /// What a part looks like beyond its shape: each painted face's material by its plane, and each styled edge's
     /// style by its ends, in the part's own frame (so a rebuild can put them back where they still fit).
     fn part_looks(&self, g: Id, frame: DMat4) -> Looks {
+        let set = self.part_groups(g);
         let back = frame.inverse();
         let key = |p: DVec3| {
             let q = back.transform_point3(p);
@@ -183,7 +279,7 @@ impl Model {
         let faces = self
             .faces
             .iter()
-            .filter(|(_, f)| f.group == Some(g) && f.material.is_some())
+            .filter(|(_, f)| f.group.is_some_and(|x| set.contains(&x)) && f.material.is_some())
             .map(|(&k, f)| {
                 let n = back.transform_vector3(self.normal(k));
                 let p = back.transform_point3(self.p(f.outer[0]));
@@ -193,7 +289,7 @@ impl Model {
         let edges = self
             .edges
             .values()
-            .filter(|e| e.group == Some(g) && (e.soft || e.hidden || e.draft.is_some() || e.seam))
+            .filter(|e| e.group.is_some_and(|x| set.contains(&x)) && (e.soft || e.hidden || e.draft.is_some() || e.seam))
             .map(|e| {
                 let (a, b) = (key(self.p(e.a)), key(self.p(e.b)));
                 ((a.min(b), a.max(b)), (e.soft, e.hidden, e.draft.clone(), e.seam))
@@ -209,7 +305,8 @@ impl Model {
             return;
         }
         let back = looks.frame.inverse();
-        let ids: Vec<Id> = self.faces.iter().filter(|(_, f)| f.group == Some(g)).map(|(&k, _)| k).collect();
+        let set = self.part_groups(g);
+        let ids: Vec<Id> = self.faces.iter().filter(|(_, f)| f.group.is_some_and(|x| set.contains(&x))).map(|(&k, _)| k).collect();
         for k in ids {
             let n = back.transform_vector3(self.normal(k));
             let w = n.dot(back.transform_point3(self.p(self.faces[&k].outer[0])));
@@ -225,7 +322,7 @@ impl Model {
         let at: Vec<(Id, ([i64; 3], [i64; 3]))> = self
             .edges
             .iter()
-            .filter(|(_, e)| e.group == Some(g))
+            .filter(|(_, e)| e.group.is_some_and(|x| set.contains(&x)))
             .map(|(&k, e)| {
                 let (a, b) = (key(self.p(e.a)), key(self.p(e.b)));
                 (k, (a.min(b), a.max(b)))
@@ -264,20 +361,29 @@ impl Model {
         })
     }
 
+    /// The groups a part is made of: itself, and for the assemblies (stairs, sweeps, railings) the groups nested in it.
+    pub(crate) fn part_groups(&self, g: Id) -> std::collections::BTreeSet<Id> {
+        match self.groups.get(&g).and_then(|x| x.recipe.as_ref()) {
+            Some(r) if r.part.assembly() => self.subtree(g),
+            _ => std::collections::BTreeSet::from([g]),
+        }
+    }
+
     /// A fingerprint of the group's own geometry, seen from where it was made (so moving it whole keeps the print).
     pub(crate) fn part_print(&self, g: Id, frame: DMat4) -> u64 {
         let back = frame.inverse();
+        let set = self.part_groups(g);
         let mut pts: Vec<[i64; 3]> = self
             .vertices
             .values()
-            .filter(|x| x.group == Some(g))
+            .filter(|x| x.group.is_some_and(|k| set.contains(&k)))
             .map(|x| {
                 let p = back.transform_point3(x.p);
                 [(p.x * 1e4).round() as i64, (p.y * 1e4).round() as i64, (p.z * 1e4).round() as i64]
             })
             .collect();
         pts.sort_unstable();
-        let faces = self.faces.values().filter(|f| f.group == Some(g)).count() as u64;
+        let faces = self.faces.values().filter(|f| f.group.is_some_and(|k| set.contains(&k))).count() as u64;
         // FNV-1a: the same on every machine and every version
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for x in pts.iter().flatten().map(|&x| x as u64).chain([faces]) {
@@ -303,12 +409,71 @@ impl Model {
         }
     }
 
+    /// The settings a sweep or railing takes beyond its own list: a new `path` (points in the world) or `edges` to take it
+    /// from, and `profile_edges` (a loop of edges) to draw the profile from. They are put into `v` (the part's settings,
+    /// in the part's own frame); the rest of `set` comes back for the usual check.
+    fn assembly_inputs(&self, kind: &str, v: &mut Value, set: &Map<String, Value>, frame: DMat4) -> Result<Map<String, Value>> {
+        let mut rest = set.clone();
+        let (path, edges, loop_edges) = (rest.remove("path"), rest.remove("edges"), rest.remove("profile_edges"));
+        if path.is_none() && edges.is_none() && loop_edges.is_none() {
+            if kind == "sweep" && set.contains_key("profile") && !set.contains_key("shape") {
+                v["shape"] = json!([]);
+            }
+            return Ok(rest);
+        }
+        if kind != "sweep" && kind != "railing" {
+            bail!("a {kind} has no path");
+        }
+        let back = frame.inverse();
+        let ids = |x: &Value| -> Result<Vec<Id>> { serde_json::from_value(x.clone()).map_err(|_| anyhow!("edges is a list of edge ids")) };
+        if let Some(e) = edges {
+            let (pts, closed) = self.edge_path(&ids(&e)?)?;
+            v["path"] = json!(pts.iter().map(|p| back.transform_point3(*p).to_array()).collect::<Vec<_>>());
+            v["closed"] = json!(closed);
+        } else if let Some(p) = path {
+            let pts: Vec<[f64; 3]> = serde_json::from_value(p).map_err(|_| anyhow!("path is a list of [x, y, z] points"))?;
+            if pts.len() > MAX_POINTS {
+                bail!("that path has more than {MAX_POINTS} corners");
+            }
+            let pts: Vec<DVec3> = pts.iter().map(|p| DVec3::from(*p)).collect();
+            if pts.iter().any(|p| !crate::model::sane3(*p)) {
+                bail!("those path points are out of range");
+            }
+            v["path"] = json!(pts.iter().map(|p| back.transform_point3(*p).to_array()).collect::<Vec<_>>());
+            if let Some(c) = rest.remove("closed") {
+                v["closed"] = c;
+            } else if pts.len() > 2 && pts[0].distance(pts[pts.len() - 1]) < 1e-9 {
+                v["closed"] = json!(true);
+            }
+        }
+        if let Some(l) = loop_edges {
+            if kind != "sweep" {
+                bail!("only a sweep has a profile to draw");
+            }
+            let (ring, _) = self.edge_path(&ids(&l)?)?;
+            let world: Vec<DVec3> = serde_json::from_value::<Vec<[f64; 3]>>(v["path"].clone()).unwrap_or_default().iter().map(|p| frame.transform_point3(DVec3::from(*p))).collect();
+            v["shape"] = json!(crate::assemblies::profile_from_loop(&ring, &world)?);
+            v["profile"] = json!("custom");
+        } else if kind == "sweep" && set.contains_key("profile") && !set.contains_key("shape") {
+            v["shape"] = json!([]);
+        }
+        Ok(rest)
+    }
+
     /// What a group was made as and its settings: `{kind, settings, edited}`, or `{kind: null}` for any other group.
     pub fn part_info(&self, g: Id) -> Result<Value> {
         let grp = self.groups.get(&g).ok_or_else(|| anyhow!("no group {g}"))?;
         let Some(r) = &grp.recipe else { return Ok(json!({"group": g, "kind": null})) };
         let edited = self.part_print(g, DMat4::from_cols_array(&r.frame)) != r.print;
-        Ok(json!({"group": g, "kind": r.part.kind(), "settings": r.part.settings(), "edited": edited}))
+        let mut out = json!({"group": g, "kind": r.part.kind(), "settings": r.part.settings(), "edited": edited});
+        if r.part.assembly() {
+            let named = |n: &str| self.subtree(g).iter().filter(|k| self.groups.get(k).is_some_and(|x| x.name == n)).count();
+            if matches!(r.part, Part::Railing { .. }) {
+                out["posts"] = json!(named("Post"));
+                out["balusters"] = json!(named("Baluster"));
+            }
+        }
+        Ok(out)
     }
 
     /// Change settings of a remembered part and remake it in place: same group (name, tag, place in the Outliner),
@@ -323,11 +488,12 @@ impl Model {
         }
         let kind = r.part.kind();
         let mut v = serde_json::to_value(&r.part)?;
-        for (k, x) in set {
+        let set = self.assembly_inputs(kind, &mut v, set, frame)?;
+        for (k, x) in &set {
             if !editable(kind).contains(&k.as_str()) {
                 bail!("a {kind} has no setting {k} (it has {})", editable(kind).join(", "));
             }
-            v[k] = x.clone();
+            v[k.as_str()] = x.clone();
         }
         let part: Part = serde_json::from_value(v).map_err(|e| anyhow!("bad {kind} setting: {e}"))?;
         part.check()?;
@@ -346,6 +512,7 @@ impl Model {
 
         // the paint on its faces and the styles on its edges, to put back on the matching ones (R0311-R-E07)
         let looks = self.part_looks(g, frame);
+        let old = self.part_groups(g);
         self.check_deadline()?;
         // the new geometry first (if the settings can't be built, nothing has changed), then swap it in
         let prev = self.active_group;
@@ -354,18 +521,38 @@ impl Model {
         self.active_group = prev;
         let (fresh, extra) = made?;
         self.check_deadline()?;
-        self.faces.retain(|_, f| f.group != Some(g));
-        self.edges.retain(|_, e| e.group != Some(g));
-        self.vertices.retain(|_, x| x.group != Some(g));
-        for f in self.faces.values_mut().filter(|f| f.group == Some(fresh)) {
-            f.group = Some(g);
+        let gone = |k: &Option<Id>| k.is_some_and(|x| old.contains(&x));
+        self.faces.retain(|_, f| !gone(&f.group));
+        self.edges.retain(|_, e| !gone(&e.group));
+        self.vertices.retain(|_, x| !gone(&x.group));
+        // what the part is made of now: the new group's own geometry goes into `g`, the groups nested in it move under `g`
+        let fresh_set = self.subtree(fresh);
+        let renew = |k: &mut Option<Id>| {
+            if *k == Some(fresh) {
+                *k = Some(g);
+            }
+        };
+        for f in self.faces.values_mut().filter(|f| f.group.is_some_and(|x| fresh_set.contains(&x))) {
+            renew(&mut f.group);
         }
-        for e in self.edges.values_mut().filter(|e| e.group == Some(fresh)) {
-            e.group = Some(g);
+        for e in self.edges.values_mut().filter(|e| e.group.is_some_and(|x| fresh_set.contains(&x))) {
+            renew(&mut e.group);
         }
-        for x in self.vertices.values_mut().filter(|x| x.group == Some(fresh)) {
-            x.group = Some(g);
+        for x in self.vertices.values_mut().filter(|x| x.group.is_some_and(|k| fresh_set.contains(&k))) {
+            renew(&mut x.group);
             x.p = frame.transform_point3(x.p);
+        }
+        for k in &old {
+            if *k != g {
+                self.groups.remove(k);
+            }
+        }
+        for k in fresh_set.iter().filter(|k| **k != fresh) {
+            if let Some(grp) = self.groups.get_mut(k) {
+                if grp.parent == Some(fresh) {
+                    grp.parent = Some(g);
+                }
+            }
         }
         self.groups.remove(&fresh);
         self.put_back_looks(g, &looks);
@@ -396,9 +583,12 @@ impl Model {
                 lost += 1;
             }
         }
-        let print = self.part_print(g, frame);
         if let Some(grp) = self.groups.get_mut(&g) {
-            grp.recipe = Some(Recipe { part, frame: r.frame, print });
+            grp.recipe = Some(Recipe { part, frame: r.frame, print: 0 });
+        }
+        let print = self.part_print(g, frame);
+        if let Some(rec) = self.groups.get_mut(&g).and_then(|x| x.recipe.as_mut()) {
+            rec.print = print;
         }
         let mut out = self.part_info(g)?;
         out["openings"] = json!(kept);
