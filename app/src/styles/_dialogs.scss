@@ -240,3 +240,51 @@
   font-size: $font-xs;
   margin-top: 6px;
 }
+
+/* Mouse & trackpad settings (#402): what each gesture does, mouse wheel and trackpad side by side */
+.mouse-settings {
+  .mouse-grid {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: $font-m;
+
+    th,
+    td {
+      padding: 3px 6px 3px 0;
+      text-align: left;
+      font-weight: 500;
+    }
+
+    thead th {
+      font-size: $font-xs;
+      opacity: 0.7;
+    }
+
+    select {
+      width: 100%;
+    }
+  }
+}
+
+/* the one-time note when a two-finger scroll orbits (#402) */
+.mouse-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 10px 8px 14px;
+  border-radius: 10px;
+  background: #1d1e24;
+  color: $white;
+  box-shadow: var(--shadow);
+  font-size: $font-m;
+
+  .btn.ghost {
+    color: inherit;
+  }
+}

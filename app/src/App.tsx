@@ -68,7 +68,8 @@ import { usePlugins } from "./useplugins";
 import { MenuBar, type PluginEntry } from "./menubar";
 import { MENUS } from "./menumodel";
 import type { WheelMode } from "./viewport/wheel";
-import { readWheelMode, WHEEL_MODE_KEY } from "./viewport/wheelpref";
+import { loadPrefs, savePrefs, type MousePrefs } from "./viewport/mouseprefs";
+import { MouseDialog } from "./mousedialog";
 import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
@@ -282,13 +283,26 @@ function ModelingApp() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [showPlugins, setShowPlugins] = useState(false);
   // who stands at the origin of a new model, for scale
-  const [wheelMode, setWheelModeRaw] = useState<WheelMode>(readWheelMode);
-  const setWheelMode = (m: WheelMode) => {
-    setWheelModeRaw(m);
+  // Mouse & trackpad settings (#402); View › Scroll wheel › Auto, Mouse, Trackpad is their `device`
+  const [mousePrefs, setMousePrefsRaw] = useState<MousePrefs>(() =>
+    loadPrefs((k) => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const setMousePrefs = (p: MousePrefs) => {
+    setMousePrefsRaw(p);
     try {
-      localStorage.setItem(WHEEL_MODE_KEY, m);
+      savePrefs(p, (k, v) => localStorage.setItem(k, v));
     } catch {}
   };
+  const wheelMode = mousePrefs.device;
+  const setWheelMode = (m: WheelMode) => setMousePrefs({ ...mousePrefs, device: m });
+  const [showMouse, setShowMouse] = useState(false);
+  const [mouseHint, setMouseHint] = useState(false);
   const [figure, setFigureRaw] = useState<FigureChoice>(() => readFigure());
   const setFigure = (f: FigureChoice) => {
     setFigureRaw(f);
@@ -852,6 +866,7 @@ function ModelingApp() {
       },
       { id: "help.shortcuts", label: tr("menu.shortcuts"), hint: tr("menu.help"), run: () => setShowKeys(true) },
       { label: tr("palette.customizeKeys"), hint: hn("menu.help", "palette.d.keyEditor"), run: () => setShowKeyEditor(true) },
+      { id: "view.mouse", label: tr("mouse.title"), hint: hn("menu.view", "palette.d.mouse"), run: () => setShowMouse(true) },
       { label: tr("palette.mouse3d"), hint: hn("menu.window", "palette.d.spacemouse"), run: () => setShowSpaceMouse(true) },
       { id: "help.search", label: tr("palette.label"), hint: tr("menu.help"), run: () => setShowPalette(true) },
       ...(inTauri ? [{ label: tr("menu.updates"), hint: tr("menu.help"), run: checkForUpdatesNow }] : []),
@@ -1065,6 +1080,7 @@ function ModelingApp() {
       keys: () => setShowKeys(true),
       keyEditor: () => setShowKeyEditor(true),
       spaceMouse: () => setShowSpaceMouse(true),
+      mouseSettings: () => setShowMouse(true),
       palette: () => setShowPalette(true),
       learn: () => setShowLearn(true),
       welcome: () => setShowWelcome(true),
@@ -1670,6 +1686,8 @@ function ModelingApp() {
           typedDraft={typed}
           onTypedUsed={() => setTyped("")}
           wheelMode={wheelMode}
+          mousePrefs={mousePrefs}
+          onMouseHint={() => setMouseHint(true)}
           pluginTool={
             tool === "plugin" && pluginTool
               ? { ...pluginTool, move: (at) => toolSession.current?.move(at), click: (at) => toolSession.current?.click(at) }
@@ -2026,6 +2044,18 @@ function ModelingApp() {
         {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}
         {showKeyEditor && <ShortcutEditor onClose={() => setShowKeyEditor(false)} />}
+        {showMouse && <MouseDialog prefs={mousePrefs} onChange={setMousePrefs} onClose={() => setShowMouse(false)} />}
+        {mouseHint && (
+          <div className="mouse-hint" role="status">
+            <span>{tr("mouse.hint")}</span>
+            <button className="btn small" onClick={() => (setMouseHint(false), setShowMouse(true))}>
+              {tr("mouse.hint.open")}
+            </button>
+            <button className="btn small ghost" aria-label={tr("mouse.hint.dismiss")} onClick={() => setMouseHint(false)}>
+              ×
+            </button>
+          </div>
+        )}
         {showSpaceMouse && <SpaceMouseDialog onClose={() => setShowSpaceMouse(false)} />}
         {showPalette && <CommandPalette commands={commands()} onClose={() => setShowPalette(false)} />}
         {showLocation && (
