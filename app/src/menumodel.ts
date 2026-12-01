@@ -248,6 +248,7 @@ export const MENUS: Menu[] = [
       SEP,
       act("tools.makefaces", "menu.makeFaces"),
       act("tools.flatten", "menu.flatten"),
+      act("tools.thicken", "menu.thicken"),
     ],
   },
   {
