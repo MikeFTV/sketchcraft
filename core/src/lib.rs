@@ -9,6 +9,7 @@ pub mod clock;
 pub mod par;
 pub mod text;
 pub mod animate;
+pub mod flipbook;
 pub mod backups;
 pub mod assets;
 pub mod builders;

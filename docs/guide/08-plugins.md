@@ -27,6 +27,19 @@ name in **Shift+S**.
   lined up with its map. It downloads from overpass-api.de only, and you can turn
   that off in **Manage plugins…**. Map data © OpenStreetMap contributors (ODbL):
   the model gets a note saying so, and work you share from it should too.
+- **Trace a GIF:** pick an animated GIF (up to 120 frames) and trace it frame by
+  frame, the way animators rotoscope. Each frame becomes a see-through, locked board
+  (the same as **Add reference image**) that keeps its delay, and a **flipbook bar**
+  appears over the model: **◀ ▶** step between frames (and open that frame's own
+  **Frame N** group, so what you draw with Line, Arc, Freehand or Curve goes in it),
+  **Play** runs the frames at the GIF's timing, **Onion skin** shows the frame before
+  (and **Next frame too** the one after) faintly, **Boards** shows or hides the
+  pictures, and **Copy frame → next** starts the next frame from this one. Nothing
+  extra is saved: the frames, their order, delays and which board shows are in the
+  model's groups and tags, so a reopened model brings the bar back. **File ›
+  Export › Flipbook…** writes your tracing as an animated **GIF** or an **MP4**
+  (needs ffmpeg), at the GIF's own timing or a frame rate you type; a frame with
+  nothing traced is still a frame. It needs no network.
 
 ## Cut plan
 
