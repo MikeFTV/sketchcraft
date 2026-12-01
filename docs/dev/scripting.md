@@ -42,7 +42,7 @@ townhouse, a row of houses, a retail center and the asset lineup.
 | Area | Commands |
 | --- | --- |
 | Draw | `rect`, `polygon`, `polygons` (many at once), `line`, `circle`, `arc`, `offset`, `text_3d` |
-| Shape | `pushpull`, `follow_me`, `bevel`, `divide`, `slice`, `subd`, `subdivide`, `cage_edit` |
+| Shape | `pushpull`, `follow_me`, `bevel`, `round_corner`, `divide`, `slice`, `subd`, `subdivide`, `cage_edit` |
 | Transform | `move` (faces, edges, groups, components or single points), `rotate`, `scale`, `duplicate`, `array`, `copy`, `flip` |
 | Solids | `solid` (union, subtract, intersect, trim, split, outer shell), `intersect` |
 | Organize | `begin_group` / `end_group`, `group`, `ungroup`, `set_parent`, `lock`, `edit` / `close`, `make_component`, `place`, `explode`, `make_unique`, `components`, `rename`, `connected`, `same_as` |

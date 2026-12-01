@@ -1298,6 +1298,19 @@ pub enum Command {
         #[serde(default = "one_seg")]
         segments: usize,
     },
+    /// Round Corner: fillet or chamfer convex and concave edges (or the edges of `faces`) of solid groups, and the
+    /// corners where three meet. `mode`: round, chamfer or corner_only. See roundcorner.rs.
+    RoundCorner {
+        #[serde(default)]
+        edges: Vec<Id>,
+        #[serde(default)]
+        faces: Vec<Id>,
+        radius: f64,
+        #[serde(default = "eight_seg")]
+        segments: usize,
+        #[serde(default)]
+        mode: Option<String>,
+    },
     /// Split an edge into `count` equal parts.
     Divide { edge: Id, count: usize },
     /// Cut a solid group / component in two along a plane.
@@ -2126,6 +2139,10 @@ fn pt_sun() -> f32 {
 
 fn pt_exposure() -> f32 {
     1.0
+}
+
+fn eight_seg() -> usize {
+    8
 }
 
 fn one_seg() -> usize {

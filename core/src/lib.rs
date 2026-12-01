@@ -29,6 +29,7 @@ pub mod dynamic;
 pub mod dwg;
 pub mod dxf;
 pub mod edges;
+pub mod roundcorner;
 pub mod entities;
 pub mod environment;
 pub mod export;
