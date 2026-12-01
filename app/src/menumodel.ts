@@ -215,6 +215,7 @@ export const MENUS: Menu[] = [
       tool("push"),
       tool("wallpull"),
       tool("followme"),
+      act("tools.loft", "menu.loft"),
       tool("offset"),
       tool("inset"),
       tool("insertloop"),

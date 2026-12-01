@@ -95,6 +95,8 @@ pub enum Command {
         #[serde(default)]
         around: Option<Id>,
     },
+    /// Loft: a surface through two or more profiles, optionally along rails; with `group`, change a loft and rebuild it (see `loft`).
+    Loft(crate::loft::LoftReq),
     /// Pull a face out (positive) or push it in (negative) along its normal.
     /// `toward`: pull that way whichever way the face happens to look
     /// (a new rectangle on the ground can face up or down).

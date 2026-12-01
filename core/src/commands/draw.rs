@@ -142,6 +142,7 @@ impl Engine {
                 })?;
                 json!({"faces": faces})
             }
+            Command::Loft(req) => m.loft_command(req)?,
             Command::Pushpull { face, distance, toward } => {
                 let distance = match toward {
                     Some(t) if m.normal(face).dot(v3(t)) < 0.0 => -distance,

@@ -93,6 +93,8 @@ import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
 import { flattenCommand, flattenHeight, flattenSummary, flattenTargets, makeFacesCommand, makeFacesSummary } from "./smalltools";
 import { PrintCheckDialog } from "./printcheckdialog";
 import { CutPlanDialog } from "./cutplandialog";
+import { LoftPanel } from "./loftpanel";
+import { EDIT_LOFT_EVENT } from "./loft";
 import { JoineryDialog } from "./joinerydialog";
 import { jointBoards, type JointKind } from "./joinery";
 import { stockUnits } from "./cutplan";
@@ -262,6 +264,17 @@ function ModelingApp() {
   const [showAbout, setShowAbout] = useState(false);
   const [showPrintCheck, setShowPrintCheck] = useState(false);
   const [showCutPlan, setShowCutPlan] = useState(false);
+  // the Loft panel: opened for a new loft, or for the loft with this group id
+  const [loftPanel, setLoftPanel] = useState<{ group?: number } | null>(null);
+  // Entity Info's "Edit loft…" asks for the panel by event (it sits far from here)
+  useEffect(() => {
+    const open = (e: Event) => {
+      const group = (e as CustomEvent<{ group?: number }>).detail?.group;
+      if (typeof group === "number") setLoftPanel({ group });
+    };
+    window.addEventListener(EDIT_LOFT_EVENT, open);
+    return () => window.removeEventListener(EDIT_LOFT_EVENT, open);
+  }, []);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { preference, setPreference, t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
@@ -895,6 +908,7 @@ function ModelingApp() {
       { id: "tools.makefaces", label: tr("menu.makeFaces"), hint: hn("menu.tools", "palette.d.makeFaces"), run: () => void askMakeFaces() },
       { id: "tools.flatten", label: tr("menu.flatten"), hint: hn("menu.tools", "palette.d.flatten"), run: () => void askFlatten() },
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
+      { id: "tools.loft", label: tr("menu.loft"), hint: hn("menu.tools", "palette.d.loft"), run: () => setLoftPanel({}) },
       { id: "tools.cutplan", label: tr("menu.cutPlan"), hint: hn("menu.tools", "palette.d.cutPlan"), run: () => setShowCutPlan(true) },
       { id: "tools.dado", label: tr("menu.dado"), hint: hn("menu.tools", "menu.joinery", "palette.d.dado"), run: () => askJoint("dado") },
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
@@ -1053,6 +1067,7 @@ function ModelingApp() {
       fixModel: () => void askFixModel(false),
       checkModel: () => void askFixModel(true),
       printCheck: () => setShowPrintCheck(true),
+      loft: () => setLoftPanel({}),
       cutPlan: () => setShowCutPlan(true),
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
@@ -1966,6 +1981,7 @@ function ModelingApp() {
             <BuildOptions tool={tool} build={build} setBuild={setBuild} units={scene.units || "m"} scene={scene} run={run} compact />
           </div>
         )}
+        {scene && loftPanel && <LoftPanel key={loftPanel.group ?? "new"} sel={sel} run={run} group={loftPanel.group} onSay={say} onClose={() => setLoftPanel(null)} />}
         {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
         {toast && (

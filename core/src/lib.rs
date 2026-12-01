@@ -14,6 +14,7 @@ pub mod backups;
 pub mod assets;
 pub mod builders;
 pub mod recipe;
+pub mod loft;
 pub mod doorwin;
 pub mod callouts;
 pub mod cloud;

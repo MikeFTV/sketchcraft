@@ -34,6 +34,7 @@ DRAW
 - offset {face, distance}: + inward (new face inside), - outward (ring).
 MODIFY
 - pushpull {face, distance}: + out along normal, - in. Faces in a bigger surface carve recesses.
+- loft {profiles:[face|group|curve id | [edge ids] | [[x,y,z],..] | {points|edges|group|face|curve, closed?, start?, start_at?}] (2-32, in order), rails?:[same forms, up to 8], segments?=8 (steps between profiles, max 64), smooth?=true (curve through 3+ profiles, soft edges), caps?=true (closed profiles make a solid), closed? (true: every profile is a loop; a point list is a loop only if its last point repeats the first), starts?:[index per profile], name?}: a surface through the profiles (round to square is fine: points are matched by start and direction, extra points added). Open profiles make a sheet, closed a tube. Rails pull the shape between profiles (hull along two rails). Makes a group that remembers its inputs. Edit it: loft {group, segments?, smooth?, caps?, profiles?, rails?, starts?, refresh?: re-read the ids, force?}.
 - follow_me {face, points | edges | around:faceId, align?}: sweep a profile (cornice, trim, eave, pipe); align:true first moves the profile to the path's start, square to it (it needn't touch the path).
 - move {ids, by}; rotate {ids, center, axis?=[0,0,1], angle(deg)}; scale {ids, center, factor: n | [x,y,z]}. Moving an edge/vertex reshapes faces (raise a ridge line for a gable; bent faces auto-fold).
 - duplicate {ids, by}; array {ids, by, count}; copy {group, by}; delete {ids}; reverse {ids}; paint {ids, color:[r,g,b] 0..1}
