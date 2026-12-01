@@ -355,3 +355,14 @@ fn a_loft_saves_and_opens_with_its_settings() {
     ok(&mut f, json!({"cmd": "loft", "group": g, "segments": 3}));
     assert_eq!(open_edges(&f, g), 0);
 }
+
+#[test]
+fn the_face_cap_counts_the_triangles_a_bent_quad_can_become() {
+    // 3 profiles of 300 points with 64 steps between is 38,400 quads: under 60,000 as quads, over it as triangles
+    let mut e = Engine::new();
+    let profiles: Vec<Value> = (0..3).map(|k| json!(circle(2.0 + k as f64, k as f64 * 2.0, 300))).collect();
+    let r = e.exec_json(&json!({"cmd": "loft", "profiles": profiles, "segments": 64}).to_string());
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("the most a loft makes"), "{r}");
+    assert!(e.model.faces.is_empty(), "nothing was made");
+}

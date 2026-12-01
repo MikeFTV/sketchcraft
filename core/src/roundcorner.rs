@@ -26,6 +26,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub const MAX_EDGES: usize = 4000;
 /// Most segments around one rounded edge.
 pub const MAX_SEGMENTS: usize = 32;
+/// Most triangles all the cutters of one call may have (estimated before they are built): the person's, and an agent's or a
+/// plugin's. A call at the edge and segment caps would need over half a million and gigabytes.
+const MAX_CUTTER_TRIS: usize = 300_000;
+const MAX_CUTTER_TRIS_UNTRUSTED: usize = 80_000;
 /// A cutter's push past the ends of an edge, so it is not flush with what it cuts.
 const EXT: f64 = 1e-4;
 
@@ -266,6 +270,19 @@ impl Model {
         if picked.len() > MAX_EDGES {
             bail!("that is {} edges: round at most {MAX_EDGES} at a time", picked.len());
         }
+        // too many cutters for the caller: said before anything is looked at (the cost grows with edges x segments)
+        let budget = if self.effective_deadline().is_some() { MAX_CUTTER_TRIS_UNTRUSTED } else { MAX_CUTTER_TRIS };
+        if mode != Mode::CornerOnly && picked.len().saturating_mul(4 * (segments + 2)) > budget {
+            bail!("that is {} edges at {segments} segments; the most for one call is about {} (round fewer edges at a time, or use fewer segments)", picked.len(), budget / (4 * (segments + 2)));
+        }
+        // the working origin: the rounding is built near it, so far from the world's origin it keeps its precision
+        let origin = picked
+            .iter()
+            .next()
+            .and_then(|e| self.edges.get(e))
+            .map(|e| self.p(e.a).round())
+            .filter(|o| o.abs().max_element() > 1000.0)
+            .unwrap_or(DVec3::ZERO);
         // which faces use each edge
         let mut by_edge: HashMap<(Id, Id), Vec<Id>> = HashMap::new();
         for (&fid, f) in &self.faces {
@@ -292,7 +309,7 @@ impl Model {
                 }
                 continue;
             };
-            let (a, b) = (self.p(e.a), self.p(e.b));
+            let (a, b) = (self.p(e.a) - origin, self.p(e.b) - origin);
             let along = b - a;
             if along.length() < 1e-6 {
                 continue;
@@ -314,10 +331,10 @@ impl Model {
                 // which way is into the face: a point just inside it (not the centroid: an L-shaped face, or one with
                 // a hole, has a centroid on the wrong side of some edges)
                 let step = 1e-4;
-                if !self.in_face(*f, mid + d * step) {
-                    if self.in_face(*f, mid - d * step) {
+                if !self.in_face(*f, mid + origin + d * step) {
+                    if self.in_face(*f, mid + origin - d * step) {
                         d = -d;
-                    } else if (geom::centroid(&self.pts(&self.faces[f].outer)) - mid).dot(d) < 0.0 {
+                    } else if (geom::centroid(&self.pts(&self.faces[f].outer)) - origin - mid).dot(d) < 0.0 {
                         d = -d;
                     }
                 }
@@ -357,7 +374,7 @@ impl Model {
             let mut s_max = f64::INFINITY;
             for k in 0..2 {
                 // how far the face runs away from the edge
-                let w = self.faces[&e.faces[k]].outer.iter().map(|&v| (self.p(v) - e.p[0]).dot(e.d[k])).fold(0.0_f64, f64::max);
+                let w = self.faces[&e.faces[k]].outer.iter().map(|&v| (self.p(v) - origin - e.p[0]).dot(e.d[k])).fold(0.0_f64, f64::max);
                 let share = if pick_faces[&e.faces[k]] > 1 { 0.5 } else { 0.98 };
                 s_max = s_max.min(w * share);
             }
@@ -408,7 +425,7 @@ impl Model {
                 if fs.len() != 3 {
                     continue;
                 }
-                let vp = self.p(*v);
+                let vp = self.p(*v) - origin;
                 let ns: Vec<DVec3> = fs.iter().map(|&f| self.normal(f)).collect();
                 let m = DMat3::from_cols(ns[0], ns[1], ns[2]).transpose();
                 if m.determinant().abs() < 1e-6 {
@@ -476,6 +493,14 @@ impl Model {
         }
         let corners = patches.len();
 
+        // ---- what the cutters will cost, before any is built: a call too big for its caller is refused now, not after
+        // gigabytes were spent finding out
+        let prisms = if mode == Mode::CornerOnly { patches.len() * 3 } else { infos.len() };
+        let tris = prisms.saturating_mul(4 * (segments + 2)).saturating_add(patches.len().saturating_mul(segments * segments + 3 * segments));
+        if tris > budget {
+            bail!("that would take about {tris} cutting triangles ({} edges, {segments} segments); the most for one call is {budget}: round fewer edges at a time, or use fewer segments", infos.len());
+        }
+
         // ---- cut and fill, group by group
         let mut faces_of_group: HashMap<Id, Vec<&crate::components::WFace>> = HashMap::new();
         for w in &world {
@@ -490,6 +515,7 @@ impl Model {
                 Some(fs) if self.groups.contains_key(&g) => csg::solid_polys_of(self, g, fs, false)?,
                 _ => csg::solid_polys(self, g)?,
             };
+            result.iter_mut().for_each(|p| p.shift(-origin));
             // fillers go in first, so a rounded rim is cut after them (and through them), and the probe for what
             // is past each end of a concave wedge sees the solid as it was
             let mut add = job.add;
@@ -509,6 +535,7 @@ impl Model {
             for batch in crate::edges::apart_batches(self, job.sub)? {
                 result = csg::boolean_for(self, result, batch, Op::Subtract)?;
             }
+            result.iter_mut().for_each(|p| p.shift(origin));
             let name = csg::name_of(self, g);
             let parent = self.groups.get(&g).and_then(|x| x.parent);
             self.delete(&[g])?;
