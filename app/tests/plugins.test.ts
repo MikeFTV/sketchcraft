@@ -30,6 +30,11 @@ describe("cleanResult (what a plugin shows)", () => {
 });
 
 describe("cleanForm (what a plugin asks you to fill in)", () => {
+  it("keeps a file field's sample only as a plain file name (it is fetched from the app's own samples folder)", () => {
+    const sample = (v: unknown) => cleanForm({ fields: [{ id: "f", type: "file", sample: v }] }).fields[0].sample;
+    expect(sample("dancing-bird.gif")).toBe("dancing-bird.gif");
+    for (const bad of ["../index.html", "/etc/passwd", "a/b.gif", "https://x.com/a.gif", "bird.gif?x=1", "Bird.GIF", "", 3, null]) expect(sample(bad)).toBeUndefined();
+  });
   it("keeps good fields", () => {
     const f = cleanForm({ title: "Wall", ok: "Go", fields: [{ id: "h", label: "Height", type: "length", value: 2.4, min: 0.5, max: 10, hint: "m" }, { id: "k", type: "choice", options: ["a", "b"], value: "a" }, { id: "c", type: "check", value: true }] });
     expect(f.title).toBe("Wall");

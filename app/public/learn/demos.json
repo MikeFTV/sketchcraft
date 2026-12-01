@@ -158,5 +158,13 @@
     "gif": "learn/layout-tab.gif",
     "frames": 12,
     "captured": "2026-12-01"
+  },
+  "gif-tracer": {
+    "title": "Trace a GIF, frame by frame",
+    "about": "Trace the dancing bird: every frame becomes a see-through board; trace it with Freehand, step with onion skin, play it back, export your own GIF.",
+    "topic": "Plugins",
+    "gif": "learn/gif-tracer.gif",
+    "frames": 79,
+    "captured": "2026-12-01"
   }
 }

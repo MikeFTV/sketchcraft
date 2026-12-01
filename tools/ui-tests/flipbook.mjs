@@ -60,7 +60,12 @@ await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').cli
 await p.getByRole('menuitem', { name: /^Plugins/ }).click();
 await p.getByRole('menuitem', { name: /Trace a GIF/ }).click();
 await p.waitForSelector('input.plugin-file');
+// the plugin offers its sample (the Learn lesson starts from it); a file picked after it wins
+await p.getByTestId('plugin-sample').click();
+await p.getByTestId('plugin-file-name').filter({ hasText: 'dancing-bird.gif' }).waitFor({ timeout: 5000 }).catch(() => {});
+check((await p.getByTestId('plugin-file-name').textContent().catch(() => '')) === 'dancing-bird.gif', 'Use the sample picks the dancing bird');
 await p.setInputFiles('input.plugin-file', GIF);
+check((await p.getByTestId('plugin-file-name').textContent().catch(() => '')) === 'flipbook-10.gif', 'a file picked after it is the one used');
 await p.locator('form.plugin-form button[type=submit], form.plugin-form .btn.primary, form.plugin-form button:has-text("OK")').first().click();
 await p.waitForSelector('form.plugin-form input[type=text]', { timeout: 15000 });
 await p.locator('form.plugin-form button[type=submit], form.plugin-form .btn.primary, form.plugin-form button:has-text("Make the boards")').first().click();
