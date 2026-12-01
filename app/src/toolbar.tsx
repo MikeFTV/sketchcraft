@@ -13,7 +13,7 @@ type ToolId = keyof typeof TOOL_INFO;
 const ROWS_KEY = "sketchcraft.toolbarRows";
 const MAX_ROWS = 4;
 /** the button heights the Vertical layout's strip can use, roomiest first (see _workspaces.scss); touch keeps the first */
-const TOOL_SIZES = [34, 30, 27];
+const TOOL_SIZES = [34, 30, 27, 25];
 type ToolIconStyle = "default" | "workshop";
 
 /** Buttons plugins add (id "plugin:<plugin>:<command>"): set by the Toolbar each render. */

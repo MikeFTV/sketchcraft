@@ -17,8 +17,8 @@ if (!process.env.SKETCHCRAFT_DOC) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 let passed = 0;
-const check = (ok, what) => {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+const check = (ok, what, more = "") => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${!ok && more ? ` (${more})` : ""}`);
   if (ok) passed++;
   else failed++;
 };
@@ -75,6 +75,7 @@ await p.locator('[data-testid=flip-count]').filter({ hasText: 'of 10' }).waitFor
 const boards = s.groups.filter((g) => /^Frame \d+ board/.test(g.name));
 check(boards.length === 10, `ten frames became ten boards (${boards.length})`);
 check(boards.every((g) => g.locked), 'every board is locked');
+check(boards.every((g) => g.parent == null), 'every board stands on its own, in no group (opening frame 1 waits for the import to finish)', boards.filter((g) => g.parent != null).map((g) => g.name).join(', '));
 check(boards.some((g) => g.name === 'Frame 5 board (200 ms)') && boards.filter((g) => g.name.endsWith('(100 ms)')).length === 9, 'each board keeps its frame delay (frame 5 shows twice as long)');
 check((s.materials ?? []).filter((m) => /^Flipbook /.test(m.name) && m.opacity === 0.5).length === 10, 'every board is see-through');
 check(/Frame 1 of 10/.test(await count()), `the bar shows Frame 1 of 10 (${await count()})`);
@@ -155,7 +156,7 @@ await p.locator('[data-testid=flip-count]').filter({ hasText: 'Frame 2 of 10' })
 check(/Frame 2 of 10/.test(await count()), 'Copy frame -> next moves on to the next frame');
 s = await until((s) => s.edgeList.some((e) => e.group === s.groups.find((g) => g.name === 'Frame 2')?.id));
 check(s.edgeList.some((e) => e.group === s.groups.find((g) => g.name === 'Frame 2')?.id), 'the copied line is in the Frame 2 group');
-check(s.groups.filter((g) => g.name === 'Frame 2').length === 1 && s.groups.filter((g) => g.name === 'Frame 1').length === 1, 'frame 2 has its own copy of the tracing');
+check(s.groups.filter((g) => g.name === 'Frame 2').length === 1 && s.groups.filter((g) => g.name === 'Frame 1').length === 1, 'frame 2 has its own copy of the tracing', JSON.stringify(s.groups.map((g) => [g.id, g.name, g.tag])) + ' active ' + s.activeGroup);
 
 // 6. play: it runs on its own and stops where it is
 await p.locator('[data-testid=flip-play]').click();
@@ -178,8 +179,9 @@ await X({ cmd: 'new' });
 await X({ cmd: 'open', path: model });
 await p.reload();
 await p.waitForSelector('[data-testid=flipbook-bar]', { timeout: 15000 });
+await p.locator('[data-testid=flip-count]').filter({ hasText: 'of 10' }).waitFor({ timeout: 10000 }).catch(() => {}); // the bar can show before it has counted the frames
 s = await scene();
-check(s.groups.filter((g) => /^Frame \d+ board/.test(g.name)).length === 10 && (await count()).includes('of 10'), 'reopened: the bar and its ten frames are back');
+check(s.groups.filter((g) => /^Frame \d+ board/.test(g.name)).length === 10 && (await count()).includes('of 10'), 'reopened: the bar and its ten frames are back', `${s.groups.filter((g) => /^Frame \d+ board/.test(g.name)).length} boards, "${await count()}"`);
 
 // 8. export: a GIF at the GIF's own timing, then an MP4 at a typed rate
 const gifOut = path.join(out, 'parrot.gif');

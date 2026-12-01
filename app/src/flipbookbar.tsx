@@ -14,7 +14,7 @@ export function useFrames(scene: Scene | null): FlipFrame[] {
   return useMemo(() => (groups ? findFrames(groups) : []), [groups]);
 }
 
-export function FlipbookBar({ scene, run, refresh }: { scene: Scene; run: Run; refresh: () => Promise<void> }) {
+export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scene; run: Run; refresh: () => Promise<void>; busy?: boolean }) {
   const { t } = useLocale();
   const frames = useFrames(scene);
   const key = frames.map((f) => f.n).join(",");
@@ -42,11 +42,19 @@ export function FlipbookBar({ scene, run, refresh }: { scene: Scene; run: Run; r
     latest.current = v;
     setView(v);
     setPlaying(false);
-    // and with nothing else open, open this frame's tracing group as a step does, so the first line drawn on
-    // frame 1 straight after the import is frame 1's (it used to land loose, in no frame)
-    if (activeRef.current == null) queue.current = queue.current.then(() => openTrace(v.cur));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  // and with nothing else open, open this frame's tracing group as a step does, so the first line drawn on
+  // frame 1 straight after the import is frame 1's (it used to land loose, in no frame). Not while a plugin is still
+  // running: the import makes its boards one by one, and a group opened half way through took the rest of them in.
+  const opened = useRef("");
+  useEffect(() => {
+    if (!key || busy || opened.current === key) return;
+    opened.current = key;
+    if (activeRef.current == null) queue.current = queue.current.then(() => openTrace(latest.current.cur));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, busy]);
 
   /** Make the model show this view: only the tags that differ, as one undo step. */
   const show = async (v: FlipView, keepOpen = false) => {
