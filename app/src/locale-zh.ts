@@ -2809,6 +2809,7 @@ export default {
   "previz.render": "渲染",
   "previz.blenderTip": "在后台用 Blender 的 Cycles：同样的视角、尺寸、质量和日照。需要安装 Blender。",
   "previz.renderHint": "尺寸、质量、日照和光线在渲染窗口中设置，并会被记住。",
+  "previz.liveTip": "工作时就能看到模型在真实阳光下的样子：柔和的阴影、天空和地面。视图停下后画面会变清晰。",
   "previz.animation": "动画",
   "previz.paint": "颜色与表面",
   "arch.floorsTab": "楼层",

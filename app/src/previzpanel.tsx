@@ -1,5 +1,6 @@
 // The Previz workspace: a render and presentation panel. Right: the setting around the model, sun and shadows, the
-// renders (photoreal and the Blender bridge) and the animation timeline; paint folded away. Left (CamerasSection, above
+// renders (photoreal and the Blender bridge) and the animation timeline; paint folded away. Live render sits on top:
+// its switch, and its controls while it runs (the floating Live panel stays away while this panel shows). Left (CamerasSection, above
 // the saved scenes): where to stand and look. Lamps you place are not here yet: they need engine and render work (#353).
 
 import type { ReactNode } from "react";
@@ -17,6 +18,7 @@ export function PrevizPanel({
   onTimeline,
   paint,
   more,
+  live,
 }: {
   /** how many things are picked */
   picked: number;
@@ -32,10 +34,21 @@ export function PrevizPanel({
   paint: ReactNode;
   /** the model's own settings and view style (shown when nothing is picked), folded */
   more?: ReactNode;
+  /** Live render: its switch, and its controls while it is on (absent where it can't run) */
+  live?: { on: boolean; set: (on: boolean) => void; controls: ReactNode };
 }) {
   const { t } = useLocale();
   return (
     <div className="previz-panel">
+      {live && (
+        <div className="section previz-live">
+          <label className="field check section-title" title={t("previz.liveTip")}>
+            <input type="checkbox" checked={live.on} onChange={(e) => live.set(e.target.checked)} data-testid="previz-live" />
+            <span>{t("live.title")}</span>
+          </label>
+          {live.on ? live.controls : <p className="hint-text">{t("previz.liveTip")}</p>}
+        </div>
+      )}
       <div className="section previz-sun">
         <div className="section-title">{t("previz.sun")}</div>
         <label className="field check" title={t("previz.shadowsTip")}>

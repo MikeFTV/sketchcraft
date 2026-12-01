@@ -1,7 +1,7 @@
 // The Live render panel (#297): the controls that sit over the model view while View > Live render is on. Quality,
 // the sun's date and time (from the model's place), exposure, and shortcuts: Walk, Screenshot, Render this view.
-// It is self-contained (its state is the styles it is given and the view's api), so the Previz workspace can host it
-// as it is.
+// It is self-contained (its state is the styles it is given and the view's api), so the Previz panel hosts the same
+// controls (`docked`) while the Previz workspace's panel is showing.
 import { useEffect, useRef, useState } from "react";
 import { exec } from "./engine";
 import { pickSave } from "./files";
@@ -22,6 +22,7 @@ export function LivePanel({
   onRender,
   onToast,
   name,
+  docked = false,
 }: {
   api: React.RefObject<ViewportApi | null>;
   styles: Styles;
@@ -32,6 +33,8 @@ export function LivePanel({
   onRender: () => void;
   onToast: (text: string, bad?: boolean) => void;
   name: string;
+  /** in the Previz panel, not floating over the view: no title of its own (the section has one) */
+  docked?: boolean;
 }) {
   const { t } = useLocale();
   const [date, setDate] = useState(today);
@@ -91,13 +94,15 @@ export function LivePanel({
   const capped = stats != null && stats.quality !== quality;
 
   return (
-    <div className="live-panel" role="group" aria-label={t("live.title")}>
-      <div className="live-head">
-        <strong>{t("live.title")}</strong>
-        <button className="live-x" aria-label={t("live.off")} title={t("live.off")} onClick={() => setStyles({ live: false })}>
-          ×
-        </button>
-      </div>
+    <div className={docked ? "live-panel docked" : "live-panel"} role="group" aria-label={t("live.title")} data-testid={docked ? "live-docked" : "live-floating"}>
+      {!docked && (
+        <div className="live-head">
+          <strong>{t("live.title")}</strong>
+          <button className="live-x" aria-label={t("live.off")} title={t("live.off")} onClick={() => setStyles({ live: false })}>
+            ×
+          </button>
+        </div>
+      )}
       <div className="seg" role="radiogroup" aria-label={t("live.quality")}>
         {LIVE_QUALITIES.map((q: LiveQuality) => (
           <button key={q} role="radio" aria-checked={quality === q} className={quality === q ? "on" : ""} title={t(`live.q.${q}.tip`)} onClick={() => setStyles({ liveQuality: q })}>
