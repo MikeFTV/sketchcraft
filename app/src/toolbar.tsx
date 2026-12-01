@@ -12,6 +12,8 @@ import { verticalToolIcon } from "./vertical-tool-icons";
 type ToolId = keyof typeof TOOL_INFO;
 const ROWS_KEY = "sketchcraft.toolbarRows";
 const MAX_ROWS = 4;
+/** the button heights the Vertical layout's strip can use, roomiest first (see _workspaces.scss); touch keeps the first */
+const TOOL_SIZES = [34, 30, 27];
 type ToolIconStyle = "default" | "workshop";
 
 /** Buttons plugins add (id "plugin:<plugin>:<command>"): set by the Toolbar each render. */
@@ -108,25 +110,32 @@ export function Toolbar({
   // docked down the left: one column of tools when they fit the height, else two side by side
   // (like Photoshop's double-column tool bar), more on a very short window. The bar is a grid per
   // group, so it is exactly as wide as its columns and every button sits on its background.
-  const cols = useMemo(() => {
-    if (!vertical || oneColumn || !Number.isFinite(tall)) return 1;
-    const btn = nav.current?.querySelector<HTMLElement>(".tool:not(.more)");
-    const per = (btn?.offsetHeight ?? 34) + 1;
-    const groupPad = 9;
+  // A desktop (a fine pointer) tries the tighter spacing before another column, so a tall window gets a narrow tall strip
+  // (#338); touch screens keep the spacing they have.
+  const { cols, size } = useMemo(() => {
+    if (!vertical || oneColumn || !Number.isFinite(tall)) return { cols: 1, size: TOOL_SIZES[0] };
+    const fine = typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches;
+    const sizes = fine ? TOOL_SIZES : TOOL_SIZES.slice(0, 1);
     const chrome = 28 + 14 + 48; // margins top and bottom, bar padding, color chip
     for (const c of [1, 2, 3]) {
-      const need = groups.reduce((h, g) => h + Math.ceil(g.length / c) * per + groupPad, chrome);
-      if (need <= tall) return c;
+      for (const z of sizes) {
+        const need = groups.reduce((h, g) => h + Math.ceil(g.length / c) * (z + 1) + (z < 34 ? 7 : 9), chrome);
+        if (need <= tall) return { cols: c, size: z };
+      }
     }
-    return 4;
+    return { cols: 4, size: sizes[sizes.length - 1] };
   }, [vertical, oneColumn, tall, groups]);
   // the view bar and the quick-action strip keep clear of however wide that makes the bar
   useLayoutEffect(() => {
     const host = nav.current?.parentElement;
     if (!host) return;
     host.style.setProperty("--tool-cols", String(cols));
-    return () => void host.style.removeProperty("--tool-cols");
-  }, [cols]);
+    host.style.setProperty("--tool-w", `${size + 1}px`);
+    return () => {
+      host.style.removeProperty("--tool-cols");
+      host.style.removeProperty("--tool-w");
+    };
+  }, [cols, size]);
 
   // which tools fit: sizes measured from the bar itself, so skins can differ
   const { shown, hidden, need, lines } = useMemo(() => {
@@ -330,7 +339,7 @@ export function Toolbar({
         </div>
       );
   return (
-    <nav className={`toolbar${shownRows > 1 ? " rows" : ""}`} ref={nav} aria-label={t("menu.tools")} data-cols={vertical ? cols : undefined} data-rows={vertical ? undefined : shownRows} data-grow={vertical ? undefined : grow}>
+    <nav className={`toolbar${shownRows > 1 ? " rows" : ""}`} ref={nav} aria-label={t("menu.tools")} data-cols={vertical ? cols : undefined} data-size={vertical && size < TOOL_SIZES[0] ? size : undefined} data-rows={vertical ? undefined : shownRows} data-grow={vertical ? undefined : grow}>
       {shownRows > 1 ? (
         lines.map((line, r) => (
           <div key={r} className="tool-row">
