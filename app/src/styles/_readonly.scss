@@ -50,7 +50,8 @@
   bottom: 110px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 1000;
+  // with the other panels over the view (the Live panel's 30): under the menus (31-32) and dialogs (50), which must open over it
+  z-index: 30;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
