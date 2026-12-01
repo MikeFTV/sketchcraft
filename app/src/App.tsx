@@ -2064,7 +2064,7 @@ function ModelingApp() {
           </div>
         )}
         {scene && loftPanel && <LoftPanel key={loftPanel.group ?? "new"} sel={sel} run={run} group={loftPanel.group} onSay={say} onClose={() => setLoftPanel(null)} />}
-        {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} />}
+        {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} busy={runningPlugins.length > 0} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
         {toast && (
           <div className={`toast ${toast.bad ? "bad" : ""}`} role={toast.bad ? "alert" : "status"} title={toast.bad && !toast.undo ? tr("app.toastDismiss") : undefined} onClick={toast.bad && !toast.undo ? () => setToast(null) : undefined}>

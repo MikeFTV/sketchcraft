@@ -212,6 +212,11 @@
         width: 27px;
         height: 27px;
       }
+
+      &[data-size="25"] .tool {
+        width: 25px;
+        height: 25px;
+      }
     }
 
     .tool-group {
@@ -236,7 +241,7 @@
     .ws-strip {
       bottom: 62px;
       left: calc(48px + var(--tool-cols, 1) * var(--tool-w, 35px));
-      right: 14px;
+      right: 210px; /* clear of the Value box at the bottom right */
       max-width: none;
     }
 
