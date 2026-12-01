@@ -76,20 +76,28 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     await refresh();
   };
 
+  const made = useRef(new Map<number, number>());
   /** The frame's tracing group, made (and opened, so the next line goes into it) when there isn't one yet. */
   const openTrace = async (n: number) => {
     const fs = framesRef.current;
     const f = fs.find((x) => x.n === n);
     if (!f) return;
     await exec({ cmd: "close" });
-    let id = f.trace;
-    if (id === null) {
-      const g = await exec({ cmd: "begin_group", name: traceName(n) });
-      await exec({ cmd: "end_group" });
-      id = typeof g.group === "number" ? g.group : null;
-      if (id !== null) await exec({ cmd: "tag", ids: [id], tag: frameTag(n) });
+    // the frames are a render behind: a group this bar made a moment ago may not be in them yet, so it is remembered
+    // (two quick opens of one frame used to make two "Frame N" groups)
+    const known = f.trace ?? made.current.get(n) ?? null;
+    if (known !== null && (await exec({ cmd: "edit", id: known })).ok) {
+      await refresh();
+      return;
     }
-    if (id !== null) await exec({ cmd: "edit", id });
+    const g = await exec({ cmd: "begin_group", name: traceName(n) });
+    await exec({ cmd: "end_group" });
+    const id = typeof g.group === "number" ? g.group : null;
+    if (id !== null) {
+      made.current.set(n, id);
+      await exec({ cmd: "tag", ids: [id], tag: frameTag(n) });
+      await exec({ cmd: "edit", id });
+    }
     await refresh();
   };
 
@@ -157,6 +165,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     if (next.trace !== null) await exec({ cmd: "delete", ids: [next.trace] });
     const c = await exec({ cmd: "copy", group: f.trace, by: [0, 0, 0], name: traceName(next.n) });
     const id = typeof c.group === "number" ? c.group : null;
+    if (id !== null) made.current.set(next.n, id);
     if (id !== null) await exec({ cmd: "tag", ids: [id], tag: frameTag(next.n) });
     await refresh();
     setMsg(t("flip.copied").replace("{n}", () => String(f.n)).replace("{m}", () => String(next.n)));

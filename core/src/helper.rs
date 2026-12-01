@@ -125,6 +125,11 @@ mod tests {
         let r = run(c, Duration::from_millis(400));
         assert!(t.elapsed() < Duration::from_secs(10));
         assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        // other tests may have a helper of their own running at the same moment: wait for the list to empty
+        let t = Instant::now();
+        while !running().is_empty() && t.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         assert!(running().is_empty());
     }
 
