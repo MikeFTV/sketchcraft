@@ -281,8 +281,9 @@ pub fn grid(spec: &LoftSpec) -> Result<Grid> {
     let k = cleaned.len();
     let rows_total = (k - 1) * spec.segments + 1;
     let cols = if closed { n } else { n - 1 };
-    if rows_total.saturating_sub(1).saturating_mul(cols) > MAX_FACES {
-        bail!("that would make about {} faces; the most a loft makes is {MAX_FACES} (use fewer segments or profile points)", (rows_total - 1) * cols);
+    // a quad that isn't flat becomes two triangles, so the cap counts the worst case
+    if rows_total.saturating_sub(1).saturating_mul(cols).saturating_mul(2) > MAX_FACES {
+        bail!("that would make up to {} faces; the most a loft makes is {MAX_FACES} (use fewer segments or profile points)", (rows_total - 1) * cols * 2);
     }
     // the same number of points, the same direction and start
     let mut rings: Vec<Vec<DVec3>> = Vec::with_capacity(k);

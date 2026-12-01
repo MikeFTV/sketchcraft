@@ -86,8 +86,9 @@ impl Model {
                 self.faces.get_mut(&f).unwrap().reverse();
             }
         }
+        let mut look = crate::model::Lookup::default();
         for (face, triangles) in opening_folds {
-            self.replace_folded_face(face, triangles);
+            self.replace_folded_face(face, triangles, &mut look);
         }
         self.fold(&vs);
         // walls, stairs, roofs and columns remember where they now stand
@@ -152,6 +153,8 @@ impl Model {
             .map(|(&k, _)| k)
             .filter(|&k| !self.is_flat(k))
             .collect();
+        // finding each new edge by looking at every edge made 25,000 bent faces take half a minute
+        let mut look = crate::model::Lookup::default();
         for fid in bent {
             let f = self.faces[&fid].clone();
             if !f.holes.is_empty() {
@@ -161,7 +164,7 @@ impl Model {
             let n = geom::newell(&pts);
             let lookup: HashMap<[i64; 3], Id> = f.outer.iter().map(|&v| (key(self.p(v)), v)).collect();
             let tris = geom::triangulate(&pts, &[], n);
-            self.replace_folded_face(fid, tris.into_iter().map(|t| t.map(|p| lookup[&key(p)])));
+            self.replace_folded_face(fid, tris.into_iter().map(|t| t.map(|p| lookup[&key(p)])), &mut look);
         }
     }
 
@@ -189,14 +192,14 @@ impl Model {
         Ok(triangles)
     }
 
-    fn replace_folded_face(&mut self, fid: Id, triangles: impl IntoIterator<Item = [Id; 3]>) {
+    fn replace_folded_face(&mut self, fid: Id, triangles: impl IntoIterator<Item = [Id; 3]>, look: &mut crate::model::Lookup) {
         let f = self.faces.remove(&fid).unwrap();
         let boundary: BTreeSet<_> = f.loops().flat_map(|l| pairs(l)).map(|(a, b)| (a.min(b), a.max(b))).collect();
         for tri in triangles {
-            self.insert_face(Face { outer: tri.to_vec(), holes: Vec::new(), uv: None, ..f.clone() });
+            self.insert_face_with(Face { outer: tri.to_vec(), holes: Vec::new(), uv: None, ..f.clone() }, look);
             for (a, b) in pairs(&tri) {
                 if !boundary.contains(&(a.min(b), a.max(b))) {
-                    if let Some(e) = self.find_edge(a, b) {
+                    if let Some(e) = self.find_edge_with(a, b, look) {
                         self.edges.get_mut(&e).unwrap().soft = true;
                     }
                 }

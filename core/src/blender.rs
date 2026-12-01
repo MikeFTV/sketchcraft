@@ -209,7 +209,7 @@ pub fn find(given: Option<&str>) -> Option<PathBuf> {
 /// The words for a Blender that wasn't found: where it was looked for, and how to point SketchCraft at it.
 pub fn not_found_message(given: Option<&str>) -> String {
     match given.map(str::trim).filter(|g| !g.is_empty()) {
-        Some(g) => format!("There's no Blender at {g}. Pick blender.exe (or the Blender program), or the folder it's in."),
+        Some(g) => format!("There's no Blender at {}. Pick blender.exe (or the Blender program), or the folder it's in.", clean_error(g, 300)),
         None => "Blender isn't installed where SketchCraft looks. Get it free from blender.org/download, or use Locate Blender… in the Render window to point SketchCraft at it.".into(),
     }
 }
