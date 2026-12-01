@@ -29,7 +29,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { edgePens, PX_PER_MM } from "./viewport/linepens";
 import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
 import { cleanLabel } from "./pluginclean";
-import { modelRevision, exec, type Annotation, type Reply, type Scene, type Vec3 } from "./engine";
+import { modelRevision, exec, type Annotation, type FaceInfo, type Reply, type Scene, type Vec3 } from "./engine";
 import { CageEditor, type CageData, type CageUi } from "./cage";
 import { CageBar } from "./cagebar";
 import { guide, type Guide } from "./guide";
@@ -1101,12 +1101,10 @@ export default function Viewport(props: Props) {
     // in SubD mode the object being shaped is drawn by its cage editor instead
     const shaping = cageEd.current?.o.group ?? null;
     let positions = s.positions;
-    // see-through reference images have no solid face under them
+    // see-through reference images (and traced GIF boards) have no solid face under them: left out of the drawn
+    // meshes below (shown), never out of positions, which picking uses too, so you can draw on them
     const ghost = new Set(s.textures.map((name, i) => ((s.materials.find((m) => m.name === name)?.opacity ?? 1) < 1 ? i : -1)).filter((i) => i >= 0));
-    if (ghost.size && s.triTex?.length) {
-      positions = positions.slice();
-      for (let t = 0; t < s.triTex.length; t++) if (ghost.has(s.triTex[t])) for (let k = 3; k < 9; k++) positions[t * 9 + k] = positions[t * 9 + (k % 3)];
-    }
+    const ghostTri = (tri: number) => ghost.size > 0 && ghost.has(s.triTex?.[tri] ?? -1);
     let edgeSegs = s.edges;
     if (shaping != null) {
       const hide = new Set(s.faces.filter((f) => f.group === shaping).map((f) => f.id));
@@ -1235,11 +1233,11 @@ export default function Viewport(props: Props) {
     };
     let shown = geo;
     let shownBack = bgeo;
-    if ((picturesOn && s.triTex?.some((ti) => ti >= 0)) || glassCount) {
+    if ((picturesOn && s.triTex?.some((ti) => ti >= 0)) || glassCount || ghost.size) {
       const collapse = (g: THREE.BufferGeometry) => {
         const c = g.clone();
         const a = c.getAttribute("position").array as Float32Array;
-        for (let tri = 0; tri < s.triFace.length; tri++) if ((picturesOn && texturedTri(tri)) || glassTri[tri]) for (let k = 3; k < 9; k++) a[tri * 9 + k] = a[tri * 9 + (k % 3)];
+        for (let tri = 0; tri < s.triFace.length; tri++) if ((picturesOn && texturedTri(tri)) || glassTri[tri] || ghostTri(tri)) for (let k = 3; k < 9; k++) a[tri * 9 + k] = a[tri * 9 + (k % 3)];
         return c;
       };
       shown = collapse(geo);
@@ -1283,7 +1281,13 @@ export default function Viewport(props: Props) {
     const size = box.isEmpty() ? 10 : box.getSize(new THREE.Vector3()).length();
     if (sty.profiles && !xray && faceStyle !== "wireframe" && s.positions.length) {
       const pg = new THREE.BufferGeometry();
-      pg.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      // no profile around a see-through picture, as before it became pickable
+      let op = positions;
+      if (ghost.size) {
+        op = positions.slice();
+        for (let tri = 0; tri < s.triFace.length; tri++) if (ghostTri(tri)) for (let k = 3; k < 9; k++) op[tri * 9 + k] = op[tri * 9 + (k % 3)];
+      }
+      pg.setAttribute("position", new THREE.Float32BufferAttribute(op, 3));
       pg.setAttribute("normal", new THREE.BufferAttribute(averagedNormals(s.positions), 3));
       const outline = new THREE.Mesh(pg, profileMaterial(bg.line, 2.2, clip));
       outline.raycast = () => {}; // not pickable
@@ -1808,6 +1812,10 @@ export default function Viewport(props: Props) {
     }
   }
 
+  /** The plane a shape starts on: the face clicked, else what the snap stood on (a see-through picture's plane, when
+   *  the snap was a point of the tracing on it), else the ground. */
+  const drawNormal = (sn: Snap) => (sn.face ? V(sn.face.normal) : sn.normal.clone());
+
   function pick(e: { clientX: number; clientY: number }): Pick | null {
     const T = t.current!;
     const s = live.current.scene;
@@ -1826,7 +1834,23 @@ export default function Viewport(props: Props) {
     const hit = hits[0];
     if (!hit || hit.faceIndex == null) return null;
     const owner = hit.object.userData.owner != null ? (hit.object.userData.owner as number) : hit.object === T.editMesh ? s.editTriFace[hit.faceIndex] : s.triFace[hit.faceIndex];
-    return { face: faceById(owner), owner, point: hit.point.clone(), distance: hit.distance, tri: hit.object === T.pickMesh ? hit.faceIndex : undefined };
+    const face = faceById(owner);
+    // a see-through picture here, or just behind in the same plane (under what was traced on it)
+    let sheet: Pick["sheet"];
+    const seeThrough = (f: FaceInfo | null) => {
+      const m = f?.material ? s.materials.find((x) => x.name === f.material) : undefined;
+      return !!m?.texture && (m.opacity ?? 1) < 1;
+    };
+    for (const h of hits) {
+      if (h.distance > hit.distance + 1e-3) break;
+      if (h.object !== T.pickMesh || h.faceIndex == null) continue;
+      const f = faceById(s.triFace[h.faceIndex]);
+      if (f && seeThrough(f)) {
+        sheet = { origin: h.point.clone(), normal: V(f.normal) };
+        break;
+      }
+    }
+    return { face, owner, point: hit.point.clone(), distance: hit.distance, tri: hit.object === T.pickMesh ? hit.faceIndex : undefined, sheet };
   }
 
   /** A corner of loose geometry (or of the open group) under the cursor, for
@@ -4308,7 +4332,7 @@ export default function Viewport(props: Props) {
         return void (await commitCarc());
       }
       const sn = infer(E, e, {});
-      st.current.op = { t: "carc", c: sn.p, n: sn.face ? V(sn.face.normal) : UP.clone(), a: null, ang: 0, last: 0, pie: L.tool === "pie" };
+      st.current.op = { t: "carc", c: sn.p, n: drawNormal(sn), a: null, ang: 0, last: 0, pie: L.tool === "pie" };
       return;
     };
     const downArc3 = async ({ e, E, op }: DownArgs) => {
@@ -4321,7 +4345,7 @@ export default function Viewport(props: Props) {
         return void (await commitArc3(sn.p));
       }
       const sn = infer(E, e, {});
-      st.current.op = { t: "arc3", a: sn.p, m: null, n: sn.face ? V(sn.face.normal) : UP.clone(), cur: sn.p };
+      st.current.op = { t: "arc3", a: sn.p, m: null, n: drawNormal(sn), cur: sn.p };
       return;
     };
     const downRrect = async ({ e, E, op }: DownArgs) => {
@@ -4358,14 +4382,14 @@ export default function Viewport(props: Props) {
     };
     const downFreehand = async ({ e, E }: DownArgs) => {
       const sn = infer(E, e, {});
-      st.current.op = { t: "free", pts: [sn.p], n: sn.face ? V(sn.face.normal) : UP.clone(), o: sn.p };
+      st.current.op = { t: "free", pts: [sn.p], n: drawNormal(sn), o: sn.p };
       el.setPointerCapture(e.pointerId);
       return;
     };
     const downCircle = async ({ e, L, E, op }: DownArgs) => {
       if (op?.t === "circle") return void (await commitCircle());
       const sn = infer(E, e, {});
-      st.current.op = { t: "circle", c: sn.p, n: sn.face ? V(sn.face.normal) : UP.clone(), r: 0, seg: L.tool === "polygon" ? st.current.segs.polygon : st.current.segs.circle };
+      st.current.op = { t: "circle", c: sn.p, n: drawNormal(sn), r: 0, seg: L.tool === "polygon" ? st.current.segs.polygon : st.current.segs.circle };
       return;
     };
     const downArc = async ({ e, E, op }: DownArgs) => {
@@ -4378,7 +4402,7 @@ export default function Viewport(props: Props) {
         return void (await commitArc());
       }
       const sn = infer(E, e, {});
-      st.current.op = { t: "arc", a: sn.p, b: null, n: sn.face ? V(sn.face.normal) : UP.clone(), bulge: 0, cur: sn.p };
+      st.current.op = { t: "arc", a: sn.p, b: null, n: drawNormal(sn), bulge: 0, cur: sn.p };
       return;
     };
     const downPush = async ({ e, op, sel }: DownArgs) => {
@@ -4616,7 +4640,7 @@ export default function Viewport(props: Props) {
         return;
       }
       const sn = infer(E, e, {});
-      st.current.op = { t: "spline", pts: [sn.p], n: sn.face ? V(sn.face.normal) : UP.clone(), cur: sn.p };
+      st.current.op = { t: "spline", pts: [sn.p], n: drawNormal(sn), cur: sn.p };
       return;
     };
     const downStairs = async ({ e, L, E, op }: DownArgs) => {

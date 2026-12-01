@@ -187,3 +187,35 @@ it("an endpoint next to the crossing still wins", () => {
   expect(sn.kind).toBe("endpoint");
   expect(sn.p.toArray()).toEqual([2.04, 1.5, 0]);
 });
+
+// Tracing a see-through picture (a GIF board standing on the X-Z plane, seen from the front): the frame before,
+// onion-skinned, has a corner 1 m in front of the board, right under the cursor on screen. Over the picture,
+// what you draw stays on it.
+it("keeps points on a see-through picture under the cursor", () => {
+  const c = new PerspectiveCamera(50, W / H, 0.1, 100);
+  c.position.set(0, -6, 1);
+  c.lookAt(0, 0, 1);
+  c.updateMatrixWorld();
+  const near = new Vector3(0.3, -1, 1.2); // off the board, toward the camera
+  const onBoard = (e: { clientX: number; clientY: number }) => {
+    const r = { origin: c.position.clone(), dir: new Vector3() };
+    const ndc = new Vector3(((e.clientX / W) * 2 - 1), -((e.clientY / H) * 2 - 1), 0.5).unproject(c);
+    r.dir.copy(ndc.sub(c.position).normalize());
+    const t = -r.origin.y / r.dir.y;
+    return r.origin.clone().addScaledVector(r.dir, t);
+  };
+  const face = { id: 1, normal: [0, -1, 0], outer: [], group: null, area: 4, material: "Flipbook 1", hidden: false } as Pick["face"];
+  const picked = (sheet: boolean): InferEnv["pick"] => (e) => {
+    const p = onBoard(e);
+    return { face, owner: 1, point: p, distance: p.distanceTo(c.position), ...(sheet ? { sheet: { origin: p.clone(), normal: new Vector3(0, -1, 0) } } : {}) };
+  };
+  const seg: Seg = [near.x, near.y, near.z, near.x + 0.4, near.y, near.z];
+  const cursor = over(c, near);
+  // an ordinary face: the endpoint in front of it still wins, as it always has
+  expect(infer(env(c, [seg], picked(false)), cursor).p.distanceTo(near)).toBeLessThan(1e-9);
+  // a see-through picture: the point stays on the board
+  const sn = infer(env(c, [seg], picked(true)), cursor);
+  expect(Math.abs(sn.p.y)).toBeLessThan(1e-9);
+  expect(sn.label).toBe("On Face");
+  expect(sn.face).toBe(face);
+});

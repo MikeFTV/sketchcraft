@@ -94,6 +94,9 @@ export interface Pick {
   distance: number;
   /** the scene triangle that was hit (not for the edit mesh) */
   tri?: number;
+  /** a see-through picture (a reference image, a traced GIF's board) under the cursor, at the hit or right behind
+   *  it in the same plane (the tracing drawn on it): what you draw there stays on it */
+  sheet?: { origin: THREE.Vector3; normal: THREE.Vector3 };
 }
 
 export interface InferEnv {
@@ -155,7 +158,10 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
   const my = e.clientY - env.rect.top;
   const ray = rayFrom(env, e);
   const hit = env.pick(e);
-  const plane = opts.plane;
+  // over a see-through picture, its plane is the drawing plane: snaps off it (From Point toward the camera, the
+  // tracing of the frame before under onion skin) pulled what you traced off the picture
+  const onSheet = !opts.plane && !!hit?.sheet;
+  const plane = opts.plane ?? hit?.sheet ?? null;
   const onPlane = (q: THREE.Vector3) => !plane || Math.abs(q.clone().sub(plane.origin).dot(plane.normal)) < 1e-3;
   // hidden behind the surface under the cursor? (distance along the view ray, with slack
   // so points on the edges of that very surface still count as visible)
@@ -317,7 +323,7 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
   }
 
   // drawing plane, face, ground
-  if (plane) {
+  if (plane && !onSheet) {
     const q = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(plane.normal, plane.origin), new THREE.Vector3());
     if (q) return { p: q, kind: "plane", label: "", normal: plane.normal.clone() };
   }
