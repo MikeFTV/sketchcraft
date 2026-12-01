@@ -67,7 +67,7 @@ videos, and styles from sketchy to blueprint.
 
 **Textures and game assets.** Paint straight onto your model, place pictures
 exactly where you want them, unwrap UVs, or open a texture in PhotoCraft to
-edit it in layers, and export to Unity, Unreal and Blender (FBX, glTF).
+edit it in layers, paint a model in TextureCraft and bring the textures back, and export to Unity, Unreal and Blender (FBX, glTF).
 
 **Make it yours.** A SketchUp-like Classic look by default, or SketchCraft's own
 themes, docked or floating tool bars, and your own shortcuts. In English,

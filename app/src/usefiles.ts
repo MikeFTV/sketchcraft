@@ -1,12 +1,19 @@
 // File actions: New, Open, Save, the imports and the exports. Each runs engine commands and
 // says what happened.
 import { type ExampleData, exampleText } from "./templates";
-import { stopWatching } from "./photocraft";
+import { stopWatching as stopPhotoCraft } from "./photocraft";
+import { stopWatching as stopTextureCraft } from "./texturecraft";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { confirm } from "./ask";
+
+/** A new or reopened model: stop looking for what PhotoCraft and TextureCraft were going to send back. */
+const stopWatching = () => {
+  stopPhotoCraft();
+  stopTextureCraft();
+};
 import { isModelPath, pickOpen, pickSave } from "./files";
 import { addRecent, forgetRecent } from "./recent";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";

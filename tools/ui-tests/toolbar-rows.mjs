@@ -130,6 +130,29 @@ for (const [layout, grow] of [['floating', 'up'], ['classic', 'down']]) {
   await p.screenshot({ path: path.join(shots, 'side.png') });
   await ctx.close();
 }
+// the Vertical layout uses the height (#338): a tall strip of one or two columns holding every tool, the view bar at
+// the bottom of the model beside the Value box, nothing overlapping, the gizmo free at the top
+for (const [w, h] of [[1440, 900], [1280, 800]]) {
+  const { ctx, p } = await open('side', w, h);
+  const r = await p.evaluate(() => {
+    const box = (s) => document.querySelector(s)?.getBoundingClientRect();
+    const hit = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const bar = box('.toolbar'), views = box('.views'), val = box('.measure'), stage = box('.stage');
+    return {
+      cols: Number(document.querySelector('.toolbar').dataset.cols),
+      more: !!document.querySelector('.toolbar .tool.more'),
+      barInside: bar.top >= stage.top && bar.bottom <= stage.bottom,
+      viewsAtBottom: views.top > stage.top + stage.height / 2,
+      overlap: hit(bar, views) || hit(views, val) || hit(bar, val),
+    };
+  });
+  check(r.cols <= 2, `Vertical ${w}x${h}: one or two tool columns`, `${r.cols}`);
+  check(!r.more, `Vertical ${w}x${h}: every tool is in the strip`);
+  check(r.barInside, `Vertical ${w}x${h}: the strip stays inside the model view`);
+  check(r.viewsAtBottom, `Vertical ${w}x${h}: the view bar is along the bottom`);
+  check(!r.overlap, `Vertical ${w}x${h}: strip, view bar and Value box do not overlap`);
+  await ctx.close();
+}
 
 check(problems.length === 0, 'no page errors', problems.join('; '));
 await b.close();

@@ -40,6 +40,8 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { FrameWatch } from "./viewport/framewatch";
+import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
+import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR,MAX_PERSPECTIVE_NEAR, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
@@ -105,7 +107,9 @@ export default function Viewport(props: Props) {
   localeRef.current = language;
   /** words for the current language, readable from the pointer handlers */
   const tl = (id: string) => translate(localeRef.current, id);
-  const { scene, tool, styles, placeAsset } = props;
+  const { scene, tool, placeAsset } = props;
+  // Live render (#297) wears a look over the styles; everything below reads the worn one
+  const styles = liveStyles(props.styles);
   const host = useRef<HTMLDivElement>(null);
   const labelLayer = useRef<HTMLDivElement>(null);
   const [hint, setHint] = useState<{ x: number; y: number; label: string; kind: string } | null>(null);
@@ -121,7 +125,7 @@ export default function Viewport(props: Props) {
   /** How many quick presses in a row (1 single, 2 double, 3 triple) and the last press */
   const clicks = useRef(1);
   const lastDown = useRef<{ t: number; x: number; y: number; button: number } | null>(null);
-  live.current = props;
+  live.current = props.styles.live ? { ...props, styles } : props;
 
   const t = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -175,6 +179,9 @@ export default function Viewport(props: Props) {
   /** the tool's icon riding along with the cursor */
   const badge = useRef<HTMLDivElement>(null);
   const backdropOn = useRef(false);
+  /** Live render: the drawing rig (made on first use), its sky, the frame-time governor and what to tell the panel */
+  const liveRef = useRef<{ rig: LiveRig | null; sky: LiveSky; gov: FrameGovernor; lastMove: number; moving: boolean; tris: number; ratio: number }>(null as never);
+  if (!liveRef.current) liveRef.current = { rig: null, sky: new LiveSky(), gov: new FrameGovernor(), lastMove: 0, moving: false, tris: 0, ratio: 0 };
   // the axis gizmo reads the live camera every frame (a stable function)
   const gizmoCamera = useRef(() => t.current?.camera ?? null).current;
   const st = useRef<{
@@ -231,7 +238,7 @@ export default function Viewport(props: Props) {
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
   // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live });
+  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftApi: props.api });
 
   // ---------------------------------------------------------------- setup
   useEffect(() => {
@@ -446,6 +453,7 @@ export default function Viewport(props: Props) {
     skipAO(sky);
     skipAO(ground);
     world.add(sky);
+    world.add(liveRef.current.sky.group, liveRef.current.sky.ground);
 
     const model = new THREE.Group();
     const overlay = new THREE.Group();
@@ -464,6 +472,7 @@ export default function Viewport(props: Props) {
       renderer.setSize(w, h);
       frames.invalidate(); // a resized canvas starts blank, even at the same size
       ao.current?.composer.setSize(w, h); // sizes the AO pass too, in device pixels
+      liveRef.current.rig?.resize();
       persp.aspect = w / Math.max(h, 1);
       persp.updateProjectionMatrix();
       syncOrtho(false);
@@ -538,10 +547,54 @@ export default function Viewport(props: Props) {
           setPaneNames(names);
         }
       }
-      const extra = [live.current.styles.ao ? 1 : 0, q.on ? q.active + 1 : 0];
-      const draw = frames.shouldDraw(performance.now(), renderer, world, cam, extra);
-      if (!draw) {
+      const ls = live.current.styles;
+      const liveOn = !!ls.live && !q.on && !backdropOn.current;
+      const L = liveRef.current;
+      const extra = [ls.ao ? 1 : 0, q.on ? q.active + 1 : 0, liveOn ? 1 : 0, ls.live ? ["draft", "good", "best"].indexOf(qualityOf(ls)) + 2 : 0, ls.liveExposure ?? 0];
+      // Live refines a still picture over several frames, so the slow "draw anyway" beat would restart it
+      frames.heartbeatMs = liveOn ? Infinity : 1000;
+      const nowMs = performance.now();
+      const draw = frames.shouldDraw(nowMs, renderer, world, cam, extra);
+      const refining = liveOn && !draw && !!L.rig && L.rig.samples < LIVE_PRESETS[effectiveQuality(qualityOf(ls), L.tris)].samples;
+      if (liveOn || L.moving) {
+        if (draw) {
+          // motion: the governor reads the gaps between frames and lowers the canvas scale when they run long
+          if (L.moving && nowMs - L.lastMove < 250) {
+            const want = L.gov.moved(nowMs - L.lastMove);
+            const ratio = Math.min(window.devicePixelRatio, LIVE_PRESETS[effectiveQuality(qualityOf(ls), L.tris)].maxDpr) * want;
+            if (liveOn && Math.abs(ratio - L.ratio) > 1e-3) {
+              L.ratio = ratio;
+              renderer.setPixelRatio(ratio);
+              L.rig?.resize();
+              frames.invalidate();
+            }
+          }
+          L.lastMove = nowMs;
+          L.moving = true;
+        } else if (nowMs - L.lastMove > 250) L.moving = false;
+      }
+      if (liveOn && sky.visible) sky.visible = false; // Live draws its own sky
+      L.sky.ground.visible = liveOn;
+      if (liveOn) {
+        L.sky.ground.position.set(rig.current.c.x, rig.current.c.y, t.current!.groundZ - 0.03);
+        L.sky.group.visible = true;
+        L.sky.follow(cam, Math.max(cam.near * 10, Math.min(cam.far * 0.5, 5000)));
+      } else L.sky.group.visible = false;
+      if (!draw && !refining) {
         // nothing to draw
+      } else if (liveOn) {
+        // Live render: a fast frame while the picture changes, then refined samples once it holds still
+        const T2 = t.current!;
+        if (!L.rig || L.rig.renderer !== renderer) {
+          L.rig?.dispose();
+          L.rig = new LiveRig(renderer, world, cam);
+        }
+        if (draw) {
+          L.rig.reset();
+          renderer.render(world, cam);
+        } else {
+          L.rig.sample({ cam, dist: cam.position.distanceTo(controls.target), ao: !!ls.ao, bloom: LIVE_PRESETS[effectiveQuality(qualityOf(ls), L.tris)].bloom, sun: T2.sun, sunAt: T2.sun.position.clone(), sunDist: rig.current.r * 2 });
+        }
       } else if (q.on) {
         // Four Views: each pane with its own camera (the active one's is the live camera); no ambient occlusion here
         const size = renderer.getSize(new THREE.Vector2());
@@ -556,6 +609,7 @@ export default function Viewport(props: Props) {
             sky.position.copy(c.position);
             sky.scale.setScalar(Math.max(c.near * 10, Math.min(c.far * 0.5, 5000)));
           }
+          if (L.sky.group.visible) L.sky.follow(c, Math.max(c.near * 10, Math.min(c.far * 0.5, 5000)));
           renderer.render(world, c);
         }
         renderer.setScissorTest(false);
@@ -584,7 +638,7 @@ export default function Viewport(props: Props) {
         syncAO(ao.current.gt, cam, cam.position.distanceTo(controls.target));
         ao.current.composer.render();
       } else renderer.render(world, cam);
-      if (draw) frames.drew(renderer, world, cam, extra);
+      if (draw || refining) frames.drew(renderer, world, cam, extra);
       updateCoach();
       placeLabels();
       raf = requestAnimationFrame(loop);
@@ -600,6 +654,9 @@ export default function Viewport(props: Props) {
       // the AO chain draws with this renderer: it goes with it (kept, the next view drew AO into a dead canvas)
       ao.current?.composer.dispose();
       ao.current = null;
+      liveRef.current.rig?.dispose();
+      liveRef.current.rig = null;
+      liveRef.current.sky.dispose();
       renderer.dispose();
       el.removeChild(renderer.domElement);
     };
@@ -653,10 +710,45 @@ export default function Viewport(props: Props) {
     if (!T) return;
     T.renderer.shadowMap.enabled = styles.shadows;
     T.sun.castShadow = styles.shadows;
-    T.catcher.visible = styles.shadows;
+    T.catcher.visible = styles.shadows && !styles.live; // Live's own ground takes the shadows
     buildModel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styles.xray, styles.shadows, styles.edges, styles.backEdges, styles.face, styles.profiles, styles.vertexColors, styles.checker, styles.sketchy, styles.extensions, styles.background, styles.byTag, styles.notes, styles.hideRest, styles.lineWeights, styles.showHidden]);
+
+  // Live render (#297): tone mapping, the sun's shadow map, the canvas sharpness and the sky follow the switch and the quality
+  useEffect(() => {
+    const T = t.current;
+    if (!T) return;
+    const L = liveRef.current;
+    const on = !!props.styles.live;
+    const preset = LIVE_PRESETS[effectiveQuality(qualityOf(props.styles), L.tris)];
+    T.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    T.renderer.toneMappingExposure = on ? LIVE_BASE_EXPOSURE * exposureOf(props.styles) : 1;
+    const wantMap = on ? preset.shadowMap : 2048;
+    if (T.sun.shadow.mapSize.x !== wantMap) {
+      T.sun.shadow.mapSize.set(wantMap, wantMap);
+      T.sun.shadow.map?.dispose();
+      T.sun.shadow.map = null;
+    }
+    L.gov.reset();
+    L.ratio = on ? Math.min(window.devicePixelRatio, preset.maxDpr) : window.devicePixelRatio;
+    T.renderer.setPixelRatio(L.ratio);
+    L.rig?.resize();
+    if (!on) {
+      T.world.environment = null;
+      L.sky.group.visible = false;
+    }
+    frameWatch.current?.invalidate();
+    buildModel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.styles.live, props.styles.liveQuality, props.styles.liveEdges]);
+  useEffect(() => {
+    const T = t.current;
+    if (!T || !props.styles.live) return;
+    T.renderer.toneMappingExposure = LIVE_BASE_EXPOSURE * exposureOf(props.styles);
+    liveRef.current.rig?.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.styles.liveExposure]);
 
   useEffect(() => {
     if (props.quad) enterQuad();
@@ -1027,13 +1119,32 @@ export default function Viewport(props: Props) {
     const faceStyle: FaceStyle = sty.face ?? "textured";
     const bg = BACKGROUNDS[sty.background ?? "default"];
     // pictures are drawn over the base mesh on the same plane: keep the base well behind them (see viewport/depth.ts)
-    const pictures = faceStyle === "textured" && !!s.triTex?.some((i) => i >= 0);
+    // Live render draws pictures (as lit, physically based surfaces) too; the physically based style alone does not
+    const picturesOn = faceStyle === "textured" || (faceStyle === "physical" && !!sty.live);
+    const pictures = picturesOn && !!s.triTex?.some((i) => i >= 0);
+    // Live: glass is drawn on its own, see-through; glowing faces get light of their own
+    const liveOn = !!sty.live && faceStyle === "physical";
+    const matByFace = new Map<number, string>();
+    if (liveOn) for (const f of s.faces) if (f.material) matByFace.set(f.id, f.material);
+    const infoOf = new Map(s.materials.map((m) => [m.name, m]));
+    const glassTri = new Uint8Array(liveOn ? s.triFace.length : 0);
+    let glassCount = 0;
+    if (liveOn) {
+      for (let t = 0; t < s.triFace.length; t++) {
+        const mi = infoOf.get(matByFace.get(s.triFace[t]) ?? "");
+        if (mi?.glass && !mi.texture) {
+          glassTri[t] = 1;
+          glassCount++;
+        }
+      }
+    }
     const baseOffset = pictures ? FACE_OFFSET_UNDER_PICTURES : FACE_OFFSET;
     const common = { side: THREE.FrontSide as THREE.Side, polygonOffset: true, polygonOffsetFactor: baseOffset.factor, polygonOffsetUnits: baseOffset.units, transparent: xray, opacity: xray ? 0.42 : 1, depthWrite: !xray, clippingPlanes: clip };
     // physically based: a soft studio around the model to reflect, made once
     const physical = faceStyle === "physical";
     if (physical && !envMap.current) envMap.current = new THREE.PMREMGenerator(T.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     T.world.environment = physical ? envMap.current : null;
+    liveRef.current.tris = s.triFace.length;
     placeSun();
     if (physical) {
       // roughness and metalness per triangle, to every corner
@@ -1042,17 +1153,36 @@ export default function Viewport(props: Props) {
       for (let t = 0; t < s.triFace.length; t++) for (let k = 0; k < 3; k++) out.set(pb ? [pb[t * 2], pb[t * 2 + 1]] : [0.7, 0], (t * 3 + k) * 2);
       geo.setAttribute("pbr", new THREE.BufferAttribute(out, 2));
       bgeo.setAttribute("pbr", new THREE.BufferAttribute(out, 2));
+      if (liveOn) {
+        // a glowing material shines on its own (the engine's 0..100 scale, Glow being 3): how much, per corner; the bloom lets it glow
+        const emit = new Float32Array(s.positions.length / 3);
+        let any = false;
+        for (let t = 0; t < s.triFace.length; t++) {
+          const e = infoOf.get(matByFace.get(s.triFace[t]) ?? "")?.emission;
+          if (e && e > 0) {
+            any = true;
+            emit.fill(Math.min(e, 30) * 0.7, t * 3, t * 3 + 3); // Glow is 3: about twice the colour's own brightness, so it blooms
+          }
+        }
+        if (any) {
+          geo.setAttribute("emit", new THREE.BufferAttribute(emit, 1));
+          bgeo.setAttribute("emit", new THREE.BufferAttribute(emit, 1));
+        }
+      }
     }
     const mat = (side: THREE.Side): THREE.Material => {
       if (physical) {
         const m = new THREE.MeshStandardMaterial({ ...common, side, vertexColors: true, envMapIntensity: 1 });
+        const glows = !!geo.getAttribute("emit");
         m.onBeforeCompile = (sh) => {
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvPbr = pbr;");
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;" + (glows ? "\nattribute float emit;\nvarying float vEmit;" : "")).replace("#include <begin_vertex>", "#include <begin_vertex>\nvPbr = pbr;" + (glows ? "\nvEmit = emit;" : ""));
           sh.fragmentShader = sh.fragmentShader
-            .replace("#include <common>", "#include <common>\nvarying vec2 vPbr;")
+            .replace("#include <common>", "#include <common>\nvarying vec2 vPbr;" + (glows ? "\nvarying float vEmit;" : ""))
             .replace("#include <roughnessmap_fragment>", "float roughnessFactor = max(vPbr.x, 0.04);")
             .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vPbr.y;");
+          if (glows) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vEmit;");
         };
+        m.customProgramCacheKey = () => (glows ? "glow" : "plain");
         return m;
       }
       if (faceStyle === "hiddenline" || faceStyle === "wireframe") {
@@ -1073,11 +1203,11 @@ export default function Viewport(props: Props) {
     };
     let shown = geo;
     let shownBack = bgeo;
-    if (faceStyle === "textured" && s.triTex?.some((ti) => ti >= 0)) {
+    if ((picturesOn && s.triTex?.some((ti) => ti >= 0)) || glassCount) {
       const collapse = (g: THREE.BufferGeometry) => {
         const c = g.clone();
         const a = c.getAttribute("position").array as Float32Array;
-        for (let tri = 0; tri < s.triFace.length; tri++) if (texturedTri(tri)) for (let k = 3; k < 9; k++) a[tri * 9 + k] = a[tri * 9 + (k % 3)];
+        for (let tri = 0; tri < s.triFace.length; tri++) if ((picturesOn && texturedTri(tri)) || glassTri[tri]) for (let k = 3; k < 9; k++) a[tri * 9 + k] = a[tri * 9 + (k % 3)];
         return c;
       };
       shown = collapse(geo);
@@ -1088,6 +1218,31 @@ export default function Viewport(props: Props) {
     front.castShadow = back.castShadow = live.current.styles.shadows;
     front.receiveShadow = live.current.styles.shadows;
     T.model.add(front, back);
+    // Live: glass, drawn clear with a little reflection, after everything solid; it takes light but throws no shadow
+    if (glassCount) {
+      const gp: number[] = [];
+      const gc: number[] = [];
+      const colArr = geo.getAttribute("color").array as Float32Array;
+      for (let tri = 0; tri < glassTri.length; tri++) {
+        if (!glassTri[tri]) continue;
+        for (let k = 0; k < 9; k++) {
+          gp.push(positions[tri * 9 + k]);
+          gc.push(colArr[tri * 9 + k]);
+        }
+      }
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute("position", new THREE.Float32BufferAttribute(gp, 3));
+      gg.setAttribute("color", new THREE.Float32BufferAttribute(gc, 3));
+      gg.setAttribute("normal", new THREE.BufferAttribute(smoothNormals(gp), 3));
+      const gm = new THREE.Mesh(
+        gg,
+        new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0, envMapIntensity: 1.8, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: clip, polygonOffset: true, polygonOffsetFactor: baseOffset.factor, polygonOffsetUnits: baseOffset.units })
+      );
+      gm.renderOrder = 5;
+      gm.receiveShadow = live.current.styles.shadows;
+      skipAO(gm); // a pane is not a surface for occlusion
+      T.model.add(gm);
+    }
     // what clicks hit: every face (not drawn; the shown meshes may leave textured faces to their pictures)
     const pick = shown === geo ? front : new THREE.Mesh(geo, front.material);
 
@@ -1105,11 +1260,11 @@ export default function Viewport(props: Props) {
     }
 
     // textured faces: drawn over the base mesh with their images
-    if (faceStyle === "textured" && s.triTex?.some((i) => i >= 0)) {
-      const byTex = new Map<number, { pos: number[]; uv: number[]; col: number[] }>();
+    if (picturesOn && s.triTex?.some((i) => i >= 0)) {
+      const byTex = new Map<number, { pos: number[]; uv: number[]; col: number[]; tri: number }>();
       s.triTex.forEach((ti, tri) => {
         if (ti < 0) return;
-        const g = byTex.get(ti) ?? { pos: [], uv: [], col: [] };
+        const g = byTex.get(ti) ?? { pos: [], uv: [], col: [], tri };
         for (let k = 0; k < 9; k++) g.pos.push(s.positions[tri * 9 + k]);
         for (let k = 0; k < 9; k++) g.col.push(vc ? vc[tri * 9 + k] : 1);
         for (let k = 0; k < 6; k++) g.uv.push(s.uvs[tri * 6 + k]);
@@ -1123,9 +1278,12 @@ export default function Viewport(props: Props) {
         geo2.setAttribute("uv", new THREE.Float32BufferAttribute(g.uv, 2));
         if (vc) geo2.setAttribute("color", new THREE.Float32BufferAttribute(g.col, 3));
         geo2.setAttribute("normal", new THREE.BufferAttribute(smoothNormals(g.pos), 3));
+        const pic = { map: textureFor(mat.name, mat.texture.data), vertexColors: !!vc, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: PICTURE_OFFSET.factor, polygonOffsetUnits: PICTURE_OFFSET.units, transparent: xray || (mat.opacity ?? 1) < 1, opacity: Math.min(xray ? 0.42 : 1, mat.opacity ?? 1), depthWrite: !xray && (mat.opacity ?? 1) >= 1, clippingPlanes: clip };
         const mesh = new THREE.Mesh(
           geo2,
-          new THREE.MeshLambertMaterial({ map: textureFor(mat.name, mat.texture.data), vertexColors: !!vc, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: PICTURE_OFFSET.factor, polygonOffsetUnits: PICTURE_OFFSET.units, transparent: xray || (mat.opacity ?? 1) < 1, opacity: Math.min(xray ? 0.42 : 1, mat.opacity ?? 1), depthWrite: !xray && (mat.opacity ?? 1) >= 1, clippingPlanes: clip })
+          liveOn
+            ? new THREE.MeshStandardMaterial({ ...pic, roughness: Math.max(0.04, s.pbr?.[g.tri * 2] ?? mat.roughness ?? 0.7), metalness: s.pbr?.[g.tri * 2 + 1] ?? mat.metalness ?? 0, envMapIntensity: 1 })
+            : new THREE.MeshLambertMaterial(pic)
         );
         mesh.receiveShadow = live.current.styles.shadows;
         mesh.castShadow = live.current.styles.shadows; // the plain faces under it are gone
@@ -1192,7 +1350,7 @@ export default function Viewport(props: Props) {
     if (!backdropOn.current) {
       T.renderer.setClearColor(bg.clear, 1);
       T.ground.visible = bg.grid;
-      T.sky.visible = hasSky(sty.background);
+      T.sky.visible = hasSky(sty.background) && !sty.live;
       if (hasSky(sty.background)) tintSky(T.sky, sty.background);
     }
     // section fill: the cut faces of walls and solids, dark, with a heavy outline
@@ -2109,7 +2267,7 @@ export default function Viewport(props: Props) {
     backdropOn.current = !!photo;
     T.renderer.setClearColor(0xf3f4f8, photo ? 0 : 1);
     T.ground.visible = !photo;
-    T.sky.visible = !photo && hasSky(live.current.styles.background);
+    T.sky.visible = !photo && hasSky(live.current.styles.background) && !live.current.styles.live;
   }
 
   function showSnap(sn: Snap) {
@@ -2363,7 +2521,17 @@ export default function Viewport(props: Props) {
     }
     // physically based: the studio reflection carries the ambient light, not the sky dome
     if (hemi && live.current.styles.face === "physical") hemi.intensity *= 0.25;
-    T.sun.position.copy(c.clone().add(dir.normalize().multiplyScalar(r * 2)));
+    dir.normalize();
+    T.sun.position.copy(c.clone().add(dir.clone().multiplyScalar(r * 2)));
+    // Live: the sky for this sun lights the model, and is what the sun's light is balanced against
+    if (live.current.styles.live) {
+      const up = Math.max(0, dir.z);
+      T.world.environment = liveRef.current.sky.setSun(T.renderer, dir);
+      // the sky is the soft fill; the sun is the key (about five to one, like a clear day), so walls have a lit and a shaded side
+      T.world.environmentIntensity = 0.4 + 0.6 * Math.min(1, up * 2.5);
+      if (hemi) hemi.intensity = 0.05;
+      if (T.sun.intensity > 0) T.sun.intensity = 4.2 * Math.min(1, 0.2 + up * 2.2);
+    } else T.world.environmentIntensity = 1;
   }
   function setSun(s: [number, number] | null) {
     rig.current.sun = s;
@@ -2840,6 +3008,22 @@ export default function Viewport(props: Props) {
     setCamera,
     setSun,
     captureFrame,
+    liveStats: () => {
+      const L = liveRef.current;
+      const ls = live.current.styles;
+      if (!ls.live) return null;
+      const q = effectiveQuality(qualityOf(ls), L.tris);
+      return { on: true, quality: q, samples: L.rig?.samples ?? 0, total: LIVE_PRESETS[q].samples, frameMs: L.gov.avg, scale: L.gov.scale, triangles: L.tris, moving: L.moving } satisfies LiveStats;
+    },
+    liveShot: () => {
+      const T = t.current;
+      if (!T || !live.current.styles.live) return null;
+      // read the canvas in the same task as the draw: it is cleared once the page has been shown
+      const L = liveRef.current;
+      if (L.rig && L.rig.samples > 0) L.rig.present();
+      else T.renderer.render(T.world, T.camera);
+      return T.renderer.domElement.toDataURL("image/png");
+    },
     nextView: () => stepView(1),
     exitCage: () => exitCage(),
     inCage: () => cageEd.current != null,

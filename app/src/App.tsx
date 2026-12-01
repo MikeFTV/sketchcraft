@@ -24,7 +24,13 @@ import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
 import { ModelPanel } from "./modelpanel";
 import { DesignPanel } from "./designpanel";
+import { ArchPanel } from "./archpanel";
+import { FloorsPanel } from "./floorspanel";
+import { CamerasSection, PrevizPanel } from "./previzpanel";
+import { TagStyles } from "./tagstyles";
 import { RenderDialog } from "./renderdialog";
+import { LivePanel } from "./livepanel";
+import { liveAvailable } from "./viewport/live";
 import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
@@ -81,6 +87,7 @@ import { DEFAULT_VPAINT, effectiveRadius, sceneDiagonal, type VPaintSettings } f
 import { DEFAULT_TPAINT, paintMaterialOf, type TPaintSettings } from "./texturepaint";
 import { exportTexture, TexturePaintPanel } from "./texturepaintpanel";
 import { editInPhotoCraft, photocraftHere } from "./photocraft";
+import { paintInTextureCraft, textureCraftFound } from "./texturecraft";
 import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
 import { flattenCommand, flattenHeight, flattenSummary, flattenTargets, makeFacesCommand, makeFacesSummary } from "./smalltools";
@@ -212,7 +219,9 @@ function ModelingApp() {
   /** what a scene remembers besides the camera: the style and the section cut */
   const sceneProps = () => {
     const sp = api.current?.sectionPlane();
-    return { style: styles, section: sp ? [...sp.origin, ...sp.normal] : null };
+    // Live render is a way of looking, not part of the model's style: a saved scene does not bring it back
+    const { live: _live, liveQuality: _q, liveExposure: _x, liveEdges: _e, ...style } = styles;
+    return { style, section: sp ? [...sp.origin, ...sp.normal] : null };
   };
   /** go to a scene: its tags, hidden things, style and section cut, then its camera */
   const showView = async (v: { name: string; eye: Vec3; target: Vec3; fov: number; photo?: string | null }) => {
@@ -236,6 +245,11 @@ function ModelingApp() {
   const [showProjection, setShowProjection] = useState(false);
   // the UV editor
   const [showUv, setShowUv] = useState(false);
+  // TextureCraft installed here? (asked of the desktop side once; the menu item shows only when it is)
+  const [textureCraft, setTextureCraft] = useState(false);
+  useEffect(() => {
+    if (photocraftHere) void textureCraftFound().then(setTextureCraft);
+  }, []);
   const [vpaint, setVPaint] = useState<VPaintSettings>(DEFAULT_VPAINT);
   const [tpaint, setTPaint] = useState<TPaintSettings>(DEFAULT_TPAINT);
   // Position texture: the face being positioned
@@ -316,6 +330,11 @@ function ModelingApp() {
   const [viewsMore, setViewsMore] = useState(false);
   // bumps when the section moves, so its height box refreshes
   const [sectionTick, setSectionTick] = useState(0);
+  /** a section cut turned on or off from a panel (the floors); the section controls in the toolbar follow */
+  const setSectionOn = (on: boolean) => {
+    setSection(on);
+    setSectionTick((t) => t + 1);
+  };
   // the active cut is a floor plan's (Plan, the Arch strip's floors): the views bar says so (#305)
   const floorPlanCut = section && !!scene?.sections?.some((x) => x.id === scene.activeSection && x.name === "Floor plan");
   /** Match Photo in progress: the photo being lined up */
@@ -468,6 +487,18 @@ function ModelingApp() {
     if (!photocraftHere) return say(tr("pc.desktop"), true);
     if (!scene) return;
     void editInPhotoCraft(scene, targetIds(sel), sel, run, say, tr);
+  };
+  // Paint in TextureCraft: asks the desktop side again (the menu may be stale, e.g. from the palette), and says so when it
+  // isn't installed
+  const askTextureCraft = async () => {
+    if (!photocraftHere) return say(tr("tc.desktop"), true);
+    if (!scene) return;
+    if (!(await textureCraftFound())) {
+      setTextureCraft(false);
+      return say(tr("tc.missing"), true);
+    }
+    setTextureCraft(true);
+    void paintInTextureCraft({ run, reload: loadScene, say, t: tr }, scene, targetIds(sel), sel);
   };
   // Fix model / Check model: one engine command (one undo step); the toast says what it did
   const askFixModel = async (dryRun: boolean) => {
@@ -857,6 +888,7 @@ function ModelingApp() {
       },
       { id: "tools.positiontexture", label: tr("menu.positionTexture"), hint: hn("menu.tools", "palette.d.positionTexture"), run: askPosition },
       { id: "tools.photocraft", label: tr("menu.photocraft"), hint: hn("menu.tools", "palette.d.photocraft"), run: askPhotoCraft },
+      { id: "tools.texturecraft", label: tr("menu.texturecraft"), hint: hn("menu.tools", "palette.d.texturecraft"), run: () => void askTextureCraft() },
       { id: "tools.newpainttexture", label: tr("menu.newPaintTexture"), hint: hn("menu.tools", "palette.d.newPaint"), run: askNewPaintTexture },
       { id: "file.exporttexture", label: tr("menu.exportTexture"), hint: hn("menu.file", "palette.d.exportTexture"), run: askExportTexture },
       { id: "tools.fixmodel", label: tr("menu.fixModel"), hint: hn("menu.tools", "palette.d.fix"), run: () => void askFixModel(false) },
@@ -876,6 +908,7 @@ function ModelingApp() {
       toggle("showHidden", tr("palette.hidden"), "view.hidden"),
       toggle("xray", tr("menu.xray"), "view.xray"),
       toggle("shadows", tr("menu.shadows"), "view.shadows"),
+      ...(liveAvailable() ? [toggle("live", tr("menu.live"), "view.live")] : []),
       toggle("edges", tr("menu.edges"), "view.edges"),
       { id: "view.backedges", label: tr("menu.backEdges"), hint: tr("menu.view"), run: () => setStyles((s) => ({ ...s, backEdges: !s.backEdges, xray: false })) },
       toggle("parallel", tr("menu.parallel"), "view.parallel"),
@@ -912,6 +945,7 @@ function ModelingApp() {
     showRight: oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showRight,
     leftTabs: panelTabs(wsId, layout),
     desktop: inTauri,
+    textureCraft,
     file: {
       new: file.new,
       open: file.open,
@@ -1015,6 +1049,7 @@ function ModelingApp() {
       uvEditor: askUv,
       newPaintTexture: askNewPaintTexture,
       photocraft: askPhotoCraft,
+      textureCraft: () => void askTextureCraft(),
       fixModel: () => void askFixModel(false),
       checkModel: () => void askFixModel(true),
       printCheck: () => setShowPrintCheck(true),
@@ -1054,7 +1089,7 @@ function ModelingApp() {
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSidebar(layout);
   const panelW = usePanelWidths();
-  const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
+  const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // SketchCraft AI is in labs (labs.ts): hidden unless switched on
   const aiOn = labsAi();
   const tabs = panelTabs(wsId, layout, aiOn);
@@ -1278,6 +1313,8 @@ function ModelingApp() {
       </div>
     </>
   );
+  // Arch: the sizes the next wall, room, door, window, stair, roof or column is drawn at (the build tools' own settings)
+  const archBuild = (k: Tool) => (scene ? <BuildOptions tool={k} build={build} setBuild={setBuild} units={scene.units || "m"} scene={scene} run={run} compact /> : null);
   const inspector = (
     <>
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
@@ -1318,9 +1355,84 @@ function ModelingApp() {
             more={selCount === 0 ? documentSection : undefined}
           />
         )}
-        {scene && wsId !== "model" && wsId !== "design" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
-        {selCount === 0 && wsId !== "design" && documentSection}
-        {wsId !== "design" && !(wsId === "model" && selCount > 0) && (
+        {scene && wsId === "arch" && (
+          <ArchPanel
+            picked={selCount}
+            header={<EntityInfo scene={scene} sel={sel} run={run} />}
+            walls={archBuild("wall")}
+            rooms={archBuild("room")}
+            doors={archBuild("door")}
+            windows={archBuild("window")}
+            extraParts={
+              <>
+                {archBuild("stairs")}
+                {archBuild("roof")}
+                {archBuild("column")}
+              </>
+            }
+            dimensions={
+              <>
+                <div className="kv">
+                  <span>{tr("app.units")}</span>
+                  <select className="units-select" value={scene.units || "m"} onChange={(e) => run({ cmd: "units", units: e.target.value })}>
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {tr(`units.${u.id}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="btn-grid">
+                  <button className={`btn small ${tool === "dimension" ? "primary" : ""}`} title={tr("tool.dimension")} onClick={() => chooseTool(tool === "dimension" ? "select" : "dimension")}>
+                    {tr("arch.dimTool")}
+                  </button>
+                  <button className={`btn small ${tool === "text" ? "primary" : ""}`} title={tr("tool.text")} onClick={() => chooseTool(tool === "text" ? "select" : "text")}>
+                    {tr("arch.textTool")}
+                  </button>
+                </div>
+                <label className="field check" title={tr("app.t.notesTip")}>
+                  <input type="checkbox" checked={styles.notes !== false} onChange={(e) => setStyles((s) => ({ ...s, notes: e.target.checked }))} />
+                  <span>{tr("app.t.notes")}</span>
+                </label>
+                <label className="field check">
+                  <input type="checkbox" checked={styles.lineWeights !== false} onChange={(e) => setStyles((s) => ({ ...s, lineWeights: e.target.checked }))} />
+                  <span>{tr("app.lineWeights")}</span>
+                </label>
+              </>
+            }
+            lines={<TagStyles scene={scene} run={run} />}
+            paint={
+              <>
+                {paintSwatches}
+                {texturesPanel}
+              </>
+            }
+            actions={arrangeButtons}
+            more={selCount === 0 ? documentSection : undefined}
+          />
+        )}
+        {scene && wsId === "previz" && (
+          <PrevizPanel
+            picked={selCount}
+            setting={<Environments scene={scene} run={run} onToast={say} />}
+            styles={styles}
+            setStyles={setStyles}
+            onLocation={() => setShowLocation(true)}
+            onRender={() => setShowRender("photo")}
+            onBlender={() => setShowRender("blender")}
+            onTimeline={() => setShowTimeline(true)}
+            paint={
+              <>
+                {paintSwatches}
+                {texturesPanel}
+              </>
+            }
+            more={selCount === 0 ? documentSection : undefined}
+          />
+        )}
+        {scene && wsId !== "model" && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
+        {selCount === 0 && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && documentSection}
+        {wsId !== "design" && wsId !== "arch" && wsId !== "previz" && !(wsId === "model" && selCount > 0) && (
           <>
             <div className="section">
               <div className="section-title">{selCount ? tr("tp.fill") : tr("uv.mode.paint")}</div>
@@ -1329,7 +1441,7 @@ function ModelingApp() {
             {texturesPanel}
           </>
         )}
-        {selCount > 0 && wsId !== "model" && wsId !== "design" && (
+        {selCount > 0 && wsId !== "model" && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && (
           <div className="section">
             <div className="section-title">{tr("app.arrange")}</div>
             {arrangeButtons}
@@ -1356,7 +1468,7 @@ function ModelingApp() {
         </div>
       )}
       <div
-        className="tabs"
+        className={`tabs${tabs.length > 3 && !merged ? " tight" : ""}`}
         role="tablist"
         aria-label={tr("tab.panel")}
         onKeyDown={(e) => {
@@ -1418,6 +1530,8 @@ function ModelingApp() {
             </details>
           </>
         )}
+        {scene && curTab === "floors" && <FloorsPanel scene={scene} api={api} section={section} setSection={setSectionOn} />}
+        {curTab === "views" && wsId === "previz" && <CamerasSection tool={tool} setTool={chooseTool} />}
         {curTab === "views" && viewsEl}
       </div>
     </aside>
@@ -1561,6 +1675,17 @@ function ModelingApp() {
               : null
           }
         />
+        {styles.live && !inLayout && (
+          <LivePanel
+            api={api}
+            styles={styles}
+            setStyles={(patch) => setStyles((s) => ({ ...s, ...patch }))}
+            setWalk={() => chooseTool("walk")}
+            onRender={() => setShowRender("photo")}
+            onToast={say}
+            name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
+          />
+        )}
         {layout === "desktop" && (
           <>
             {!inLayout && (
@@ -1670,6 +1795,7 @@ function ModelingApp() {
               ["xray", tr("app.t.xray")],
               ["backEdges", tr("menu.backEdges")],
               ["shadows", tr("menu.shadows")],
+              ...(liveAvailable() ? ([["live", tr("app.t.live")]] as [keyof Styles, string][]) : []),
               ["edges", tr("menu.edges")],
               ["parallel", tr("app.t.parallel")],
               ["notes", tr("app.t.notes")],
@@ -1750,10 +1876,8 @@ function ModelingApp() {
             run={run}
             api={api}
             section={section}
-            setSection={(on) => {
-              setSection(on);
-              setSectionTick((t) => t + 1);
-            }}
+            setSection={setSectionOn}
+            floorsInPanel={showSide && curTab === "floors"}
             actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => setShowRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps }}
           />
         )}

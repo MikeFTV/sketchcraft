@@ -6,6 +6,7 @@ import type { Styles, Tool } from "./Viewport";
 import { BACKGROUNDS, EXPORT_FORMATS, FACE_STYLES, LANGUAGES, LAYOUTS } from "./menumodel";
 import { WORKSPACES, type Layout } from "./workspace";
 import { WHEEL_MODES, type WheelMode } from "./viewport/wheel";
+import { liveAvailable } from "./viewport/live";
 
 export interface MenuAction {
   run: () => void;
@@ -36,6 +37,8 @@ export interface MenuCtx {
   showRight: boolean;
   leftTabs: string[];
   desktop: boolean;
+  /** TextureCraft is installed here (found by the desktop side); the Tools item is hidden otherwise */
+  textureCraft: boolean;
   // files
   file: {
     new: () => void;
@@ -83,7 +86,7 @@ export interface MenuCtx {
   /** the parts are laid out flat to look at (`lay_out_parts`), and the switch */
   laidOut: boolean;
   layOutParts: () => void;
-  toggleStyle: (key: "shadows" | "xray" | "backEdges" | "edges" | "profiles" | "vertexColors" | "sketchy" | "ao" | "notes" | "help" | "hideRest" | "showHidden") => void;
+  toggleStyle: (key: "shadows" | "xray" | "backEdges" | "edges" | "profiles" | "vertexColors" | "sketchy" | "ao" | "notes" | "help" | "hideRest" | "showHidden" | "live") => void;
   setStyles: (patch: Partial<Styles>) => void;
   /** the camera glides to a stop after an orbit or pan (#251) */
   glide: boolean;
@@ -106,7 +109,7 @@ export interface MenuCtx {
   solid: (op: string) => void;
   setLanguage: (l: string) => void;
   // dialogs and links
-  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "fixModel" | "checkModel" | "printCheck" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "cutPlan" | "dado" | "rabbet" | "tenon" | "makeFaces" | "flatten" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -181,6 +184,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("view.vertexcolors", () => c.toggleStyle("vertexColors"), model, s.vertexColors !== false);
   add("view.sketchy", () => c.toggleStyle("sketchy"), model, !!s.sketchy);
   add("view.ao", () => c.toggleStyle("ao"), model, !!s.ao);
+  // Live render (#297): not on a phone or tablet held by touch, which keeps the ordinary view
+  add("view.live", () => c.toggleStyle("live"), model && liveAvailable(), !!s.live);
   add("view.notes", () => c.toggleStyle("notes"), model, s.notes !== false);
   add("view.coach", () => c.toggleStyle("help"), model, s.help !== false);
   add("view.hiderest", () => c.toggleStyle("hideRest"), model && c.editing, !!s.hideRest);
@@ -221,6 +226,10 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("tools.newpainttexture", c.open.newPaintTexture, model && has);
   // Edit texture in PhotoCraft: the selection's picture, with its UV layout as a guide; saved there, it comes back
   add("tools.photocraft", c.open.photocraft, model && has && c.desktop);
+  // Paint in TextureCraft: the selection goes there as a GLB with UVs; its exported textures come back as the material.
+  // Shown only where TextureCraft is installed.
+  add("tools.texturecraft", c.open.textureCraft, model && has && c.desktop && c.textureCraft);
+  out["tools.texturecraft"].hidden = !(c.desktop && c.textureCraft);
   // Fix model and Check model: the engine repairs (or only reports on) the selection, or the whole model
   add("tools.fixmodel", c.open.fixModel, model);
   add("tools.checkmodel", c.open.checkModel, model);

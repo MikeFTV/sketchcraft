@@ -52,7 +52,7 @@ export class FrameWatch {
   drawn = 0;
 
   /** @param heartbeatMs draw at least this often even when nothing seems to change */
-  constructor(private readonly heartbeatMs = 1000) {}
+  constructor(public heartbeatMs = 1000) {}
 
   /** The next frame is drawn whatever it holds (after drawing elsewhere, a resize to the same size, a lost context). */
   invalidate() {
