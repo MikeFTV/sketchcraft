@@ -278,6 +278,8 @@ const editorDraw = async (p, s, pts, ys, bottom) => {
   await p.locator('.paper-tools').getByRole('button', { name: 'Dimension', exact: true }).click();
   await p.locator('.paper-tools .paper-tool.on[aria-label="Dimension"]').waitFor({ timeout: 5000 }).catch(() => {});
   await wait(200);
+  // the page's edge is drawn a moment after the items: measuring it before then gave null
+  await p.locator('.paper-overlay .paper-edge').waitFor({ timeout: 10000 });
   const e = await p.locator('.paper-overlay .paper-edge').boundingBox();
   const k = e.width / s.paper.w_mm;
   const at = (q) => [e.x + q[0] * k, e.y + q[1] * k];
@@ -312,6 +314,8 @@ const tablesShot = async (p) => {
   })(p);
   for (let i = 0; i < 80 && (await p.locator('.paper-overlay [data-item]').count()) < 2; i++) await wait(150);
   const t = (await pageExec(p, { cmd: 'sheets_info', sheet: sid })).sheets[0].items.find((i) => i.id === tid);
+  // the page's edge is drawn a moment after the items: measuring it before then gave null
+  await p.locator('.paper-overlay .paper-edge').waitFor({ timeout: 10000 });
   const e = await p.locator('.paper-overlay .paper-edge').boundingBox();
   const k = e.width / 420;
   const at = (q) => [e.x + q[0] * k, e.y + q[1] * k];
