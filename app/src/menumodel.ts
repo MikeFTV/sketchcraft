@@ -149,7 +149,7 @@ export const MENUS: Menu[] = [
       act("view.panel.left", "menu.leftPanel", "check"),
       act("view.panel.right", "menu.rightPanel", "check"),
       { label: "menu.toolbarLayout", items: LAYOUTS.map((l) => act(`view.layout.${l}`, `menu.layout.${l}`, "radio")) },
-      { label: "menu.scrollWheel", items: WHEEL_MODES.map((m) => act(`view.wheel.${m}`, `menu.wheel.${m}`, "radio")) },
+      { label: "menu.scrollWheel", items: [...WHEEL_MODES.map((m) => act(`view.wheel.${m}`, `menu.wheel.${m}`, "radio")), SEP, act("view.mouse", "menu.mouseCustomize")] },
       act("view.customize", "menu.customizeWs"),
       SEP,
       act("win.themes", "menu.themes"),
