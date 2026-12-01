@@ -215,6 +215,8 @@ export const MENUS: Menu[] = [
       tool("push"),
       tool("wallpull"),
       tool("followme"),
+      act("tools.profilesweep", "menu.profileSweep"),
+      act("tools.railing", "menu.railing"),
       tool("offset"),
       tool("inset"),
       tool("insertloop"),
