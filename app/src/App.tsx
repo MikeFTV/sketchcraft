@@ -1313,6 +1313,21 @@ function ModelingApp() {
   const viewsEl = scene && <Views scene={scene} run={run} camera={() => ({ ...api.current!.camera(), ...sceneProps() })} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
   // the Classic tray: the same panels, stacked and collapsible (tray.ts has the order)
   const trayOn = trayShown(layout, tray);
+  // Previz hosts Live render's controls in its own panel: while that panel is on screen there is no floating one
+  const inspectorShown = merged ? showSide && curTab === "properties" : (ws.showRight || trayLeft) && !trayOn;
+  const liveDocked = wsId === "previz" && !!scene && inspectorShown;
+  const livePanel = (docked: boolean) => (
+    <LivePanel
+      api={api}
+      styles={styles}
+      setStyles={(patch) => setStyles((s) => ({ ...s, ...patch }))}
+      setWalk={() => chooseTool("walk")}
+      onRender={() => setShowRender("photo")}
+      onToast={say}
+      name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
+      docked={docked}
+    />
+  );
   const trayPanels: Partial<Record<TrayPanel, ReactNode>> = scene
     ? {
         entity: selCount > 0 ? <EntityInfo scene={scene} sel={sel} run={run} /> : <p className="tray-empty">{tr("app.trayEmpty")}</p>,
@@ -1517,6 +1532,7 @@ function ModelingApp() {
               </>
             }
             more={selCount === 0 ? documentSection : undefined}
+            live={liveAvailable() ? { on: !!styles.live, set: (on) => setStyles((s) => ({ ...s, live: on })), controls: livePanel(true) } : undefined}
           />
         )}
         {scene && wsId !== "model" && wsId !== "design" && wsId !== "arch" && wsId !== "previz" && selCount > 0 && <EntityInfo scene={scene} sel={sel} run={run} />}
@@ -1766,17 +1782,7 @@ function ModelingApp() {
               : null
           }
         />
-        {styles.live && !inLayout && (
-          <LivePanel
-            api={api}
-            styles={styles}
-            setStyles={(patch) => setStyles((s) => ({ ...s, ...patch }))}
-            setWalk={() => chooseTool("walk")}
-            onRender={() => setShowRender("photo")}
-            onToast={say}
-            name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
-          />
-        )}
+        {styles.live && !inLayout && !liveDocked && livePanel(false)}
         {layout === "desktop" && (
           <>
             {!inLayout && (

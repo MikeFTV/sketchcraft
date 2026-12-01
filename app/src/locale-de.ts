@@ -2809,6 +2809,7 @@ export default {
   "previz.render": "Rendern",
   "previz.blenderTip": "Cycles in Blender, im Hintergrund: gleiche Ansicht, Größe, Qualität und Sonne. Blender muss installiert sein.",
   "previz.renderHint": "Größe, Qualität, Sonne und Licht werden im Render-Fenster eingestellt und gemerkt.",
+  "previz.liveTip": "Das Modell im echten Sonnenlicht sehen, während du arbeitest: weiche Schatten, Himmel und Boden. Es wird scharf, sobald die Ansicht stillsteht.",
   "previz.animation": "Animation",
   "previz.paint": "Farbe und Oberflächen",
   "arch.floorsTab": "Geschosse",

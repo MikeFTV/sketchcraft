@@ -99,6 +99,26 @@
 }
 
 /* Live is for a desktop-class pointer; a phone keeps the ordinary view */
+/* In the Previz panel (previzpanel.tsx): the same controls, in the panel's flow instead of over the view */
+.live-panel.docked {
+  position: static;
+  width: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  font-size: inherit;
+}
+
+.previz-live > .section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
 @media (pointer: coarse) and (not (pointer: fine)) {
   .live-panel {
     display: none;

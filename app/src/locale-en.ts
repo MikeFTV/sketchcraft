@@ -2808,6 +2808,7 @@ export default {
   "previz.render": "Render",
   "previz.blenderTip": "Cycles in Blender, in the background: the same view, size, quality and sun. Needs Blender installed.",
   "previz.renderHint": "Size, quality, sun and light are set in the render window and remembered.",
+  "previz.liveTip": "See the model lit by the real sun as you work: soft shadows, sky and ground. It sharpens when the view stops.",
   "previz.animation": "Animation",
   "previz.paint": "Paint and finishes",
   "arch.floorsTab": "Floors",

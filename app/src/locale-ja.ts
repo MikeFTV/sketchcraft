@@ -2809,6 +2809,7 @@ export default {
   "previz.render": "レンダリング",
   "previz.blenderTip": "バックグラウンドでBlenderのCyclesを使用: 同じ視点、サイズ、品質、太陽。Blenderのインストールが必要です。",
   "previz.renderHint": "サイズ、品質、太陽、光はレンダリング画面で設定し、記憶されます。",
+  "previz.liveTip": "作業しながら、実際の太陽の光でモデルを確認できます（柔らかい影、空と地面）。視点が止まると鮮明になります。",
   "previz.animation": "アニメーション",
   "previz.paint": "ペイントと仕上げ",
   "arch.floorsTab": "階",

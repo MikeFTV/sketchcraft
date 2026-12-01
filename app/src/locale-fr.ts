@@ -2809,6 +2809,7 @@ export default {
   "previz.render": "Rendu",
   "previz.blenderTip": "Cycles dans Blender, en arrière-plan : même vue, taille, qualité et soleil. Blender doit être installé.",
   "previz.renderHint": "La taille, la qualité, le soleil et la lumière se règlent dans la fenêtre de rendu et sont mémorisés.",
+  "previz.liveTip": "Voyez le modèle éclairé par le vrai soleil pendant que vous travaillez : ombres douces, ciel et sol. L'image s'affine dès que la vue s'arrête.",
   "previz.animation": "Animation",
   "previz.paint": "Peinture et finitions",
   "arch.floorsTab": "Niveaux",
