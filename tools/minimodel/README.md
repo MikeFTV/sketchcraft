@@ -158,3 +158,19 @@ node tools/minimodel/run_eval.mjs --model MODEL --mode free --prompt short --set
 The v5 mix is the v4 mix (v3 + v4 pairs) re-checked by `mix.mjs` against the v5 eval set, plus the v5 pairs; same short prompt.
 `train/train_v5.py` and `train/launch_v5.py` are the pc-11 scripts (v4 recipe, `out5/`, resumes from checkpoints; the deadline
 is a safety net on Nov 27). `data/sample_v5.jsonl` has two pairs per template.
+
+## v6: the rest of the core commands (194 of 203 in the agent allowlist)
+
+v6 teaches every core command in `core/src/policy.rs` MODEL except nine that cannot be taught or graded (below). `lib/spec.mjs` now
+merges `lib/spec_v6_{model,arch,scene,wood,layout,extra}.mjs` (generic type codes `e:a|b|c`, `o`, `a`, `ns`, `strs`, `v2`, `ls`); templates are
+`gen/templates_v6_*.mjs` (`gen_data.mjs --templates v6 --area v6model ...`), the held-out set is `eval/v6/*.mjs` joined by
+`eval/build_v6_cases.mjs` into `eval/v6_cases.jsonl` (`run_eval.mjs --set v6`). `v6ctx` adds several named groups, a selection sentence,
+follow-ups ("make it taller", "undo that"), honest refusals and the built-in materials.
+
+Not taught, with the reason: `uv_set` (keys are numeric face ids), `text_3d`/`text3d` (font outlines), `cloud`/`cloud_data` (need an imported point
+cloud), `match_photo`/`project_photo`/`photo_solve` (pixel picks in a photo), `gif_frames` (Trace a GIF plugin). There are no engine commands for the
+Live render toggles or scroll/workspace settings.
+
+Scoring without the native binary (`MINIMODEL_ENGINE=wasm MINIMODEL_WASM=sketchcraft_web.wasm`, `lib/wasm_session.mjs`) runs the engine as
+WebAssembly in Node; pc-11 needs it because Device Guard blocks unsigned executables. `train/v6/` has the pc-11 chain: `train_job.py` (best checkpoint by
+dev pass rate through the engine, `score_dev.mjs`), `eval_job.py`, `chain_launch.py` (scheduled every 20 min), `gpulog.py`, and the job files.
