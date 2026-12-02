@@ -1070,6 +1070,8 @@ export default {
   "aibox.pending": "pendiente",
   "aibox.undone": "deshecho",
   "aibox.changed": "modelo modificado (un solo Deshacer)",
+  "aibox.partial": "se detuvo por un error: {error}. Los pasos anteriores se conservaron (un solo Deshacer los quita)",
+  "aibox.failedNoChange": "no modificó el modelo: {error}",
   "aibox.noChange": "sin cambios",
   "aibox.undo": "Deshacer esta respuesta",
   "aibox.inputLabel": "Pregunta a SketchCraft AI",

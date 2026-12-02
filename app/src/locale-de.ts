@@ -1070,6 +1070,8 @@ export default {
   "aibox.pending": "ausstehend",
   "aibox.undone": "rückgängig gemacht",
   "aibox.changed": "Modell geändert (ein Rückgängig)",
+  "aibox.partial": "bei einem Fehler angehalten: {error}. Die Schritte davor blieben erhalten (ein Rückgängig nimmt sie zurück)",
+  "aibox.failedNoChange": "hat das Modell nicht geändert: {error}",
   "aibox.noChange": "keine Änderung",
   "aibox.undo": "Diese Antwort rückgängig machen",
   "aibox.inputLabel": "SketchCraft AI fragen",

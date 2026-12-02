@@ -200,6 +200,7 @@ impl Command {
                 | Command::OpeningInfo { .. }
                 | Command::RoomPreview { .. }
                 | Command::Rooms
+                | Command::Check { .. }
                 | Command::TextureUv { .. }
                 | Command::VertexColors { .. }
                 | Command::TextureFrame { .. }
@@ -1283,7 +1284,7 @@ impl Engine {
             c @ (
                 Command::RaiseWalls { .. } | Command::DoorSwing { .. } | Command::TerrainFromContours { .. } |
                 Command::TerrainGrid { .. } | Command::Smoove { .. } | Command::Stamp { .. } |
-                Command::Drape { .. } | Command::Wall { .. } | Command::Stairs { .. } | Command::FloorplanBuild { .. } | Command::RoomInfo { .. } | Command::Roof { .. } |
+                Command::Drape { .. } | Command::Wall { .. } | Command::Stairs { .. } | Command::FloorplanBuild { .. } | Command::RoomInfo { .. } | Command::Check { .. } | Command::Roof { .. } |
                 Command::Column { .. } | Command::Insert { .. } | Command::Assets { .. } | Command::ProfileSweep { .. } | Command::Railing { .. } |
                 Command::WallPull { .. } | Command::WallInfo { .. } | Command::PartInfo { .. } | Command::Rebuild { .. } |
                 Command::Opening { .. } | Command::OpeningInfo { .. } | Command::OpeningEdit { .. } |

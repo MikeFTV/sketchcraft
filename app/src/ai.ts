@@ -98,3 +98,24 @@ export const knownNames = (state: string): Set<string> => new Set([...state.matc
 export function aiName(name: string): string {
   return name.trim().toLowerCase().replace(/[ -]/g, "_").replace(/[^a-z0-9_]/g, "").slice(0, 32);
 }
+
+export type RowStatus = "ok" | "refused" | "error" | "skipped" | "pending";
+export type Verdict = {
+  /** what the box may say: changed (every command ran and the engine counted a change), partial (a command failed after
+   *  others changed the model), failed (a command failed and nothing changed), noChange (a question, or nothing to do) */
+  kind: "changed" | "partial" | "failed" | "noChange";
+  /** the first failure to show the person (the engine's own words) */
+  error?: string;
+};
+
+/** The box claims it changed the model only when the engine confirms it: no command failed AND the engine counted a
+ *  new undo step (its `changed`). A failure is said out loud, whatever else ran. */
+export function verdict(rows: { status: RowStatus; error?: string }[], changed: boolean): Verdict {
+  const bad = rows.find((r) => r.status === "error" || r.status === "refused" || r.status === "skipped");
+  const ran = rows.some((r) => r.status === "ok");
+  if (bad) {
+    const error = rows.find((r) => r.status === "error" || r.status === "refused")?.error ?? bad.error;
+    return { kind: changed ? "partial" : "failed", error };
+  }
+  return { kind: changed && ran ? "changed" : "noChange" };
+}

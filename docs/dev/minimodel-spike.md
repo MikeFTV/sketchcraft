@@ -437,3 +437,22 @@ The small model writes ONE compact plan; the engine expands it (no AI in the exp
   `run_eval.mjs --set plans` scores them (gold 100%, noop 0%).
 - Known limits: walls along x/y only; one wall thickness; no roofs, closets or slabs between floors; room layout in
   the training data is rows from the front (the townhouse is not, which is the point of testing on it).
+
+## Past the toy: a building checker and a real-project eval (2026-12-02)
+
+The sets above test one feature at a time; a "building assistant" has to build and edit whole things and not claim what it
+did not do. Two pieces, from Jason's werbos designs (grade the result, never the command text; "it can only claim things it
+can verify"):
+
+- **`check`** (core/src/checker.rs, docs/dev/scripting.md): a read-only engine command that MEASURES the model: rooms (floor
+  area, enclosed, which rooms connect through doorways, reachable from an exterior door), closed or open solids, floating and
+  overlapping parts, overall and per-group sizes, counts by name, stairs. Agents may run it. It is deterministic, capped, and uses
+  no clock, threads or process id (the WASI build). The AI box can later test its own claims against it.
+- **`--set projects`** (tools/minimodel/eval/projects_cases.jsonl, README "The real-project set"): 30 building jobs scored on
+  `check` with named sub-checks and partial credit. Gold 30/30, noop passes only the 6 questions and small-talk lines (they pass
+  on "the model is unchanged"); no build or edit task.
+- The AI box now says it changed the model only when every command ran and the engine counted a change (app/src/ai.ts
+  `verdict`); a failed or partial answer says what went wrong.
+
+What is not there yet: a reply channel (the model answers with commands only, so questions and small talk can only be graded
+on "unchanged"), rooms in the state line the app gives the model, and a v5/v6 score on the set.

@@ -1070,6 +1070,8 @@ export default {
   "aibox.pending": "pendente",
   "aibox.undone": "desfeito",
   "aibox.changed": "modelo alterado (um único Desfazer)",
+  "aibox.partial": "parou num erro: {error}. Os passos anteriores foram mantidos (um único Desfazer os remove)",
+  "aibox.failedNoChange": "não alterou o modelo: {error}",
   "aibox.noChange": "sem alterações",
   "aibox.undo": "Desfazer esta resposta",
   "aibox.inputLabel": "Pergunte ao SketchCraft AI",
