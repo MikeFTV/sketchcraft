@@ -2916,4 +2916,5 @@ export default {
   "profile.gutter_k_style": "K 型の雨樋",
   "profile.base_trim": "幅木",
   "profile.crown_trim": "廻り縁",
+  "files.androidSaveFailed": "選んだ場所にファイルを書き込めませんでした ({error})。「名前を付けて保存」で別のフォルダを選んでください。",
 };

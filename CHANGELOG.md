@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Android: Save, Save As and exports write where you choose.** The file picker offers every folder the system file
+  manager does (it was stuck on Downloads), and the model, images, PDF, OBJ, STL, GLB, DXF and the other exports are
+  written there. (#418)
+
 ## [0.3.14] - 2026-12-01
 
 No extension tax: what used to need a paid extension is built in. Round corners, bend and taper, thicken, loft,

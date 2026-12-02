@@ -2916,4 +2916,5 @@ export default {
   "profile.gutter_k_style": "Dachrinne im K-Stil",
   "profile.base_trim": "Sockelleiste",
   "profile.crown_trim": "Deckenleiste",
+  "files.androidSaveFailed": "Die Datei konnte nicht an den gewählten Ort geschrieben werden ({error}). Versuche „Speichern unter“ mit einem anderen Ordner.",
 };

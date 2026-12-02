@@ -2916,4 +2916,5 @@ export default {
   "profile.gutter_k_style": "Gouttière de style K",
   "profile.base_trim": "Plinthe",
   "profile.crown_trim": "Corniche",
+  "files.androidSaveFailed": "Impossible d'écrire le fichier à l'emplacement choisi ({error}). Essayez Enregistrer sous et choisissez un autre dossier.",
 };
