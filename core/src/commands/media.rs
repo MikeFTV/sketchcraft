@@ -74,6 +74,18 @@ impl Engine {
                     Err(_) => bail!("making a video needs ffmpeg installed (brew install ffmpeg)"),
                 }
             }
+            Command::GifFrames { data } => {
+                use base64::Engine as _;
+                let b64 = data.split_once(',').map_or(data.as_str(), |(_, b)| b);
+                let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| anyhow::anyhow!("data is the GIF file's bytes, base64"))?;
+                let (width, height, frames) = crate::flipbook::gif_frames(&bytes)?;
+                let frames: Vec<Value> = frames.iter().map(|f| json!({"data": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&f.png)), "delay_ms": f.delay_ms})).collect();
+                json!({"width": width, "height": height, "frames": frames})
+            }
+            Command::FlipbookExport { path, frames, hide, fps, opts } => {
+                let shown = self.shown_model();
+                json!({"path": path, "frames": crate::flipbook::export(&shown, &path, &frames, &hide, fps, &opts)?})
+            }
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
     }

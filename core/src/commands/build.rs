@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::recipe::Part;
+use anyhow::anyhow;
 
 impl Engine {
     pub(super) fn run_build(&mut self, cmd: Command) -> Result<Value> {
@@ -86,10 +87,36 @@ impl Engine {
                     .collect();
                 json!({"rooms": list})
             }
-            Command::Stairs { at, rise, direction, width, tread } => {
-                let (g, mut extra) = m.build_part(Part::Stairs { at, direction, width, rise, tread })?;
+            Command::Stairs { at, rise, direction, width, tread, steps, railing, rail_height, baluster_spacing } => {
+                let (g, mut extra) = m.build_part(Part::Stairs { at, direction, width, rise, tread, steps, railing, rail_height, baluster_spacing })?;
                 extra["group"] = json!(g);
                 extra
+            }
+            Command::ProfileSweep { path, profile, scale, closed } => {
+                let (pts, was_closed) = path_points(m, &path)?;
+                let (profile, shape) = match &profile {
+                    Value::Null => ("round_handrail".to_string(), Vec::new()),
+                    Value::String(name) => (name.clone(), Vec::new()),
+                    ids => {
+                        let ids: Vec<crate::model::Id> = serde_json::from_value(ids.clone()).map_err(|_| anyhow!("profile is a preset name or a list of edge ids"))?;
+                        let (ring, _) = m.edge_path(&ids)?;
+                        ("custom".to_string(), crate::assemblies::profile_from_loop(&ring, &pts)?)
+                    }
+                };
+                let closed = closed.unwrap_or(was_closed);
+                let (g, _) = m.build_part(Part::Sweep { path: pts.iter().map(|p| p.to_array()).collect(), closed, profile, shape, scale })?;
+                m.part_info(g)?
+            }
+            Command::Railing { path, closed, height, post_spacing, baluster_spacing, post_size, baluster_size, rail_profile, bottom_rail } => {
+                let (pts, was_closed) = path_points(m, &path)?;
+                let closed = closed.unwrap_or(was_closed);
+                let part = Part::Railing { path: pts.iter().map(|p| p.to_array()).collect(), closed, height, post_spacing, baluster_spacing, post_size, baluster_size, rail_profile, bottom_rail };
+                let (g, extra) = m.build_part(part)?;
+                let mut out = m.part_info(g)?;
+                if let (Value::Object(o), Value::Object(x)) = (&mut out, extra) {
+                    o.extend(x);
+                }
+                out
             }
             Command::Roof { face, kind, pitch, overhang, thickness } => {
                 let outline = m.pts(&m.face(face)?.outer.clone()).iter().map(|p| p.to_array()).collect();
@@ -108,6 +135,21 @@ impl Engine {
             Command::Assets => json!({"assets": crate::assets::ASSETS.iter().map(|a| json!({"key": a.key, "name": a.name, "about": a.about, "face_me": a.face_me})).collect::<Vec<_>>()}),
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
+    }
+}
+
+/// A path given as edge ids, or as [x, y, z] points; and whether it comes back to its start.
+fn path_points(m: &crate::Model, path: &[Value]) -> Result<(Vec<DVec3>, bool)> {
+    if path.len() > 2000 {
+        bail!("that path has more than 2000 points");
+    }
+    if path.first().is_some_and(Value::is_array) {
+        let pts: Vec<DVec3> = path.iter().map(|p| serde_json::from_value::<[f64; 3]>(p.clone()).map(DVec3::from).map_err(|_| anyhow!("a path point is [x, y, z]"))).collect::<Result<_>>()?;
+        let closed = pts.len() > 2 && pts[0].distance(pts[pts.len() - 1]) < 1e-9;
+        Ok((pts, closed))
+    } else {
+        let ids: Vec<crate::model::Id> = path.iter().map(|v| serde_json::from_value(v.clone()).map_err(|_| anyhow!("path is a list of edge ids or of [x, y, z] points"))).collect::<Result<_>>()?;
+        m.edge_path(&ids)
     }
 }
 

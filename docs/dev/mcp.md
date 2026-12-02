@@ -84,6 +84,11 @@ commands from the app have none.
 - **What the person gets.** Nothing changes: no clock, no refusal, no rollback.
 - Tests set the limits shorter with `deadline::set_limits_for_tests` rather than waiting for the real ones.
 
+## Using SketchCraft with TextureCraft's MCP server
+
+An agent can run both servers together: build in SketchCraft, send the group to TextureCraft, paint and bake there, and
+bring the textures back. The recipe is in [texturecraft.md](texturecraft.md).
+
 ## Claude Code
 
 This repository's `.mcp.json` points Claude Code at a local build under

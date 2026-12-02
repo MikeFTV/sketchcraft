@@ -245,6 +245,30 @@ UV editor**. A window opens with the picture, or a checker, under the outlines o
 **Lightmap UVs** makes a second set for baked light: no overlaps, packed into the square. It is not shown on the model;
 glTF / GLB (as `TEXCOORD_1`) and FBX (a second UV layer) carry it, so Blender, Unity and Unreal can bake into it.
 
+## Painting in TextureCraft (wood, rust, worn paint)
+
+[TextureCraft](https://github.com/storytold/texturecraft) is a free, open-source texture painter: layers, masks, baked
+wear and dirt, and PBR textures out. SketchCraft models are good shapes with flat colours; a round trip gives them a real
+look. **Tools › Paint in TextureCraft…** is there when TextureCraft is installed (it is a separate download, and on a
+computer only). To use a copy somewhere unusual, set `SKETCHCRAFT_TEXTURECRAFT` to its program (on a Mac, the `.app`).
+
+1. Select a group (or the faces of one) and choose **Tools › Paint in TextureCraft…**. Faces with only a colour first get
+   a picture of their own, unwrapped if needed (one Undo step, as in the PhotoCraft round trip). SketchCraft writes the
+   selection as a GLB with UVs into **`Textures/<group name>/`** beside your model and opens it in TextureCraft. The next
+   time, it reopens the **`.tcraft`** project saved in that folder, so your layers are still there.
+2. Paint in TextureCraft. Save the project (**Ctrl+S**) into that same folder if you want the layers kept.
+3. Choose **File › Export Textures…** (**Ctrl+Shift+E**), pick the **glTF PBR Metal Roughness** preset, set the output
+   directory to that folder, and export.
+4. SketchCraft notices the finished export and applies it, as **one Undo step**: the **base colour** becomes the group's
+   picture, and the packed roughness and metallic map sets the material's **Finish** (the average over the picture). The
+   **normal map** stays in the folder: SketchCraft's materials don't show normal maps yet, so use it from the GLB or a
+   Blender export.
+
+Notes: a placed component can't be painted from outside (open it and select its faces, as with the other texture tools).
+If the export holds several texture sets, name the one you mean after the material, or export only that one. Pictures
+over 48 MB, 8192 pixels a side or 64 million pixels are refused with a message. Nothing is sent anywhere: the files stay
+in the folder beside your model.
+
 ## Terrain
 
 The Sandbox tools shape ground: **Smoove** raises and lowers it, **Stamp**

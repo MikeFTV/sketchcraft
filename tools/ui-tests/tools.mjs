@@ -176,7 +176,8 @@ const holding = async (mods, fn) => {
 /** the toolbar button for a tool (by its name), through "+N more" if it does not fit */
 const tool = async (id) => {
   const name = id === 'plugin:framing' ? 'Stud wall (plugin)' : INFO[id].name;
-  const btn = p.locator(`nav.toolbar button[aria-label="${name}"]`);
+  // the label, or the label with a note after it ("Push / Pull (Option with several faces picked: ...)")
+  const btn = p.locator([`="${name}"`, `^="${name} ("`, `^="${name}:"`].map((m) => `nav.toolbar button[aria-label${m}]`).join(", "));
   if (!(await btn.count())) {
     await p.locator('nav.toolbar button.more').click();
     await p.locator('.more-tools button[role=option]', { hasText: new RegExp('^\\s*' + name.split(':')[0].split(' (')[0].replace(/\W/g, '\\$&')) }).first().click();

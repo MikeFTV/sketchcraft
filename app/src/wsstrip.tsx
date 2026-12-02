@@ -3,10 +3,12 @@
 // and rendering for Previz. It says what to select when nothing fits yet.
 
 import { useEffect, useState } from "react";
+import { FLOOR_NAMES, useLevels } from "./floorspanel";
 import { ask } from "./ask";
 import { useLocale } from "./locale";
-import { exec, type Reply, type Scene } from "./engine";
+import { type Reply, type Scene } from "./engine";
 import { contextItems } from "./contextmenu";
+import { canRound } from "./roundcorner";
 import { ENVIRONMENTS } from "./environments";
 import type { Sel } from "./selection";
 import type { ViewportApi } from "./Viewport";
@@ -21,6 +23,8 @@ interface Props {
   api: React.MutableRefObject<ViewportApi | null>;
   section: boolean;
   setSection: (on: boolean) => void;
+  /** Arch: the floors are in the left panel, so the strip leaves them out */
+  floorsInPanel?: boolean;
   actions: {
     blueprint: () => void;
     sheets: () => void;
@@ -33,6 +37,8 @@ interface Props {
     showView: (v: { name: string; eye: [number, number, number]; target: [number, number, number]; fov: number; photo?: string | null }) => void;
     /** the style and section to remember in a new scene */
     sceneProps: () => Record<string, unknown>;
+    /** open Tools > Round corner… */
+    roundCorner?: () => void;
   };
 }
 
@@ -62,26 +68,17 @@ function SettingPicker({ scene, run }: { scene: Scene; run: Props["run"] }) {
   );
 }
 
-const FLOOR_NAMES = ["wsstrip.floor.1", "wsstrip.floor.2", "wsstrip.floor.3", "wsstrip.floor.4", "wsstrip.floor.5"];
-
-function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
+function ArchStrip({ scene, api, section, setSection, actions, run, floorsInPanel }: Props) {
   const { t } = useLocale();
-  const [levels, setLevels] = useState<number[]>([]);
+  const levels = useLevels(scene);
   const [at, setAt] = useState<number | null>(null);
-  // floors come from the model; recount when it changes
-  useEffect(() => {
-    let live = true;
-    const timer = setTimeout(() => exec({ cmd: "levels" }).then((r) => live && r.ok && setLevels(r.levels as number[])), 300);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [scene]);
   useEffect(() => {
     if (!section) setAt(null);
   }, [section]);
   return (
     <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.ws.arch")}>
+      {!floorsInPanel && (
+      <>
       <span className="lbl">{t("wsstrip.floors")}</span>
       {levels.length === 0 && <span className="hint">{t("wsstrip.noFloors")}</span>}
       {levels.map((z, i) => (
@@ -111,6 +108,8 @@ function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
         {t("wsstrip.floorN3d")}
       </button>
       <span className="sep" />
+      </>
+      )}
       <span className="lbl">{t("wsstrip.drawings")}</span>
       <button onClick={actions.blueprint} title={t("wsstrip.blueprintTip")}>
         {t("wsstrip.blueprint")}
@@ -132,20 +131,26 @@ function ArchStrip({ scene, api, section, setSection, actions, run }: Props) {
 
 const DESIGN_ACTIONS = /^(Solid: |Bevel|Round|Divide|Slice|Intersect Faces|Flip Along)/;
 
-function ShapeStrip({ scene, sel, setSel, run, api }: Props) {
+function ShapeStrip({ scene, sel, setSel, run, api, actions }: Props) {
   const { t } = useLocale();
   const items = contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane() ?? undefined, undefined, undefined, undefined, undefined, t).filter((i) => i.label && DESIGN_ACTIONS.test(i.label));
   const solids = sel.groups.length + sel.instances.length;
+  const roundable = canRound(sel) && !!actions.roundCorner;
   const hint = sel.edges.length ? "" : solids === 1 ? t("wsstrip.hint.second") : t("wsstrip.hint.two");
   return (
     <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.shape")}>
       <span className="lbl">{t("wsstrip.shape")}</span>
-      {items.length === 0 && <span className="hint">{hint}</span>}
+      {items.length === 0 && !roundable && <span className="hint">{hint}</span>}
       {items.map((i) => (
         <button key={i.label} onClick={() => i.run?.()} title={i.labelId ? t(i.labelId) : i.label}>
           {i.short ? t(i.short) : i.labelId ? t(i.labelId) : i.label!.replace(/^Solid: /, "").replace(/ \(first cuts second(, kept)?\)/, "")}
         </button>
       ))}
+      {roundable && (
+        <button data-action="round-corner" onClick={() => actions.roundCorner?.()} title={t("wsstrip.roundCornerTip")}>
+          {t("wsstrip.roundCorner")}
+        </button>
+      )}
     </div>
   );
 }

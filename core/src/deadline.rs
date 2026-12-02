@@ -31,7 +31,7 @@ pub fn command_seconds(name: &str) -> Duration {
         return d;
     }
     match name {
-        "photoreal" | "animate" => HEAVY_COMMAND_SECONDS,
+        "photoreal" | "animate" | "flipbook_export" => HEAVY_COMMAND_SECONDS,
         _ => AGENT_COMMAND_SECONDS,
     }
 }

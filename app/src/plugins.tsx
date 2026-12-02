@@ -403,7 +403,27 @@ export function PluginFormDialog({ form, plugin, units, done, stop }: { form: Pl
   const fieldInput = (f: PluginField) =>
     f.type === "file" ? (
       // the person's own click opens the file chooser: the plugin never sees a path, only what's picked
-      <input type="file" className="plugin-file" accept={f.accept?.length ? f.accept.map((a) => `.${a}`).join(",") : undefined} onChange={(e) => setFiles((v) => ({ ...v, [f.id]: e.target.files?.[0] ?? null }))} />
+      <div className="plugin-file-row">
+        <input type="file" className="plugin-file" accept={f.accept?.length ? f.accept.map((a) => `.${a}`).join(",") : undefined} onChange={(e) => setFiles((v) => ({ ...v, [f.id]: e.target.files?.[0] ?? null }))} />
+        {/* a built-in plugin's sample, shipped with the app (the Learn lesson starts from it) */}
+        {plugin.builtin && f.sample && (
+          <button
+            type="button"
+            className="btn small"
+            data-testid="plugin-sample"
+            onClick={async () => {
+              const r = await fetch(`${import.meta.env.BASE_URL}samples/${f.sample}`).catch(() => null);
+              if (!r?.ok) return setBad(t("plugins.noSample"));
+              const file = new File([await r.blob()], f.sample!);
+              setFiles((v) => ({ ...v, [f.id]: file }));
+              setBad(null);
+            }}
+          >
+            {t("plugins.useSample")}
+          </button>
+        )}
+        {files[f.id] && <span className="muted small" data-testid="plugin-file-name">{files[f.id]!.name}</span>}
+      </div>
     ) : f.type === "choice" ? (
       <select value={String(vals[f.id])} onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}>
         {(f.options ?? []).map((o) => (

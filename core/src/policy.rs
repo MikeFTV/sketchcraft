@@ -43,9 +43,12 @@ const MAX_LIST_UNTRUSTED: usize = 200_000;
 const MAX_VALUES_UNTRUSTED: usize = 400_000;
 /// Commands that draw from a list of points, whose cost grows faster than linearly (or, for the brushes, with the
 /// points times what each one reaches).
-const DRAWING: [&str; 10] = ["line", "spline", "bezier", "polygon", "wall", "text_3d", "text3d", "follow_me", "texture_paint_stroke", "vertex_paint"];
+const DRAWING: [&str; 12] = ["line", "spline", "bezier", "polygon", "wall", "text_3d", "text3d", "follow_me", "texture_paint_stroke", "vertex_paint", "profile_sweep", "railing"];
+/// Commands whose `path` is a list of points (or edge ids), not a file: a list there is not held to the file rules. A
+/// string `path` is still a file path for them, and every other command's `path` is checked as before.
+const POINT_PATH_CMDS: [&str; 2] = ["railing", "profile_sweep"];
 /// Keys whose arrays are point lists.
-const POINT_KEYS: [&str; 4] = ["points", "rings", "ring", "uv_points"];
+const POINT_KEYS: [&str; 5] = ["points", "rings", "ring", "uv_points", "path"];
 /// Most sheets a model holds (and most pages one `sheets` command describes), by who is asking.
 pub const MAX_PAGES_UI: usize = 200;
 pub const MAX_PAGES_UNTRUSTED: usize = 120;
@@ -166,6 +169,7 @@ const WRITES: &[(&str, &str, &[&str])] = &[
     ("render", "out", &["png", "jpg", "jpeg"]),
     ("photoreal", "out", &["png", "jpg", "jpeg"]),
     ("animate", "path", &["mp4", "mov", "gif"]),
+    ("flipbook_export", "path", &["mp4", "gif"]),
     ("export_sheets", "path", &["pdf", "svg", "dxf"]),
     ("sheet_render", "path", &["png"]),
     ("blueprint", "path", &["pdf"]),
@@ -178,7 +182,7 @@ const LIBRARY: [&str; 3] = ["library", "save_to_library", "library_add"];
 
 /// Commands that only change or inspect the model: safe for plugins.
 const MODEL: &[&str] = &[
-    "rect", "polygon", "polygons", "line", "circle", "arc", "spline", "bezier", "make_faces", "flatten", "offset", "follow_me", "pushpull", "push_pull", "move", "rotate", "scale", "duplicate", "array", "delete", "reverse", "paint", "texture", "vertex_paint", "vertex_paint_clear", "vertex_colors", "begin_group", "end_group", "group", "faces", "pick", "copy", "info", "parts", "parts_layout", "lay_out_parts", "cut_stock", "cut_plan", "dado", "rabbet", "tenon", "make_component", "place", "component_cuts", "component_face_me", "edit", "close", "explode", "components", "hide", "unhide", "tag", "tag_visible", "tag_color", "tag_style", "edge_style", "hatch_pattern", "hatch_patterns", "rename_tag", "set_parent", "ungroup", "lock", "soften", "rename", "guide", "clear_guides", "units", "dimension", "text", "save_view", "show_view", "delete_view", "sheets", "sheet_add", "sheet_edit", "sheet_delete", "viewport_add", "viewport_edit", "sheet_item_delete", "sheet_dim", "sheet_reattach", "sheet_line", "sheet_text", "sheet_table", "sheet_table_paste", "sheet_trim", "sheet_extend", "sheet_offset", "sheets_info", "drafting_status", "sheet_ir", "sheet_duplicate", "sheet_order", "viewport_points", "dimension_auto", "layout_preset", "render", "door_swing", "levels", "solid", "intersect", "flip", "section", "terrain_from_contours", "terrain_grid", "smoove", "stamp", "drape", "flip_edge", "match_photo", "set_attrs", "cloud_data", "cloud", "connected", "same_as", "select_loop", "select_ring", "select_grow", "insert_loop", "inset", "extrude_faces", "merge_vertices", "merge_by_distance", "collapse_edge", "dissolve", "knife", "resize", "section_plane", "section_edit", "section_off", "set_axes", "align_axes", "finish", "options", "report", "classify", "bevel", "divide", "slice", "material", "subd", "cage_edit", "subdivide", "timeline", "timeline_frames", "weld", "explode_curve", "make_unique", "orient_faces", "fix_model", "check_solid", "print_check", "text_3d", "text3d", "opacity", "environment", "sun", "volume", "wall", "wall_pull", "wall_info", "part_info", "rebuild", "opening", "opening_info", "opening_edit", "room_rect", "room_preview", "rooms", "stairs", "roof", "column", "insert", "assets", "raise_walls", "project_photo", "photo_solve", "purge", "texture_project", "texture_uv", "texture_paint_new", "texture_paint_stroke", "texture_paint_status", "texture_pixels", "floorplan_build", "room_info",
+    "rect", "polygon", "polygons", "line", "circle", "arc", "spline", "bezier", "make_faces", "flatten", "offset", "follow_me", "loft", "pushpull", "push_pull", "move", "rotate", "scale", "duplicate", "array", "delete", "reverse", "paint", "texture", "vertex_paint", "vertex_paint_clear", "vertex_colors", "begin_group", "end_group", "group", "faces", "pick", "copy", "info", "parts", "parts_layout", "lay_out_parts", "cut_stock", "cut_plan", "dado", "rabbet", "tenon", "make_component", "place", "component_cuts", "component_face_me", "edit", "close", "explode", "components", "hide", "unhide", "tag", "tag_visible", "tag_color", "tag_style", "edge_style", "hatch_pattern", "hatch_patterns", "rename_tag", "set_parent", "ungroup", "lock", "soften", "rename", "guide", "clear_guides", "units", "dimension", "text", "save_view", "show_view", "delete_view", "sheets", "sheet_add", "sheet_edit", "sheet_delete", "viewport_add", "viewport_edit", "sheet_item_delete", "sheet_dim", "sheet_reattach", "sheet_line", "sheet_text", "sheet_table", "sheet_table_paste", "sheet_trim", "sheet_extend", "sheet_offset", "sheets_info", "drafting_status", "sheet_ir", "sheet_duplicate", "sheet_order", "viewport_points", "dimension_auto", "layout_preset", "render", "door_swing", "levels", "solid", "intersect", "flip", "section", "terrain_from_contours", "terrain_grid", "smoove", "stamp", "drape", "flip_edge", "match_photo", "set_attrs", "cloud_data", "cloud", "connected", "same_as", "select_loop", "select_ring", "select_grow", "insert_loop", "inset", "extrude_faces", "thicken", "joint_pushpull", "merge_vertices", "merge_by_distance", "collapse_edge", "dissolve", "knife", "resize", "section_plane", "section_edit", "section_off", "set_axes", "align_axes", "finish", "options", "report", "classify", "bevel", "round_corner", "divide", "slice", "material", "subd", "cage_edit", "subdivide", "timeline", "timeline_frames", "weld", "explode_curve", "make_unique", "deform", "orient_faces", "fix_model", "check_solid", "print_check", "text_3d", "text3d", "gif_frames", "opacity", "environment", "sun", "volume", "wall", "wall_pull", "wall_info", "part_info", "rebuild", "profile_sweep", "railing", "opening", "opening_info", "opening_edit", "room_rect", "room_preview", "rooms", "stairs", "roof", "column", "insert", "assets", "raise_walls", "project_photo", "photo_solve", "purge", "texture_project", "texture_uv", "texture_paint_new", "texture_paint_stroke", "texture_paint_status", "texture_pixels", "floorplan_build", "room_info",
     "texture_position", "texture_frame", "uv_seam", "uv_unwrap", "uv_pack", "uv_lightmap", "uv_set", "uv_transform", "uv_info",
 ];
 
@@ -549,7 +553,8 @@ pub fn vet(caller: &Caller, cmd: &mut Value) -> Result<(), String> {
     }
     if matches!(caller, Caller::Plugin) {
         if let Some(o) = cmd.as_object() {
-            if let Some(k) = o.keys().find(|k| PATH_KEYS.contains(&k.as_str()) || *k == "paths") {
+            let point_list = |k: &str, v: &Value| k == "path" && POINT_PATH_CMDS.contains(&name.as_str()) && v.is_array();
+            if let Some(k) = o.iter().find(|(k, v)| (PATH_KEYS.contains(&k.as_str()) && !point_list(k, v)) || *k == "paths").map(|(k, _)| k) {
                 return Err(format!("plugins can't pass file paths (\"{name}\" {k})"));
             }
         }
@@ -665,7 +670,7 @@ mod tests {
         for ok in ["rect", "pushpull", "move", "info", "render"] {
             assert!(permits(&c, ok), "{ok}");
         }
-        for no in ["undo", "redo", "save_text", "install_plugin", "plugin_enable", "remove_plugin", "reveal", "skins", "save_skin", "add_location", "photoreal", "video_finish", "save", "open", "import_obj", "export_obj", "new", "animate", "plugins", "made_up"] {
+        for no in ["undo", "redo", "save_text", "install_plugin", "plugin_enable", "remove_plugin", "reveal", "skins", "save_skin", "add_location", "photoreal", "video_finish", "save", "open", "import_obj", "export_obj", "new", "animate", "flipbook_export", "plugins", "made_up"] {
             assert!(!permits(&c, no), "{no}");
         }
         assert!(vet(&c, &mut json!({"cmd": "render", "out": "/tmp/x.png"})).is_err());
@@ -744,6 +749,30 @@ mod tests {
         std::fs::remove_dir_all(&base).ok();
     }
 
+    /// `railing` and `profile_sweep` take a list of points (or edge ids) as `path`: plugins can use it there, but a
+    /// path that is a string stays a file path, and no other command's `path` is let through.
+    #[test]
+    fn a_point_list_path_is_not_a_file_path_for_railing_and_profile_sweep() {
+        let plugin = Caller::Plugin;
+        let agent = Caller::Mcp(Workspace::anywhere());
+        for c in [&plugin, &agent] {
+            assert!(vet(c, &mut json!({"cmd": "railing", "path": [[0, 0, 0], [3, 0, 0]]})).is_ok());
+            assert!(vet(c, &mut json!({"cmd": "railing", "path": [1, 2, 3]})).is_ok());
+            assert!(vet(c, &mut json!({"cmd": "profile_sweep", "path": [[0, 0, 0], [0, 0, 3]], "profile": [[0, 0], [1, 0], [1, 1]]})).is_ok());
+        }
+        // a string is a file path for them still
+        assert!(vet(&plugin, &mut json!({"cmd": "railing", "path": "/etc/passwd"})).is_err());
+        assert!(vet(&plugin, &mut json!({"cmd": "profile_sweep", "path": "x.txt"})).is_err());
+        // and the point list gets no pass on any other command, nor does any other file key
+        assert!(vet(&plugin, &mut json!({"cmd": "line", "path": [[0, 0, 0], [1, 0, 0]]})).is_err());
+        assert!(vet(&plugin, &mut json!({"cmd": "railing", "path": [[0, 0, 0], [3, 0, 0]], "out": "x"})).is_err());
+        assert!(vet(&plugin, &mut json!({"cmd": "railing", "path": [[0, 0, 0], [3, 0, 0]], "paths": ["x"]})).is_err());
+        for cmd in ["save", "export_obj", "export_glb", "export_stl", "flipbook_export", "animate", "save_image", "export_pdf", "report", "blueprint"] {
+            assert!(vet(&plugin, &mut json!({"cmd": cmd, "path": "out.bin"})).is_err(), "{cmd} (string)");
+            assert!(vet(&plugin, &mut json!({"cmd": cmd, "path": [[0, 0, 0]]})).is_err(), "{cmd} (list)");
+        }
+    }
+
     /// The model-only allowlist names each command once, and exactly this set: a command added to or taken out of it
     /// is a deliberate change made here too.
     #[test]
@@ -753,12 +782,12 @@ mod tests {
             assert!(seen.insert(*c), "{c} is in MODEL twice");
         }
         let expected = "align_axes arc array assets begin_group bevel bezier cage_edit check_solid circle classify clear_guides close cloud cloud_data column component_cuts \
-            component_face_me components connected copy cut_plan cut_stock dado delete delete_view dimension dimension_auto divide door_swing drafting_status drape \
-            duplicate edge_style edit end_group environment explode explode_curve faces finish fix_model flatten flip flip_edge floorplan_build follow_me group guide \
-            hatch_pattern hatch_patterns hide info insert intersect layout_preset levels line lock make_component make_unique match_photo \
-            material lay_out_parts make_faces move offset opacity options orient_faces paint part_info parts parts_layout photo_solve pick place polygon polygons print_check project_photo purge \
-            push_pull rabbet rebuild tenon opening opening_info opening_edit \
-            pushpull raise_walls rect rename rename_tag render report resize reverse roof room_preview room_rect rooms rotate same_as room_info select_loop select_ring select_grow insert_loop inset extrude_faces merge_vertices merge_by_distance collapse_edge dissolve knife \
+            component_face_me components connected copy cut_plan cut_stock dado delete delete_view dimension deform dimension_auto divide door_swing drafting_status drape \
+            duplicate edge_style edit end_group environment explode explode_curve faces finish fix_model flatten flip flip_edge floorplan_build follow_me gif_frames group guide \
+            hatch_pattern hatch_patterns hide info insert intersect layout_preset levels line lock loft make_component make_unique match_photo \
+            material lay_out_parts make_faces move offset opacity options orient_faces paint part_info parts parts_layout photo_solve pick place polygon polygons print_check profile_sweep project_photo purge \
+            push_pull rabbet railing rebuild tenon opening opening_info opening_edit \
+            pushpull raise_walls rect rename rename_tag render report resize reverse roof round_corner room_preview room_rect rooms rotate same_as room_info select_loop select_ring select_grow insert_loop inset extrude_faces thicken joint_pushpull merge_vertices merge_by_distance collapse_edge dissolve knife \
             save_view scale section section_edit section_off section_plane set_attrs set_axes set_parent sheet_add sheet_delete sheet_dim \
             sheet_duplicate sheet_edit sheet_extend sheet_ir sheet_item_delete sheet_line sheet_offset sheet_order sheet_reattach \
             sheet_table sheet_table_paste sheet_text sheet_trim sheets sheets_info show_view slice smoove soften solid spline stairs stamp subd \

@@ -24,6 +24,8 @@ export interface PluginField {
   type?: "length" | "number" | "text" | "choice" | "check" | "file" | "region";
   /** a file field's extensions, without dots ("gif") */
   accept?: string[];
+  /** a file field's sample, shipped with the app (samples/<name>): a built-in plugin's "Use the sample" button */
+  sample?: string;
   /** a small heading shown above this field (it starts a section of the form) */
   section?: string;
   /** a "region" field's starting square on the map ({ lat, lon, size } in meters); answered the same way */
@@ -93,6 +95,7 @@ export function cleanForm(f: unknown): PluginForm {
         const lat = num(v.lat, -85, 85), lon = num(v.lon, -180, 180), size = num(v.size, 1, 100000);
         return lat == null || lon == null || size == null ? null : { lat, lon, size };
       })(),
+      sample: typeof x.sample === "string" && /^[a-z0-9][a-z0-9-]{0,40}\.[a-z0-9]{1,8}$/.test(x.sample) ? x.sample : undefined,
       accept: Array.isArray(x.accept) ? x.accept.map((a) => String(a).toLowerCase().replace(/^\./, "")).filter((a) => /^[a-z0-9]{1,8}$/.test(a)).slice(0, 10) : undefined,
     }));
   return { title: o.title == null ? undefined : cleanLabel(o.title, 120), text: str(o.text, 2000), ok: o.ok == null ? undefined : cleanLabel(o.ok, 30), fields };

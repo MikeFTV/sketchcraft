@@ -7,6 +7,7 @@ import { areaText } from "./viewport/rooms";
 import { type Sel } from "./selection";
 import type { BuildSettings, Tool } from "./Viewport";
 import { LengthInput, type Run } from "./panelkit";
+import { STAIR_RAILINGS } from "./assemblies";
 
 const BUILD_TOOLS: { id: Tool }[] = [{ id: "room" }, { id: "wall" }, { id: "wallpull" }, { id: "stairs" }, { id: "roof" }, { id: "column" }, { id: "door" }, { id: "window" }];
 
@@ -111,6 +112,16 @@ export function BuildOptions({ tool, build, setBuild, units, scene, run, compact
         <>
           <LengthInput label={t("build.f.rise")} value={build.stairRise} units={units} onChange={set("stairRise")} />
           <LengthInput label={t("build.f.width")} value={build.stairWidth} units={units} onChange={set("stairWidth")} />
+          <label className="field">
+            <span>{t("build.f.railing")}</span>
+            <select value={build.stairRailing} onChange={(e) => set("stairRailing")(e.target.value)}>
+              {STAIR_RAILINGS.map((id) => (
+                <option key={id} value={id}>
+                  {t(`stair.rail.${id}`)}
+                </option>
+              ))}
+            </select>
+          </label>
         </>
       )}
       {tool === "roof" && (

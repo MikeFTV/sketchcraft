@@ -188,6 +188,8 @@ impl Command {
                 | Command::TimelineFrames { .. }
                 | Command::VideoFrame { .. }
                 | Command::VideoFinish { .. }
+                | Command::GifFrames { .. }
+                | Command::FlipbookExport { .. }
                 | Command::ExportDwg { .. }
                 | Command::ExportDxf { .. }
                 | Command::ExportPdf { .. }
@@ -1265,23 +1267,23 @@ impl Engine {
         match cmd {
             c @ (
                 Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Polygons { .. } | Command::Line { .. } |
-                Command::Circle { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } |
+                Command::Circle { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } | Command::Loft(_) |
                 Command::Pushpull { .. } | Command::Move { .. } | Command::Rotate { .. } | Command::Scale { .. } |
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }
             ) => self.run_draw(c),
             c @ (
-                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } | Command::ExtrudeFaces { .. } |
+                Command::Weld { .. } | Command::ExplodeCurve { .. } | Command::OrientFaces { .. } | Command::InsertLoop { .. } | Command::Inset { .. } | Command::ExtrudeFaces { .. } | Command::Thicken { .. } | Command::JointPushpull { .. } |
                 Command::MergeVertices { .. } | Command::MergeByDistance { .. } | Command::CollapseEdge { .. } | Command::Dissolve { .. } | Command::Knife { .. } |
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
-                Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } |
-                Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
+                Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } | Command::RoundCorner { .. } |
+                Command::Deform(..) | Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
                 Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. }
             ) => self.run_shape(c),
             c @ (
                 Command::RaiseWalls { .. } | Command::DoorSwing { .. } | Command::TerrainFromContours { .. } |
                 Command::TerrainGrid { .. } | Command::Smoove { .. } | Command::Stamp { .. } |
                 Command::Drape { .. } | Command::Wall { .. } | Command::Stairs { .. } | Command::FloorplanBuild { .. } | Command::RoomInfo { .. } | Command::Roof { .. } |
-                Command::Column { .. } | Command::Insert { .. } | Command::Assets { .. } |
+                Command::Column { .. } | Command::Insert { .. } | Command::Assets { .. } | Command::ProfileSweep { .. } | Command::Railing { .. } |
                 Command::WallPull { .. } | Command::WallInfo { .. } | Command::PartInfo { .. } | Command::Rebuild { .. } |
                 Command::Opening { .. } | Command::OpeningInfo { .. } | Command::OpeningEdit { .. } |
                 Command::RoomRect { .. } | Command::RoomPreview { .. } | Command::Rooms
@@ -1345,7 +1347,7 @@ impl Engine {
             c @ (
                 Command::Animate { .. } | Command::Blueprint { .. } | Command::Levels { .. } |
                 Command::Timeline { .. } | Command::TimelineFrames { .. } | Command::VideoFrame { .. } |
-                Command::VideoFinish { .. }
+                Command::VideoFinish { .. } | Command::GifFrames { .. } | Command::FlipbookExport { .. }
             ) => self.run_media(c),
             c @ (
                 Command::Sheets { .. } | Command::ExportSheets { .. } | Command::SheetAdd { .. } | Command::SheetEdit { .. } |

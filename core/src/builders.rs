@@ -102,13 +102,18 @@ impl Model {
     /// treads `tread` deep, `width` wide. Climbs along `direction` (degrees
     /// from +X) starting at `at`.
     pub fn stairs(&mut self, at: DVec3, direction: f64, width: f64, rise: f64, tread: f64) -> Result<(Id, usize)> {
+        self.stairs_n(at, direction, width, rise, tread, 0)
+    }
+
+    /// `stairs` with `steps` steps (0: as many as the rise needs).
+    pub fn stairs_n(&mut self, at: DVec3, direction: f64, width: f64, rise: f64, tread: f64, steps: usize) -> Result<(Id, usize)> {
         if width <= 0.0 || rise <= 0.0 || tread <= 0.0 {
             bail!("width, rise and tread must be positive");
         }
-        if rise / 0.19 > 500.0 {
+        if rise / 0.19 > 500.0 || steps > 500 {
             bail!("that stair has more than 500 steps (rise {rise} m): a stair climbs up to 95 m");
         }
-        let n = (rise / 0.19).ceil().max(1.0) as usize;
+        let n = if steps > 0 { steps } else { (rise / 0.19).ceil().max(1.0) as usize };
         let r = rise / n as f64;
         let t = DMat4::from_translation(at) * DMat4::from_rotation_z(direction.to_radians());
         // profile in the local XZ plane (y = 0): risers and treads, solid underneath

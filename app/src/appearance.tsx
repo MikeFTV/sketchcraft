@@ -387,6 +387,7 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
         <span>{tr("appearance.ws.nav")}</span>
         <select className="units-select" value={ws.showLeft ? ws.leftTab : "off"} onChange={(e) => (e.target.value === "off" ? onChange({ showLeft: false }) : onChange({ showLeft: true, leftTab: e.target.value as Workspace["leftTab"] }))}>
           {ws.id === "layout" && <option value="pages">{tr("appearance.ws.nav.pages")}</option>}
+          {ws.id === "arch" && <option value="floors">{tr("appearance.ws.nav.floors")}</option>}
           <option value="outliner">{tr("appearance.ws.nav.outliner")}</option>
           {ws.id !== "layout" && <option value="library">{tr("appearance.ws.nav.library")}</option>}
           <option value="views">{tr("appearance.ws.nav.views")}</option>

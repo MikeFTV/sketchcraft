@@ -165,18 +165,23 @@
   top: 14px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 70%;
+  /* above the toolbars, panels, splitters and the toolbar's own popups (z 5 to 70), which a toast used to sit under
+     (#397: an error drawn behind the tool rail on Windows); a message is a whole sentence, so it wraps, never clips */
+  z-index: 80;
+  width: max-content;
+  max-width: min(70%, 640px);
   padding: 8px 14px;
   border-radius: 10px;
   background: #1d1e24;
   color: $white;
   box-shadow: var(--shadow);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 
   &.bad {
     background: #c62a2f;
+    cursor: pointer;
   }
 
   // "Plugin X changed 3 things  Undo"
@@ -206,6 +211,28 @@
 
   .view-toggles {
     display: contents;
+  }
+}
+
+/* the Vertical layout's view bar sits at the bottom between the tool strip and the Value box (_workspaces.scss), a
+   narrower space, so it folds sooner there */
+@container (max-width: 1100px) {
+  @media (pointer: fine) {
+    .app.dock-left:not(.web-layout) .views {
+      flex-wrap: nowrap;
+
+      .views-more {
+        display: block;
+      }
+
+      &:not(.more) .view-toggles {
+        display: none;
+      }
+
+      &.more {
+        flex-wrap: wrap;
+      }
+    }
   }
 }
 
@@ -251,6 +278,63 @@
 @media (max-width: 700px) {
   .tool-settings {
     display: none;
+  }
+}
+
+// Tools > Loft…: the profiles and rails picked, and the settings, over the right of the view (#27)
+.loft-panel {
+  position: absolute;
+  top: calc(var(--below-views, 66px) - 2px);
+  right: 12px;
+  z-index: 7;
+  width: min(280px, calc(100% - 24px));
+  max-height: calc(100% - 90px);
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel, #fff);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  font-size: 12px;
+  .loft-title {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .loft-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .loft-list {
+    list-style: none;
+    margin: 4px 0;
+    padding: 0;
+  }
+  .loft-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 2px 0;
+    .loft-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .loft-start {
+      width: 52px;
+    }
+  }
+  .loft-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .field {
+    margin: 4px 0;
   }
 }
 

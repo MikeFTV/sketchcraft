@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { Reply, Scene } from "../engine";
 import { describe, isDim, isShape, isTable, isText, paperItems, type Align, type Border, type PaperItem, type TableItem } from "./items";
 import { useLocale } from "../locale";
+import { TagStyles } from "../tagstyles";
 import { opacityOf, paperId, PAPERS, parseScale, percentOf, scaleText, STANDARD_VIEWS, viewArgs, viewName, viewportsOf, type SheetInfo, type ViewportItem } from "./pages";
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
@@ -338,6 +339,9 @@ function PageInspector({ s, scene, run }: { s: SheetInfo; scene: Scene; run: Run
       <div className="kv">
         <Field label={tr("paper.insp.project")} value={fields.project ?? ""} placeholder={tr("paper.insp.projectPh")} hint={tr("paper.insp.projectHint")} onCommit={(t) => setField("project", t)} />
         <Field label={tr("paper.insp.notes")} value={fields.notes ?? ""} multiline placeholder={tr("paper.insp.notesPh")} hint={tr("paper.insp.notesHint")} onCommit={(t) => setField("notes", t)} />
+      </div>
+      <div className="section-title sub">{tr("paper.insp.look")}</div>
+      <div className="kv">
         <span>{tr("paper.insp.blueprint")}</span>
         <label className="field check">
           <input type="checkbox" checked={fields.blueprint === "true"} onChange={(e) => setField("blueprint", e.target.checked ? "true" : "")} />
@@ -379,5 +383,14 @@ export function LayoutInspector({ page, viewport, item, scene, run, setViewport,
   const v = viewportsOf(page).find((x) => x.id === viewport);
   const it = item != null ? paperItems(page).find((x) => x.id === item) : undefined;
   if (!v && it) return <ItemInspector key={it.id} it={it} run={run} onDone={() => setItem?.(null)} />;
-  return v ? <ViewportInspector key={v.id} v={v} scene={scene} run={run} onDone={() => setViewport(null)} /> : <PageInspector s={page} scene={scene} run={run} />;
+  return (
+    <>
+      {v ? <ViewportInspector key={v.id} v={v} scene={scene} run={run} onDone={() => setViewport(null)} /> : <PageInspector s={page} scene={scene} run={run} />}
+      <details className="section model-paint layout-lines">
+        <summary className="section-title">{tr("paper.insp.lineStyles")}</summary>
+        <p className="hint-text">{tr("paper.insp.lineStylesHint")}</p>
+        <TagStyles scene={scene} run={run} hatches={false} />
+      </details>
+    </>
+  );
 }

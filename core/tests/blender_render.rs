@@ -85,7 +85,9 @@ fn a_given_blender_that_isnt_there_is_not_found() {
     assert_eq!(r["found"], false);
     let r = e.exec_json(&json!({"cmd":"render_blender","blender":"/no/such/blender"}).to_string());
     assert_eq!(r["ok"], false);
-    assert!(r["error"].as_str().unwrap().contains("blender.org"), "{r}");
+    // a path that was given but holds no Blender says so, with the path, rather than "install Blender"
+    let err = r["error"].as_str().unwrap();
+    assert!(err.contains("/no/such/blender") && err.contains("There's no Blender"), "{r}");
 }
 
 #[test]

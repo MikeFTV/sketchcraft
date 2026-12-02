@@ -50,7 +50,8 @@ export function AxisGizmo({
     const place = () => {
       const h = host.getBoundingClientRect();
       const v = views?.getBoundingClientRect();
-      const floats = !!v && v.bottom > h.top && v.top < h.bottom;
+      // a bar along the bottom of the model (the Vertical layout) is not above the gizmo
+      const floats = !!v && v.bottom > h.top && v.top < h.top + h.height / 2;
       host.style.setProperty("--below-views", `${Math.round(floats ? Math.max(10, v!.bottom - h.top + 8) : 10)}px`);
     };
     place();
