@@ -18,6 +18,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod ai;
+mod export_uri;
 #[cfg(desktop)]
 mod handoff;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -443,6 +444,10 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init());
+    // Android: writing into a document the system file picker chose goes through the fs plugin's content resolver, driven
+    // from export_uri.rs only; no capability gives the page any fs permission (#418)
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init());
     // signed self-updates from GitHub Releases (see app/src/updater.tsx), computers only: phones update
     // through their store or a new APK
     // (and only newer than this copy, from the matching release: see release_files_ok)
@@ -450,7 +455,13 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().default_version_comparator(|current, release| release.version > current && release_files_ok(&release)).build());
     builder
         .manage(OpenQueue::default())
+        .manage(export_uri::Staged::default())
         .setup(move |app| {
+            // exports an earlier run staged and never delivered
+            #[cfg(mobile)]
+            if let Ok(cache) = app.path().app_cache_dir() {
+                export_uri::sweep(&cache);
+            }
             // Windows and Linux hand the double-clicked file over as an argument (macOS sends an Opened event, below)
             #[cfg(desktop)]
             if let Some(p) = model_arg(std::env::args()) {
@@ -486,7 +497,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status])
+        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, export_uri::export_stage, export_uri::export_discard, export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {
