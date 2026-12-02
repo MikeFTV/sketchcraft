@@ -7,6 +7,12 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Import a .sketchcraft model into the open one.** **File › Import…** now takes a .sketchcraft file, and so does
+  dropping one on the window (desktop and the browser build). The model comes in as one component named after the file,
+  with its groups, nested components, materials (textures too) and tags; a material with the same name as one already in
+  your model keeps your model's. It is placed at the origin, selected so Move works at once, and is one Undo. No more
+  exporting to OBJ first. Thanks to acitd for the request. (#443)
+
 - **Live link.** **File › Live link…** keeps an exported copy of the model (FBX or glTF) up to date for D5 Render,
   Twinmotion, Lumion or Blender: a moment after you stop changing the model it is exported again to the same file, written
   whole so the renderer never reads half of it. A badge shows when it last updated and turns it off. Big models wait
@@ -24,6 +30,10 @@ What changed in each SketchCraft release, newest first. The format follows
   button and label drew blank, because the interface used only system fonts and there were none. Inter, already shipped
   for the Layout paper, is now the last font in every stack, so it is used only when no system font is found and nothing
   changes anywhere else. Thanks to batoceragaming for the report. (#442)
+- **Faces with holes export without T-junctions.** A face with two or more holes could be cut so that a triangle edge ran
+  across the gap between the holes with the holes' corners sitting on it, leaving the OBJ, glTF and other meshes not
+  watertight along that line. Every vertex of a face is now an endpoint of the triangle edges it lies on (the same
+  goes for points on a straight run of the outline), so hole sides are real edges. Thanks to pietervanstee. (#430)
 - **SketchUp import: glass, gravel and siding.** SketchUp paints a face on its front and on its back; the importer
   read only the front. A face painted only on its back (the shed's gravel ground) now wears that, and one painted both
   ways (siding outside, plywood inside) wears the side that faces away from the middle of its part, so walls no longer

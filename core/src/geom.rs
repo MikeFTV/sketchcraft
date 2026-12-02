@@ -101,10 +101,92 @@ pub fn triangulate(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec
         Ok(Ok(i)) => i,
         _ => return Vec::new(),
     };
-    idx.chunks_exact(3)
+    let tris: Vec<[DVec3; 3]> = idx
+        .chunks_exact(3)
         .map(|t| {
             let (a, b, c) = (all[t[0]], all[t[1]], all[t[2]]);
             if (b - a).cross(c - a).dot(n) < 0.0 { [a, c, b] } else { [a, b, c] }
         })
-        .collect()
+        .collect();
+    // earcut bridges holes and drops collinear points without caring that a bridge edge can pass straight through other
+    // vertices of the same face: those would be T-junctions, so only a face with holes or a flat ring point needs the pass
+    if holes.is_empty() && !has_flat_vertex(outer) {
+        return tris;
+    }
+    split_t_junctions(tris, &all, u)
+}
+
+fn has_flat_vertex(ring: &[DVec3]) -> bool {
+    let k = ring.len();
+    (0..k).any(|i| {
+        let (p, q, r) = (ring[(i + k - 1) % k], ring[i], ring[(i + 1) % k]);
+        (q - p).cross(r - q).length_squared() <= 1e-14 * (q - p).length_squared().max(1e-30) * (r - q).length_squared().max(1e-30)
+            && (q - p).dot(r - q) > 0.0
+    })
+}
+
+/// Make every vertex of the face that lies inside a triangle edge an endpoint of it: the triangle is cut into a fan
+/// from its opposite corner, so neighbouring triangles (and the neighbouring face) meet edge to edge.
+fn split_t_junctions(tris: Vec<[DVec3; 3]>, all: &[DVec3], u: DVec3) -> Vec<[DVec3; 3]> {
+    const EPS: f64 = 1e-7;
+    let mut pts: Vec<(f64, DVec3)> = all.iter().map(|p| (p.dot(u), *p)).collect();
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // vertices strictly inside segment a-b, ordered from a to b
+    let on_edge = |a: DVec3, b: DVec3| -> Vec<DVec3> {
+        let ab = b - a;
+        let len2 = ab.length_squared();
+        if len2 < EPS * EPS {
+            return Vec::new();
+        }
+        let (ka, kb) = (a.dot(u), b.dot(u));
+        let (lo, hi) = (ka.min(kb) - EPS, ka.max(kb) + EPS);
+        let start = pts.partition_point(|q| q.0 < lo);
+        let len = len2.sqrt();
+        let mut hits: Vec<(f64, DVec3)> = Vec::new();
+        for &(k, p) in &pts[start..] {
+            if k > hi {
+                break;
+            }
+            let t = (p - a).dot(ab) / len2;
+            if t * len <= EPS || (1.0 - t) * len <= EPS || (a + ab * t).distance(p) >= EPS {
+                continue;
+            }
+            if hits.iter().all(|h| h.1.distance(p) >= EPS) {
+                hits.push((t, p));
+            }
+        }
+        hits.sort_by(|x, y| x.0.total_cmp(&y.0));
+        hits.into_iter().map(|h| h.1).collect()
+    };
+    let mut out: Vec<[DVec3; 3]> = Vec::with_capacity(tris.len() + 8);
+    let mut work = tris;
+    work.reverse();
+    let mut guard = work.len() * 8 + 64;
+    while let Some(t) = work.pop() {
+        let mut split = None;
+        if guard > 0 {
+            for e in 0..3 {
+                let (a, b, c) = (t[e], t[(e + 1) % 3], t[(e + 2) % 3]);
+                let hits = on_edge(a, b);
+                if !hits.is_empty() {
+                    split = Some((a, b, c, hits));
+                    break;
+                }
+            }
+        }
+        match split {
+            None => out.push(t),
+            Some((a, b, c, hits)) => {
+                guard -= 1;
+                let mut chain = vec![a];
+                chain.extend(hits);
+                chain.push(b);
+                // pushed in reverse so they are revisited in order (the new c-edges may pass through vertices too)
+                for w in chain.windows(2).rev() {
+                    work.push([w[0], w[1], c]);
+                }
+            }
+        }
+    }
+    out
 }
