@@ -13,6 +13,11 @@ What changed in each SketchCraft release, newest first. The format follows
   longer between exports. D5 publishes no open LiveSync protocol, so you use D5's own model update to pick the file up and
   keep your material assignments; names stay the same on every export. Thanks to iconixgroups for the request. (#299)
 
+### Fixed
+- **Android: Save, Save As and exports write where you choose.** The file picker offers every folder the system file
+  manager does (it was stuck on Downloads), and the model, images, PDF, OBJ, STL, GLB, DXF and the other exports are
+  written there. (#418)
+
 ## [0.3.14] - 2026-12-01
 
 No extension tax: what used to need a paid extension is built in. Round corners, bend and taper, thicken, loft,

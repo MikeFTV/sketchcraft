@@ -2935,4 +2935,5 @@ export default {
   "livelink.error": "Impossibile aggiornare: {error}",
   "livelink.big": "Modello grande: il file viene aggiornato {seconds} s dopo l'ultima modifica.",
   "livelink.d5": "In D5 Render importa questo file una volta, poi usa il suo aggiornamento del modello quando SketchCraft dice che il file è aggiornato. Tieni il file nello stesso posto.",
+  "files.androidSaveFailed": "Impossibile scrivere il file nel punto scelto ({error}). Prova Salva con nome e scegli un'altra cartella.",
 };

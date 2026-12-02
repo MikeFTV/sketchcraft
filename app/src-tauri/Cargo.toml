@@ -28,6 +28,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
 
+# Android: the fs plugin can open a content:// document the person picked in Save (#418); used from src/export_uri.rs only
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-fs = "2"
+
 # self-update is for computers; a phone gets a new APK or store update
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

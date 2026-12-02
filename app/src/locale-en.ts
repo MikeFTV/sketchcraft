@@ -2934,4 +2934,5 @@ export default {
   "livelink.error": "Could not update: {error}",
   "livelink.big": "Big model: the file is updated {seconds} s after you stop changing it.",
   "livelink.d5": "In D5 Render, import this file once, then use its model update when SketchCraft says it has updated. Keep the file in the same place.",
+  "files.androidSaveFailed": "Could not write the file to the place you chose ({error}). Try Save As and pick another folder.",
 };

@@ -2935,4 +2935,5 @@ export default {
   "livelink.error": "更新できませんでした: {error}",
   "livelink.big": "大きなモデル: 最後の変更から {seconds} 秒後にファイルを更新します。",
   "livelink.d5": "D5 Render ではこのファイルを一度インポートし、SketchCraft が更新したと知らせたら D5 のモデル更新を使ってください。ファイルは同じ場所に置いてください。",
+  "files.androidSaveFailed": "選んだ場所にファイルを書き込めませんでした ({error})。「名前を付けて保存」で別のフォルダを選んでください。",
 };

@@ -2935,4 +2935,5 @@ export default {
   "livelink.error": "Aktualisierung fehlgeschlagen: {error}",
   "livelink.big": "Großes Modell: Die Datei wird {seconds} s nach Ihrer letzten Änderung aktualisiert.",
   "livelink.d5": "Importieren Sie die Datei einmal in D5 Render und nutzen Sie dann dessen Modellaktualisierung, wenn SketchCraft meldet, dass die Datei aktualisiert wurde. Lassen Sie die Datei am selben Ort.",
+  "files.androidSaveFailed": "Die Datei konnte nicht an den gewählten Ort geschrieben werden ({error}). Versuche „Speichern unter“ mit einem anderen Ordner.",
 };
