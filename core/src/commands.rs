@@ -1325,7 +1325,7 @@ impl Engine {
             ) => self.run_sections(c),
             c @ (Command::CutStock { .. } | Command::CutPlan { .. } | Command::ExportCutDiagrams { .. } | Command::ExportCutLabels { .. } | Command::ExportCnc { .. } | Command::Dado { .. } | Command::Rabbet { .. } | Command::Tenon { .. }) => self.run_woodworker(c),
             c @ (
-                Command::Guide { .. } | Command::Dimension { .. } | Command::Text { .. } | Command::Units { .. } |
+                Command::Guide { .. } | Command::Dimension { .. } | Command::DimensionEdit { .. } | Command::Text { .. } | Command::Units { .. } |
                 Command::ClearGuides { .. } | Command::ShowView { .. } | Command::SaveView { .. } |
                 Command::MatchPhoto { .. } | Command::DeleteView { .. } | Command::Parts { .. } | Command::PartsLayout { .. } | Command::LayOutParts { .. } |
                 Command::Info { .. } | Command::ProjectPhoto { .. } | Command::PhotoSolve { .. } |

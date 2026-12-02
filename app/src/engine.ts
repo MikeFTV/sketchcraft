@@ -125,7 +125,7 @@ export interface SavedView {
 }
 
 export type Annotation =
-  | { kind: "dimension"; id: number; a: Vec3; b: Vec3; offset: Vec3 }
+  | { kind: "dimension"; id: number; a: Vec3; b: Vec3; offset: Vec3; /** the plane's normal, when it has one (#445) */ plane?: Vec3; /** extension lines: stop this far short of the points, run this far past the line (metres) */ gap?: number; over?: number }
   | { kind: "text"; id: number; at: Vec3; text: string; leader: Vec3 | null }
   | { kind: "swing"; id: number; hinge: Vec3; from: Vec3; to: Vec3 };
 

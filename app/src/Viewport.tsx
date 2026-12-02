@@ -35,6 +35,7 @@ import { CageBar } from "./cagebar";
 import { guide, type Guide } from "./guide";
 import { Icons } from "./icons";
 import { snapLabel } from "./snaplabel";
+import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
@@ -243,6 +244,9 @@ export default function Viewport(props: Props) {
   if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftApi: props.api });
 
   // ---------------------------------------------------------------- setup
+  // a dimension picked or let go: its label shows it
+  useEffect(() => subscribeDimension(() => syncLabels()), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const el = host.current!;
     // alpha: a matched photo can show through behind the model
@@ -809,6 +813,16 @@ export default function Viewport(props: Props) {
         el.className = spec.live ? "label live" : "label";
         const span = document.createElement("span");
         el.appendChild(span);
+        if (spec.dim && spec.id != null) {
+          // a click on a dimension's number picks it: Entity Info shows its offset, extension lines and plane (#445)
+          const did = spec.id;
+          span.style.cursor = "pointer";
+          span.onclick = (e) => {
+            e.stopPropagation();
+            live.current.setSel(EMPTY);
+            pickDimension(did);
+          };
+        }
         if (spec.id != null) {
           const x = document.createElement("button");
           x.textContent = "×";
@@ -828,6 +842,7 @@ export default function Viewport(props: Props) {
       const words = cleanLabel(spec.text, MAX_LABEL_CHARS);
       const span = el.firstChild as HTMLSpanElement;
       span.textContent = words.length < MAX_LABEL_CHARS ? words : `${words.slice(0, MAX_LABEL_CHARS - 1)}…`;
+      el.classList.toggle("picked", spec.dim === true && spec.id === pickedDimension());
       span.title = words.length >= MAX_LABEL_CHARS || span.textContent !== spec.text ? cleanLabel(spec.text, 2000) : "";
     }
   }
@@ -855,15 +870,18 @@ export default function Viewport(props: Props) {
   }
 
   /** Dimension lines (extension lines, dimension line, ticks) as line segments. */
-  function dimSegments(a: THREE.Vector3, b: THREE.Vector3, off: THREE.Vector3): number[] {
+  function dimSegments(a: THREE.Vector3, b: THREE.Vector3, off: THREE.Vector3, gap?: number, over?: number): number[] {
     const a2 = a.clone().add(off);
     const b2 = b.clone().add(off);
     const out: number[] = [];
     const seg = (p: THREE.Vector3, q: THREE.Vector3) => out.push(p.x, p.y, p.z, q.x, q.y, q.z);
     if (off.length() > 1e-6) {
       const o = off.clone().normalize();
-      seg(a.clone().addScaledVector(o, Math.min(0.1, off.length() * 0.2)), a2.clone().addScaledVector(o, 0.12));
-      seg(b.clone().addScaledVector(o, Math.min(0.1, off.length() * 0.2)), b2.clone().addScaledVector(o, 0.12));
+      // the extension lines stop short by `gap` and run `over` past the dimension line (their own lengths, #445, else the defaults)
+      const g = gap ?? Math.min(0.1, off.length() * 0.2);
+      const v = over ?? 0.12;
+      seg(a.clone().addScaledVector(o, g), a2.clone().addScaledVector(o, v));
+      seg(b.clone().addScaledVector(o, g), b2.clone().addScaledVector(o, v));
     }
     seg(a2, b2);
     // architectural ticks
@@ -894,7 +912,7 @@ export default function Viewport(props: Props) {
     if (!s) return [];
     return s.annotations.filter(noteShown).flatMap((an) =>
       an.kind === "dimension"
-        ? [{ key: `a${an.id}`, id: an.id, p: V(an.a).add(V(an.b)).multiplyScalar(0.5).add(V(an.offset)), text: fmt(V(an.a).distanceTo(V(an.b))) }]
+        ? [{ key: `a${an.id}`, id: an.id, dim: true, p: V(an.a).add(V(an.b)).multiplyScalar(0.5).add(V(an.offset)), text: fmt(V(an.a).distanceTo(V(an.b))) }]
         : an.kind === "text"
           ? [{ key: `a${an.id}`, id: an.id, p: V(an.at), text: an.text }]
           : [] // door swings are drawn, not labeled
@@ -983,7 +1001,7 @@ export default function Viewport(props: Props) {
   function addAnnotationLines(T: NonNullable<typeof t.current>, s: Scene) {
     const ann: number[] = [];
     for (const an of s.annotations.filter(noteShown)) {
-      if (an.kind === "dimension") ann.push(...dimSegments(V(an.a), V(an.b), V(an.offset)));
+      if (an.kind === "dimension") ann.push(...dimSegments(V(an.a), V(an.b), V(an.offset), an.gap, an.over));
       else if (an.kind === "swing") {
         // the open leaf and the arc its edge sweeps
         const h = V(an.hinge), a = V(an.from).sub(h), b = V(an.to).sub(h);
@@ -3631,18 +3649,37 @@ export default function Viewport(props: Props) {
         setLive([{ p: op.a.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(op.a)) }]);
         return;
       }
-      // pull the dimension out, in the plane of the measured line that faces you
+      // pull the dimension out. It lies in the plane of the face under the cursor (like On Face), or the plane an arrow
+      // key locked (that axis is the plane's normal); else, as before, the plane of the measured line that faces you.
       const u = op.b.clone().sub(op.a).normalize();
       const view = new THREE.Vector3();
       T.camera.getWorldDirection(view);
-      const n = u.clone().cross(view).cross(u).normalize();
+      let n = u.clone().cross(view).cross(u).normalize();
+      let why = "dimView";
+      let plane: THREE.Vector3 | null = null;
+      const face = infer(E, e, {}).face;
+      const want = lock != null ? AXES[lock].clone() : face ? V(face.normal) : null;
+      if (want) {
+        // a plane the line leaves is tilted to contain it
+        const tilted = want.clone().addScaledVector(u, -want.dot(u));
+        const r = ray(e);
+        if (tilted.length() > 0.05 && Math.abs(r.direction.dot(tilted.normalize())) > 0.05) {
+          n = tilted;
+          plane = want.normalize();
+          why = lock != null ? "dimAxis" : "dimFace";
+        }
+      }
       const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n.lengthSq() > 0.5 ? n : UP, op.a), new THREE.Vector3());
       if (!q) return;
       const d = q.clone().sub(op.a);
       op.off = d.sub(u.clone().multiplyScalar(d.dot(u)));
+      op.n = plane;
       const segs = dimSegments(op.a, op.b, op.off);
       for (let i = 0; i < segs.length; i += 6) T.preview.add(polyline([V(segs.slice(i, i + 3)), V(segs.slice(i + 3, i + 6))], 0x33384d));
-      setLive([{ p: op.a.clone().add(op.b).multiplyScalar(0.5).add(op.off), text: fmt(op.a.distanceTo(op.b)) }]);
+      const mid = op.a.clone().add(op.b).multiplyScalar(0.5).add(op.off);
+      setLive([{ p: mid, text: fmt(op.a.distanceTo(op.b)) }]);
+      // which plane it is in
+      setHint({ ...toScreen2(mid), label: tl(`vp.hint.${why}`).replace("{axis}", () => String(lock != null ? tl(`vp.axis.${["red", "green", "blue"][lock]}`) : "")), kind: plane ? "face" : "ground" });
       L.onMeasure(tl("vp.m.dimension"), fmt(op.a.distanceTo(op.b)));
       return;
     };
@@ -4399,7 +4436,10 @@ export default function Viewport(props: Props) {
       if (op?.t === "arc") {
         if (!op.b) {
           const sn = infer(E, e, { anchor: op.a, lock: st.current.lock });
-          if (sn.p.distanceTo(op.a) > 1e-4) op.b = sn.p;
+          if (sn.p.distanceTo(op.a) > 1e-4) {
+            op.b = sn.p;
+            st.current.lock = null; // a lock for drawing the line is not the dimension's plane
+          }
           return;
         }
         return void (await commitArc());
@@ -4576,7 +4616,7 @@ export default function Viewport(props: Props) {
         }
         st.current.op = null;
         clearPreview();
-        await run({ cmd: "dimension", from: arr(op.a), to: arr(op.b), offset: arr(op.off) });
+        await run({ cmd: "dimension", from: arr(op.a), to: arr(op.b), offset: arr(op.off), ...(op.n ? { plane: arr(op.n) } : {}) });
         return;
       }
       const sn = infer(E, e, {});
@@ -4584,10 +4624,11 @@ export default function Viewport(props: Props) {
       const he = sn.kind === "on-edge" ? pickEdge(e) : null;
       const ed = he != null ? sceneNow().edgeList.find((x) => x.id === he) : undefined;
       if (ed) {
-        st.current.op = { t: "dim", a: V(ed.a), b: V(ed.b), off: new THREE.Vector3(), cur: sn.p };
+        st.current.lock = null;
+        st.current.op = { t: "dim", a: V(ed.a), b: V(ed.b), off: new THREE.Vector3(), n: null, cur: sn.p };
         return;
       }
-      st.current.op = { t: "dim", a: sn.p, b: null, off: new THREE.Vector3(), cur: sn.p };
+      st.current.op = { t: "dim", a: sn.p, b: null, off: new THREE.Vector3(), n: null, cur: sn.p };
       return;
     };
     const downText = async ({ e, E, op }: DownArgs) => {
@@ -5293,6 +5334,7 @@ export default function Viewport(props: Props) {
       }
       if (e.key === "Escape") {
         if (st.current.op) cancel();
+        else if (pickedDimension() != null) pickDimension(null);
         else if (live.current.tool === "place" || live.current.tool === "door" || live.current.tool === "window") live.current.setTool("select");
         else if (selIds(live.current.sel).length) live.current.setSel(EMPTY); // inside a group, the first Esc only clears the pick
         else if (live.current.scene?.editing != null || live.current.scene?.activeGroup != null) live.current.run({ cmd: "close" });

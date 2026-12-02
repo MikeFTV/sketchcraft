@@ -7,6 +7,14 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Face-aligned, editable dimensions.** With the Dimension tool, once the line is measured, the dimension now lies in
+  the plane of the face under the cursor (like On Face when drawing lines), and the hint says which plane it is in; the
+  arrow keys lock it to a plane square to the red, green or blue axis. Without a face it behaves as before. Click a
+  dimension's number to pick it: Entity Info then shows its offset, the gap and overshoot of its extension lines, and
+  its plane (automatic, an axis, or the face's), and each change is one Undo step. A dimension that holds a plane or
+  its own extension lengths is saved as format 2 (`dim_plane`); older files open unchanged. Dragging the dimension line
+  to change the offset is not in yet. Thanks to acitd for the request. (#445)
+
 - **Live link.** **File › Live link…** keeps an exported copy of the model (FBX or glTF) up to date for D5 Render,
   Twinmotion, Lumion or Blender: a moment after you stop changing the model it is exported again to the same file, written
   whole so the renderer never reads half of it. A badge shows when it last updated and turns it off. Big models wait

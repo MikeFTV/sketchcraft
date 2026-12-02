@@ -24,6 +24,12 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: auto;
+
+  /* the dimension picked for editing (#445) */
+  &.picked {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft, rgba(62, 99, 221, 0.25));
+  }
   box-shadow: 0 1px 2px rgba(20, 22, 40, 0.08);
 
   /* a long note from a file stays a label, not a bar across the view (the whole text is in its tip) */

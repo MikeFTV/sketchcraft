@@ -315,6 +315,17 @@ pub enum Annotation {
         offset: DVec3,
         #[serde(default, skip_serializing_if = "both_free")]
         anchors: Box<[Option<crate::drafting::Anchor>; 2]>,
+        /// The dimension's plane, as its normal (#445): the offset lies in the plane through `a` and `b` with this
+        /// normal. A face's normal makes a dimension that lies in that face. None (every file before this) keeps
+        /// whatever direction `offset` already has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plane: Option<DVec3>,
+        /// How far the extension lines stop short of the measured points, in metres (None: the default).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gap: Option<f64>,
+        /// How far the extension lines run past the dimension line, in metres (None: the default).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        over: Option<f64>,
     },
     Text { id: Id, at: DVec3, text: String, #[serde(default)] leader: Option<DVec3> },
     /// A door's swing on plan: the leaf turns about `hinge` from closed
@@ -329,7 +340,12 @@ fn both_free(a: &[Option<crate::drafting::Anchor>; 2]) -> bool {
 impl Annotation {
     /// A dimension between two fixed points (no anchors).
     pub fn dimension(id: Id, a: DVec3, b: DVec3, offset: DVec3) -> Annotation {
-        Annotation::Dimension { id, a, b, offset, anchors: Box::new([None, None]) }
+        Annotation::Dimension { id, a, b, offset, anchors: Box::new([None, None]), plane: None, gap: None, over: None }
+    }
+
+    /// Does this dimension carry a plane or its own extension-line lengths (#445)? Older builds would drop them.
+    pub fn has_dim_style(&self) -> bool {
+        matches!(self, Annotation::Dimension { plane, gap, over, .. } if plane.is_some() || gap.is_some() || over.is_some())
     }
 
     /// Is this a dimension with at least one end attached to geometry?
@@ -3345,7 +3361,7 @@ impl Model {
         }
         for a in &self.annotations {
             let ok = match a {
-                Annotation::Dimension { a, b, offset, .. } => sane3(*a) && sane3(*b) && sane3(*offset),
+                Annotation::Dimension { a, b, offset, plane, gap, over, .. } => sane3(*a) && sane3(*b) && sane3(*offset) && plane.map_or(true, sane3) && [gap, over].iter().all(|v| v.map_or(true, |x| x.is_finite() && (0.0..=1e4).contains(&x))),
                 Annotation::Text { at, leader, .. } => sane3(*at) && leader.is_none_or(sane3),
                 Annotation::Swing { hinge, from, to, .. } => sane3(*hinge) && sane3(*from) && sane3(*to),
             };
