@@ -427,7 +427,20 @@ pub enum Command {
     /// Display units: m, cm, mm, ft (feet-inches) or in. Geometry stays in meters.
     Units { units: String },
     /// A dimension from `from` to `to`, drawn `offset` away (e.g. [0,-1,0] = 1 m toward the street).
-    Dimension { from: [f64; 3], to: [f64; 3], #[serde(default)] offset: [f64; 3] },
+    /// `plane` (a normal, e.g. a face's) puts it in that plane, `offset` still says how far; `gap` and `over` are the
+    /// extension lines' gap from the points and run past the dimension line (metres).
+    Dimension {
+        from: [f64; 3], to: [f64; 3], #[serde(default)] offset: [f64; 3],
+        #[serde(default)] plane: Option<[f64; 3]>, #[serde(default)] gap: Option<f64>, #[serde(default)] over: Option<f64>,
+    },
+    /// Change a model dimension after it is made (#445): `offset` is how far the dimension line sits from the measured
+    /// points (metres; negative flips it to the other side), `plane` is "x", "y" or "z" (that axis is the plane's
+    /// normal) or "auto" (back to no plane), `normal` is any plane normal (a face's), `gap` and `over` are the
+    /// extension lines' gap and run past the dimension line, `reset_ext` puts both back to the default. One undo step.
+    DimensionEdit {
+        id: Id, #[serde(default)] offset: Option<f64>, #[serde(default)] plane: Option<String>, #[serde(default)] normal: Option<[f64; 3]>,
+        #[serde(default)] gap: Option<f64>, #[serde(default)] over: Option<f64>, #[serde(default)] reset_ext: bool,
+    },
     /// A text label at `at`, with an optional leader line to `leader`.
     Text { at: [f64; 3], text: String, #[serde(default)] leader: Option<[f64; 3]> },
     /// Save a camera as a named view.

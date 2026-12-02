@@ -22,6 +22,8 @@ import { ContextMenu, contextItems } from "./contextmenu";
 import { PanelSplitter, usePanelWidths } from "./panelsize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
 import { ComponentSettings, EntityInfo } from "./entityinfo";
+import { DimensionInfo } from "./dimensioninfo";
+import { pickDimension, pickedDimension, usePickedDimension } from "./dimsel";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
@@ -1236,6 +1238,11 @@ function ModelingApp() {
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
   const docName = currentFile ? currentFile.split("/").pop()!.replace(/\.sketchcraft$/, "") : tr("app.untitled");
   const selCount = selIds(sel).length;
+  // a picked model dimension is shown in Entity Info like a selection (#445); picking geometry lets go of it
+  const dimPicked = usePickedDimension() != null && !!scene?.annotations.some((a) => a.kind === "dimension" && a.id === pickedDimension());
+  useEffect(() => {
+    if (selCount > 0) pickDimension(null);
+  }, [selCount]);
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSidebar(layout);
@@ -1393,7 +1400,7 @@ function ModelingApp() {
   );
   const trayPanels: Partial<Record<TrayPanel, ReactNode>> = scene
     ? {
-        entity: selCount > 0 ? <EntityInfo scene={scene} sel={sel} run={run} /> : <p className="tray-empty">{tr("app.trayEmpty")}</p>,
+        entity: selCount > 0 ? <EntityInfo scene={scene} sel={sel} run={run} /> : dimPicked ? <DimensionInfo scene={scene} run={run} /> : <p className="tray-empty">{tr("app.trayEmpty")}</p>,
         materials: (
           <>
             {paintSwatches}
@@ -1486,6 +1493,7 @@ function ModelingApp() {
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
         {!inLayout && (
         <>
+        {scene && selCount === 0 && dimPicked && <DimensionInfo scene={scene} run={run} />}
         {scene && wsId === "model" && selCount > 0 && (
           <ModelPanel
             scene={scene}

@@ -7,6 +7,13 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Face-aligned, editable dimensions.** With the Dimension tool, once the line is measured, the dimension now lies in
+  the plane of the face under the cursor (like On Face when drawing lines), and the hint says which plane it is in; the
+  arrow keys lock it to a plane square to the red, green or blue axis. Without a face it behaves as before. Click a
+  dimension's number to pick it: Entity Info then shows its offset, the gap and overshoot of its extension lines, and
+  its plane (automatic, an axis, or the face's), and each change is one Undo step. A dimension that holds a plane or
+  its own extension lengths is saved as format 2 (`dim_plane`); older files open unchanged. Dragging the dimension line
+  to change the offset is not in yet. Thanks to acitd for the request. (#445)
 - **Import a .sketchcraft model into the open one.** **File › Import…** now takes a .sketchcraft file, and so does
   dropping one on the window (desktop and the browser build). The model comes in as one component named after the file,
   with its groups, nested components, materials (textures too) and tags; a material with the same name as one already in
