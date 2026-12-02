@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { fitSize, maxSide, TEXTURE_CACHE_BYTES, textureBytes, trimCache } from "./texturelimits";
+import { fitSize, keptSide, maxSide, TEXTURE_CACHE_BYTES, textureBytes, trimCache } from "./texturelimits";
 
 /** Back faces pushed out by a few screen pixels: a silhouette outline. */
 export function profileMaterial(color: number, px: number, clip: THREE.Plane[]): THREE.MeshBasicMaterial {
@@ -53,12 +53,15 @@ export function setGpuMaxTexture(n: number) {
   sideLimit = maxSide(n);
 }
 
-/** A picture over the limit is redrawn smaller before it becomes a GPU texture. */
+/** A picture over the limit is redrawn smaller before it becomes a GPU texture; smaller still when the kept pictures are
+ *  already over the memory budget (keptSide). */
 function fitTexture(t: THREE.Texture) {
   const img = t.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
   const w = img?.naturalWidth || img?.width || 0;
   const h = img?.naturalHeight || img?.height || 0;
-  const f = fitSize(w, h, sideLimit);
+  let used = 0;
+  for (const [k, n] of sizes) if (k !== t) used += n;
+  const f = fitSize(w, h, keptSide(used, sideLimit));
   if (!f.scaled || typeof document === "undefined") return;
   const c = document.createElement("canvas");
   c.width = f.w;
