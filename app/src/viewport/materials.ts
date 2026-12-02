@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { capCache, fitSize, maxSide, TEXTURE_CACHE_MAX } from "./texturelimits";
+import { fitSize, maxSide, TEXTURE_CACHE_BYTES, textureBytes, trimCache } from "./texturelimits";
 
 /** Back faces pushed out by a few screen pixels: a silhouette outline. */
 export function profileMaterial(color: number, px: number, clip: THREE.Plane[]): THREE.MeshBasicMaterial {
@@ -28,6 +28,9 @@ export function profileMaterial(color: number, px: number, clip: THREE.Plane[]):
 
 // images for textured faces, loaded once per material and image
 const textureCache = new Map<string, THREE.Texture>();
+/** the estimated bytes of each loaded picture (0 until it has loaded), and which were asked for in the scene being built */
+const sizes = new Map<THREE.Texture, number>();
+const wanted = new Set<THREE.Texture>();
 const painted = new Map<string, { tex: THREE.Texture; baseKey: string; at: number }>();
 const keyOf = (name: string, data: string) => `${name}:${data.length}:${data.slice(-32)}`;
 
@@ -65,6 +68,22 @@ function fitTexture(t: THREE.Texture) {
   t.needsUpdate = true;
 }
 
+function measure(t: THREE.Texture) {
+  const img = t.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
+  sizes.set(t, textureBytes(img?.naturalWidth || img?.width || 0, img?.naturalHeight || img?.height || 0));
+}
+
+/** Call before a scene's materials are made: from here on, the pictures asked for are the ones in use. */
+export function beginTextures() {
+  wanted.clear();
+}
+
+/** Call after a scene's materials are made (and when a picture has loaded): over the byte budget, pictures not in the scene go,
+ *  oldest first. A picture the scene uses is never dropped, so a model with many pictures is not reloaded on every rebuild. */
+export function trimTextures(limit = TEXTURE_CACHE_BYTES) {
+  trimCache(textureCache, limit, (t) => sizes.get(t) ?? 0, (_k, t) => wanted.has(t) || [...painted.values()].some((p) => p.tex === t), (t) => (t.dispose(), sizes.delete(t)));
+}
+
 export function textureFor(name: string, data: string): THREE.Texture {
   const key = keyOf(name, data);
   let t = textureCache.get(key);
@@ -73,20 +92,25 @@ export function textureFor(name: string, data: string): THREE.Texture {
     textureCache.delete(key);
     textureCache.set(key, t);
   }
+  if (t) wanted.add(t);
   const p = painted.get(name);
   if (p && !t && key !== p.baseKey && Date.now() - p.at < 10000) {
     painted.delete(name);
     textureCache.set(key, p.tex);
+    wanted.add(p.tex);
     return p.tex;
   }
   if (!t) {
-    t = new THREE.TextureLoader().load(data, fitTexture);
+    t = new THREE.TextureLoader().load(data, (x) => {
+      fitTexture(x);
+      measure(x);
+      trimTextures();
+    });
+    wanted.add(t);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     textureCache.set(key, t);
-    // the oldest go (a texture still in use is made again on the next draw); a stroke's canvas is kept
-    capCache(textureCache, TEXTURE_CACHE_MAX, (v) => v.dispose(), (v) => [...painted.values()].some((p) => p.tex === v));
   }
   return t;
 }
