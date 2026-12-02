@@ -1069,6 +1069,8 @@ export default {
   "aibox.pending": "pending",
   "aibox.undone": "undone",
   "aibox.changed": "changed the model (one Undo)",
+  "aibox.partial": "stopped at an error: {error}. The steps before it were kept (one Undo takes them back)",
+  "aibox.failedNoChange": "did not change the model: {error}",
   "aibox.noChange": "no change",
   "aibox.undo": "Undo this answer",
   "aibox.inputLabel": "Ask SketchCraft AI",

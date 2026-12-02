@@ -1731,6 +1731,15 @@ pub enum Command {
         #[serde(default)]
         closed: bool,
     },
+    /// Read-only: measured facts about the model, or one group and what is inside it: rooms (area, enclosed, doorways,
+    /// reachable from an exterior door), closed or open solids, floating parts, overlapping parts, sizes, counts. `tolerance`
+    /// in metres (default 0.01). See `checker.rs`.
+    Check {
+        #[serde(default)]
+        group: Option<Id>,
+        #[serde(default)]
+        tolerance: Option<f64>,
+    },
     /// Read-only: a room by name (loose: "master" finds "Primary Bedroom"): its floor area in m² and ft², perimeter, level.
     RoomInfo { name: String },
     /// A whole house from a compact plan: floors of rooms (rect or orthogonal polygon on the wall centerlines)

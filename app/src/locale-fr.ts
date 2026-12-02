@@ -1070,6 +1070,8 @@ export default {
   "aibox.pending": "en attente",
   "aibox.undone": "annulé",
   "aibox.changed": "modèle modifié (un seul Annuler)",
+  "aibox.partial": "arrêté sur une erreur : {error}. Les étapes précédentes ont été conservées (un seul Annuler les reprend)",
+  "aibox.failedNoChange": "n'a pas modifié le modèle : {error}",
   "aibox.noChange": "aucun changement",
   "aibox.undo": "Annuler cette réponse",
   "aibox.inputLabel": "Demander à SketchCraft AI",

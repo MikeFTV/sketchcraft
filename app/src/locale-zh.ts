@@ -1070,6 +1070,8 @@ export default {
   "aibox.pending": "待处理",
   "aibox.undone": "已撤销",
   "aibox.changed": "已修改模型（一次撤销）",
+  "aibox.partial": "因错误而停止：{error}。之前的步骤已保留（一次撤销即可还原）",
+  "aibox.failedNoChange": "未修改模型：{error}",
   "aibox.noChange": "无变化",
   "aibox.undo": "撤销此回答",
   "aibox.inputLabel": "向 SketchCraft AI 提问",

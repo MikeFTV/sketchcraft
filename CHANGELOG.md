@@ -7,6 +7,11 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **`check`, a read-only report on the model, for scripts and AI agents.** `{"cmd":"check"}` (or `{"group": id}` for one
+  group) measures rather than assumes: each room's floor area, whether its walls are closed all round, which rooms connect
+  through doorways and whether every room can be reached from an exterior door; whether each solid is closed or open;
+  parts that float or overlap; overall and per-group sizes; counts by name, doors, windows and stairs. It changes nothing
+  and agents may run it. See docs/dev/scripting.md.
 - **Face-aligned, editable dimensions.** With the Dimension tool, once the line is measured, the dimension now lies in
   the plane of the face under the cursor (like On Face when drawing lines), and the hint says which plane it is in; the
   arrow keys lock it to a plane square to the red, green or blue axis. Without a face it behaves as before. Click a
@@ -43,6 +48,10 @@ What changed in each SketchCraft release, newest first. The format follows
   docs/PLUGINS.md. Every future plugin will be a download.
 
 ### Fixed
+- **The AI box no longer says it changed the model when it did not.** After an answer it used to print "changed the model
+  (one Undo)" even when a command had failed. Now it says that only when every command ran and the engine counted a
+  change. If a command failed it says what went wrong: "did not change the model: ..." or, when earlier steps had
+  already been applied, "stopped at an error: ... The steps before it were kept (one Undo takes them back)".
 - **No text on a Linux with no fonts.** On a bare Linux (a proot container on a tablet, a minimal Debian) every menu,
   button and label drew blank, because the interface used only system fonts and there were none. Inter, already shipped
   for the Layout paper, is now the last font in every stack, so it is used only when no system font is found and nothing

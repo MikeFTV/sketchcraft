@@ -1070,6 +1070,8 @@ export default {
   "aibox.pending": "保留中",
   "aibox.undone": "取り消し済み",
   "aibox.changed": "モデルを変更しました（取り消しは 1 回）",
+  "aibox.partial": "エラーで停止しました：{error}。それ以前の手順は残っています（取り消し 1 回で元に戻せます）",
+  "aibox.failedNoChange": "モデルは変更されませんでした：{error}",
   "aibox.noChange": "変更なし",
   "aibox.undo": "この回答を取り消す",
   "aibox.inputLabel": "SketchCraft AI に聞く",

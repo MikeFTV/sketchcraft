@@ -67,6 +67,7 @@ pub mod curves;
 pub mod print;
 pub mod threemf;
 pub mod floorplan;
+pub mod checker;
 pub mod photomodel;
 pub mod photoproject;
 pub mod projection;
