@@ -23,7 +23,30 @@ const MAX_REPLY_BYTES: usize = 1 << 20;
 /// What the model may ask for: tools/minimodel/lib/spec.mjs COMMANDS minus `undo` (the app owns undo). A test in
 /// app/tests keeps this list equal to the spec table.
 pub const MODEL_ALLOW: &[&str] = &[
-    "rect", "polygon", "line", "circle", "offset", "pushpull", "move", "rotate", "scale", "duplicate", "array", "copy", "delete", "paint", "begin_group", "end_group", "group", "rename", "tag", "hide", "unhide", "make_component", "place", "wall", "stairs", "roof", "column", "insert", "dimension", "info", "parts", "faces", "volume", "pick", "room_info", "floorplan_build", "room_rect", "room_preview", "rooms", "wall_pull", "wall_info", "texture_project", "texture_uv", "texture_position", "texture_frame", "vertex_paint", "vertex_paint_clear", "vertex_colors", "texture_paint_new", "texture_paint_stroke", "texture_paint_status", "uv_seam", "uv_unwrap", "uv_pack", "uv_lightmap", "uv_transform", "uv_info", "arc", "follow_me", "text", "guide", "clear_guides", "set_axes", "resize", "soften", "explode", "ungroup", "intersect", "divide", "weld", "explode_curve", "flip", "reverse", "bevel", "subdivide", "solid", "slice", "material", "texture", "texture_pixels",
+    "rect", "polygon", "line", "circle", "offset", "pushpull", "move", "rotate", "scale", "duplicate", "array",
+    "copy", "delete", "paint", "begin_group", "end_group", "group", "rename", "tag", "hide", "unhide",
+    "make_component", "place", "wall", "stairs", "roof", "column", "insert", "dimension", "info", "parts", "faces",
+    "volume", "pick", "room_info", "floorplan_build", "room_rect", "room_preview", "rooms", "wall_pull", "wall_info",
+    "texture_project", "texture_uv", "texture_position", "texture_frame", "vertex_paint", "vertex_paint_clear",
+    "vertex_colors", "texture_paint_new", "texture_paint_stroke", "texture_paint_status", "uv_seam", "uv_unwrap",
+    "uv_pack", "uv_lightmap", "uv_transform", "uv_info", "arc", "follow_me", "text", "guide", "clear_guides",
+    "set_axes", "resize", "soften", "explode", "ungroup", "intersect", "divide", "weld", "explode_curve", "flip",
+    "reverse", "bevel", "subdivide", "solid", "slice", "material", "texture", "texture_pixels", "polygons", "spline",
+    "bezier", "make_faces", "flatten", "loft", "edit", "close", "components", "lock", "select_loop", "select_ring",
+    "select_grow", "connected", "same_as", "insert_loop", "inset", "extrude_faces", "thicken", "joint_pushpull",
+    "merge_vertices", "merge_by_distance", "collapse_edge", "dissolve", "knife", "flip_edge", "round_corner", "subd",
+    "cage_edit", "make_unique", "deform", "orient_faces", "opening", "opening_info", "opening_edit", "raise_walls",
+    "rebuild", "part_info", "railing", "profile_sweep", "levels", "section_plane", "section_edit", "section_off",
+    "door_swing", "align_axes", "classify", "set_attrs", "assets", "purge", "check_solid", "print_check", "fix_model",
+    "terrain_grid", "terrain_from_contours", "smoove", "stamp", "drape", "tag_visible", "tag_color", "rename_tag",
+    "tag_style", "edge_style", "set_parent", "save_view", "show_view", "delete_view", "units", "finish", "opacity",
+    "environment", "sun", "hatch_patterns", "options", "parts_layout", "lay_out_parts", "cut_stock", "cut_plan",
+    "dado", "rabbet", "tenon", "component_cuts", "component_face_me", "sheet_add", "sheet_edit", "sheet_delete",
+    "sheet_duplicate", "sheet_order", "sheets", "viewport_add", "viewport_edit", "viewport_points",
+    "sheet_item_delete", "sheet_dim", "sheet_reattach", "sheet_line", "sheet_text", "sheet_table",
+    "sheet_table_paste", "sheet_trim", "sheet_extend", "sheet_offset", "sheets_info", "drafting_status", "sheet_ir",
+    "dimension_auto", "layout_preset", "report", "render", "section", "timeline", "timeline_frames", "hatch_pattern",
+    "push_pull",
 ];
 
 /// The endpoint: the box's own setting if given, else `SKETCHCRAFT_AI_URL`, else the default.
