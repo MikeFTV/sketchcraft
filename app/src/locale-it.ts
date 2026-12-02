@@ -2916,4 +2916,5 @@ export default {
   "profile.gutter_k_style": "Grondaia stile K",
   "profile.base_trim": "Battiscopa",
   "profile.crown_trim": "Cornice a soffitto",
+  "files.androidSaveFailed": "Impossibile scrivere il file nel punto scelto ({error}). Prova Salva con nome e scegli un'altra cartella.",
 };

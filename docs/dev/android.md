@@ -12,6 +12,12 @@ same web interface in Android's WebView. **Tablets come first**: the interface i
 - **No self-update**: the updater plugin is desktop-only (a `cfg(desktop)` plugin, a desktop-only dependency in
   `app/src-tauri/Cargo.toml`, and the `default` capability lists only macOS, Windows and Linux; Android uses the
   `mobile` capability). The update card says new versions come as a new APK (`onMobileApp` in `app/src/engine.ts`).
+- **Save and export** (#418): the system Save picker answers with a `content://` URI, which the engine cannot write. So
+  `pickSave` (`app/src/files.ts`, `app/src/androidsave.ts`) shows the picker first, the engine writes a staging file in
+  the app's cache (`export_stage`), and when the command succeeds `export_deliver` (`app/src-tauri/src/export_uri.rs`)
+  copies it into the picked document through the fs plugin. Only a file the shell staged and only a `content://`
+  target are accepted, and the page has no fs permission. A saved model has no path to remember, so ⌘S asks again.
+  The picker's filter is a MIME type (Android has none for `.sketchcraft`; a filter with none left the picker empty).
 - **Touch** (`app/src/touch.ts`, wired in `Viewport.tsx`): one finger is the tool, like the left mouse button
   (a tap is a move there plus a click, since a finger has no hover); two fingers orbit, and pinching zooms; with
   Orbit or Pan picked, one finger orbits or pans. A second finger landing cancels whatever the first had just

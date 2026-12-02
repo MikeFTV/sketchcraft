@@ -2916,4 +2916,5 @@ export default {
   "profile.gutter_k_style": "Canalón estilo K",
   "profile.base_trim": "Zócalo",
   "profile.crown_trim": "Moldura de techo",
+  "files.androidSaveFailed": "No se pudo escribir el archivo en el lugar elegido ({error}). Prueba Guardar como y elige otra carpeta.",
 };
