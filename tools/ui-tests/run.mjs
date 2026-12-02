@@ -39,6 +39,7 @@ const SUITES = [
   ['assemblies', 'tools/ui-tests/assemblies.mjs', 300],
   ['room-mode', 'tools/ui-tests/room-mode.mjs', 300],
   ['fixtures', 'tools/ui-tests/fixtures.mjs', 300],
+  ['builtin-materials', 'tools/ui-tests/builtin-materials.mjs', 120],
   ['texturing-set', 'tools/ui-tests/texturing-set.mjs', 300],
   ['projection', 'tools/ui-tests/projection.mjs', 300],
   ['vertex-paint', 'tools/ui-tests/vertex-paint.mjs', 300],

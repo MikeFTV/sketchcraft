@@ -6,6 +6,13 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Built-in materials.** The Library (Design workspace) and the Materials panel now carry ready-made materials,
+  grouped like SketchUp's: wood, brick, stone, tile, concrete, asphalt and ground, grass, roofing, metal, fabric,
+  marble, plaster, and glass and water. 47 are photo textures (CC0, from ambientCG) at their real-world size with a
+  matching finish; click one to paint with it, or to paint the picked faces. Search them by name. They work in the
+  desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
+
 ## [0.3.14] - 2026-12-01
 
 No extension tax: what used to need a paid extension is built in. Round corners, bend and taper, thicken, loft,
