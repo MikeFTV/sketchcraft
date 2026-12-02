@@ -5,6 +5,7 @@ import { ask } from "./ask";
 import { ASSETS, exec, type Scene } from "./engine";
 import { FIXTURE_GROUPS, FIXTURES, sizeText } from "./fixtures";
 import { TEXTURING_SET, setSizeText } from "./texturing-set";
+import { BuiltinMaterials } from "./builtinmaterials";
 import { useLocale } from "./locale";
 import { pickOpen } from "./files";
 import { Icons } from "./icons";
@@ -188,6 +189,10 @@ export function Library({
           ) : (
             <p className="hint-text">{q ? t("library.noMatch") : t("library.noTextures")}</p>
           )}
+          <div className="section-title sub" title={t("builtin.tip")}>
+            <span>{t("builtin.title")}</span>
+          </div>
+          <BuiltinMaterials scene={scene} run={run} q={q} chosen={textures.chosen} onToast={onToast} choose={textures.choose} />
         </>
       )}
 

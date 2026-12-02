@@ -13,7 +13,18 @@ What changed in each SketchCraft release, newest first. The format follows
   longer between exports. D5 publishes no open LiveSync protocol, so you use D5's own model update to pick the file up and
   keep your material assignments; names stay the same on every export. Thanks to iconixgroups for the request. (#299)
 
+- **Built-in materials.** The Library (Design workspace) and the Materials panel now carry ready-made materials,
+  grouped like SketchUp's: wood, brick, stone, tile, concrete, asphalt and ground, grass, roofing, metal, fabric,
+  marble, plaster, and glass and water. 47 are photo textures (CC0, from ambientCG) at their real-world size with a
+  matching finish; click one to paint with it, or to paint the picked faces. Search them by name. They work in the
+  desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
+
 ### Fixed
+- **SketchUp import: glass, gravel and siding.** SketchUp paints a face on its front and on its back; the importer
+  read only the front. A face painted only on its back (the shed's gravel ground) now wears that, and one painted both
+  ways (siding outside, plywood inside) wears the side that faces away from the middle of its part, so walls no longer
+  swap their textures. Materials SketchUp makes see-through (window glass, tinted roof lights) keep their opacity.
+  (#345, #347)
 - **Android: Save, Save As and exports write where you choose.** The file picker offers every folder the system file
   manager does (it was stuck on Downloads), and the model, images, PDF, OBJ, STL, GLB, DXF and the other exports are
   written there. (#418)
