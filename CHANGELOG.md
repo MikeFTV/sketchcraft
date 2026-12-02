@@ -14,6 +14,11 @@ What changed in each SketchCraft release, newest first. The format follows
   desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
 
 ### Fixed
+- **SketchUp import: glass, gravel and siding.** SketchUp paints a face on its front and on its back; the importer
+  read only the front. A face painted only on its back (the shed's gravel ground) now wears that, and one painted both
+  ways (siding outside, plywood inside) wears the side that faces away from the middle of its part, so walls no longer
+  swap their textures. Materials SketchUp makes see-through (window glass, tinted roof lights) keep their opacity.
+  (#345, #347)
 - **Android: Save, Save As and exports write where you choose.** The file picker offers every folder the system file
   manager does (it was stuck on Downloads), and the model, images, PDF, OBJ, STL, GLB, DXF and the other exports are
   written there. (#418)
