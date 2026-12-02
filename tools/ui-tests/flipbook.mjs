@@ -158,7 +158,16 @@ s = await until((s) => s.edgeList.some((e) => e.group === s.groups.find((g) => g
 check(s.edgeList.some((e) => e.group === s.groups.find((g) => g.name === 'Frame 2')?.id), 'the copied line is in the Frame 2 group');
 check(s.groups.filter((g) => g.name === 'Frame 2').length === 1 && s.groups.filter((g) => g.name === 'Frame 1').length === 1, 'frame 2 has its own copy of the tracing', JSON.stringify(s.groups.map((g) => [g.id, g.name, g.tag])) + ' active ' + s.activeGroup);
 
+// how many undo steps there are: undo until it refuses, then redo them all
+const depth = async () => {
+  let n = 0;
+  while (n < 250 && (await X({ cmd: 'undo' })).ok) n++;
+  for (let i = 0; i < n; i++) await X({ cmd: 'redo' });
+  return n;
+};
+
 // 6. play: it runs on its own and stops where it is
+const depthBefore = await depth();
 await p.locator('[data-testid=flip-play]').click();
 const seen = new Set();
 for (let i = 0; i < 40; i++) {
@@ -171,6 +180,19 @@ await wait(500);
 const after = await count();
 await wait(700);
 check((await count()) === after, 'Pause stops on a frame');
+const depthAfter = await depth();
+// Pause shows the frame it stopped on and opens its tracing group (a few steps, as stepping does); 4 s of frames would be 40+ if each were a step
+check(depthAfter <= depthBefore + 10, `4 s of Play leaves no trail of undo steps, only what Pause itself does (${depthBefore} -> ${depthAfter})`);
+// a quick Pause then Play must not begin a batch on a batch, and the next Pause still leaves the history as it was
+await p.locator('[data-testid=flip-play]').click();
+await wait(300);
+await p.locator('[data-testid=flip-play]').click();
+await p.locator('[data-testid=flip-play]').click();
+await wait(3000);
+await p.locator('[data-testid=flip-play]').click();
+await wait(800);
+const depthQuick = await depth();
+check(depthQuick <= depthAfter + 20, `a quick Pause then Play, then Pause, does not fill the history either (${depthAfter} -> ${depthQuick})`);
 
 // 7. saved and reopened: the frames, delays and which board shows come back
 const model = path.join(out, 'parrot.sketchcraft');

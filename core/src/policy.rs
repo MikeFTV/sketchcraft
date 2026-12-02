@@ -44,6 +44,9 @@ const MAX_VALUES_UNTRUSTED: usize = 400_000;
 /// Commands that draw from a list of points, whose cost grows faster than linearly (or, for the brushes, with the
 /// points times what each one reaches).
 const DRAWING: [&str; 12] = ["line", "spline", "bezier", "polygon", "wall", "text_3d", "text3d", "follow_me", "texture_paint_stroke", "vertex_paint", "profile_sweep", "railing"];
+/// Commands whose `path` is a list of points (or edge ids), not a file: a list there is not held to the file rules. A
+/// string `path` is still a file path for them, and every other command's `path` is checked as before.
+const POINT_PATH_CMDS: [&str; 2] = ["railing", "profile_sweep"];
 /// Keys whose arrays are point lists.
 const POINT_KEYS: [&str; 5] = ["points", "rings", "ring", "uv_points", "path"];
 /// Most sheets a model holds (and most pages one `sheets` command describes), by who is asking.
@@ -550,7 +553,8 @@ pub fn vet(caller: &Caller, cmd: &mut Value) -> Result<(), String> {
     }
     if matches!(caller, Caller::Plugin) {
         if let Some(o) = cmd.as_object() {
-            if let Some(k) = o.keys().find(|k| PATH_KEYS.contains(&k.as_str()) || *k == "paths") {
+            let point_list = |k: &str, v: &Value| k == "path" && POINT_PATH_CMDS.contains(&name.as_str()) && v.is_array();
+            if let Some(k) = o.iter().find(|(k, v)| (PATH_KEYS.contains(&k.as_str()) && !point_list(k, v)) || *k == "paths").map(|(k, _)| k) {
                 return Err(format!("plugins can't pass file paths (\"{name}\" {k})"));
             }
         }
@@ -743,6 +747,30 @@ mod tests {
             assert!(vet(&c, &mut json!({"cmd": "export_obj", "path": "link/x.obj"})).is_err());
         }
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// `railing` and `profile_sweep` take a list of points (or edge ids) as `path`: plugins can use it there, but a
+    /// path that is a string stays a file path, and no other command's `path` is let through.
+    #[test]
+    fn a_point_list_path_is_not_a_file_path_for_railing_and_profile_sweep() {
+        let plugin = Caller::Plugin;
+        let agent = Caller::Mcp(Workspace::anywhere());
+        for c in [&plugin, &agent] {
+            assert!(vet(c, &mut json!({"cmd": "railing", "path": [[0, 0, 0], [3, 0, 0]]})).is_ok());
+            assert!(vet(c, &mut json!({"cmd": "railing", "path": [1, 2, 3]})).is_ok());
+            assert!(vet(c, &mut json!({"cmd": "profile_sweep", "path": [[0, 0, 0], [0, 0, 3]], "profile": [[0, 0], [1, 0], [1, 1]]})).is_ok());
+        }
+        // a string is a file path for them still
+        assert!(vet(&plugin, &mut json!({"cmd": "railing", "path": "/etc/passwd"})).is_err());
+        assert!(vet(&plugin, &mut json!({"cmd": "profile_sweep", "path": "x.txt"})).is_err());
+        // and the point list gets no pass on any other command, nor does any other file key
+        assert!(vet(&plugin, &mut json!({"cmd": "line", "path": [[0, 0, 0], [1, 0, 0]]})).is_err());
+        assert!(vet(&plugin, &mut json!({"cmd": "railing", "path": [[0, 0, 0], [3, 0, 0]], "out": "x"})).is_err());
+        assert!(vet(&plugin, &mut json!({"cmd": "railing", "path": [[0, 0, 0], [3, 0, 0]], "paths": ["x"]})).is_err());
+        for cmd in ["save", "export_obj", "export_glb", "export_stl", "flipbook_export", "animate", "save_image", "export_pdf", "report", "blueprint"] {
+            assert!(vet(&plugin, &mut json!({"cmd": cmd, "path": "out.bin"})).is_err(), "{cmd} (string)");
+            assert!(vet(&plugin, &mut json!({"cmd": cmd, "path": [[0, 0, 0]]})).is_err(), "{cmd} (list)");
+        }
     }
 
     /// The model-only allowlist names each command once, and exactly this set: a command added to or taken out of it
