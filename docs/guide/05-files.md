@@ -119,6 +119,41 @@ After importing from SketchUp, OBJ or FBX, **Tools › Mesh › Merge by distanc
 Import a 2D floor plan (DWG or DXF), right-click it and choose **Raise walls**:
 the walls go up, with openings where the windows are.
 
+## Live link: keep a renderer's copy up to date
+
+**File › Live link…** (desktop app) keeps an exported copy of your model up to date while you work, for a renderer that
+can reload a file: D5 Render, Twinmotion, Lumion, Blender. These renderers have no open live protocol for other
+programs to talk to, so SketchCraft does the part it can: a moment after you stop changing the model it exports the
+whole model again to the same file. Writing is all-or-nothing (a temporary file, then a rename), so the renderer never
+reads half a file.
+
+**With D5 Render, step by step**
+
+1. In SketchCraft choose **File › Live link…**, pick **FBX** (or glTF `.glb`), click **Choose file…** and pick a place
+   that stays put (a project folder, not a temporary one). Click **Turn on**. The file is written at once.
+2. In D5 Render, import that file as a model (FBX is the best choice: every group and component keeps its name as an
+   object, and every material keeps its name).
+3. Give the materials D5 materials in D5. D5 keys them by the material and object names, and SketchCraft keeps those
+   the same on every export.
+4. Keep modelling. The blue **Live link** badge at the top shows when the file was last updated. When it says
+   *Updated*, use D5's model update (re-import or "update" on the imported model) so D5 reads the new file and keeps your
+   material assignments. D5 does not pull changes by itself.
+5. Turn it off from the badge (the ×) or from **File › Live link…**.
+
+It works the same way with Twinmotion, Lumion and Blender: point their reload / re-import at the same file. For
+FBX, keep the `<name>_textures` folder beside it.
+
+**Good to know**
+
+- The first export is made when you turn it on; after that, one export about 1.5 seconds after the last change, never two
+  at once, and not for selecting or moving the camera.
+- A big model takes longer to export. SketchCraft measures it and waits longer between exports (up to a minute) so
+  the app stays responsive, and the Live link window says so.
+- If an export fails (disk full, file locked) the badge turns red with the reason, and the next change tries again.
+- Your format and file are remembered for this model; the link itself starts off each time you open SketchCraft, so
+  nothing writes files until you ask.
+- OBJ is not offered: it is several files, which cannot be swapped in as one step.
+
 ## Exporting
 
 **File › Export ▸**: glTF (`.glb`), FBX (`.fbx`), OBJ, STL and 3MF (for 3D printing, in millimetres: see [Print check](03-shaping.md#print-check-ready-for-a-slicer)), Collada

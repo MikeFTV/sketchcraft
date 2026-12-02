@@ -7,6 +7,12 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Live link.** **File › Live link…** keeps an exported copy of the model (FBX or glTF) up to date for D5 Render,
+  Twinmotion, Lumion or Blender: a moment after you stop changing the model it is exported again to the same file, written
+  whole so the renderer never reads half of it. A badge shows when it last updated and turns it off. Big models wait
+  longer between exports. D5 publishes no open LiveSync protocol, so you use D5's own model update to pick the file up and
+  keep your material assignments; names stay the same on every export. Thanks to iconixgroups for the request. (#299)
+
 - **Built-in materials.** The Library (Design workspace) and the Materials panel now carry ready-made materials,
   grouped like SketchUp's: wood, brick, stone, tile, concrete, asphalt and ground, grass, roofing, metal, fabric,
   marble, plaster, and glass and water. 47 are photo textures (CC0, from ambientCG) at their real-world size with a
