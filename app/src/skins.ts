@@ -56,7 +56,7 @@ export const TOKEN_LABELS: Record<SkinToken, string> = {
   font: "Font",
 };
 
-const SYSTEM = `-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif`;
+const SYSTEM = `-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif, "SketchCraft Fallback"`;
 const MONO = `"SF Mono", Menlo, Monaco, Consolas, monospace`;
 
 const BRICOLAGE = `"Bricolage Grotesque Variable", "Bricolage Grotesque", "Avenir Next", ${SYSTEM}`;
@@ -140,7 +140,7 @@ export const SKINS: Skin[] = [
     name: "Drafting Table",
     blurb: "Warm paper and ink, square corners.",
     dark: false,
-    tokens: { bg: "#ece6d8", panel: "#f8f4ea", line: "#ddd4c0", "line-strong": "#c9bea6", text: "#2b2721", muted: "#6f6656", faint: "#a89e8a", accent: "#b5532f", "accent-soft": "#f3e2d6", "accent-ink": "#8e3d1f", danger: "#b3261e", glass: "rgba(248,244,234,0.95)", radius: "3px", font: `Georgia, "Iowan Old Style", serif` },
+    tokens: { bg: "#ece6d8", panel: "#f8f4ea", line: "#ddd4c0", "line-strong": "#c9bea6", text: "#2b2721", muted: "#6f6656", faint: "#a89e8a", accent: "#b5532f", "accent-soft": "#f3e2d6", "accent-ink": "#8e3d1f", danger: "#b3261e", glass: "rgba(248,244,234,0.95)", radius: "3px", font: `Georgia, "Iowan Old Style", serif, "SketchCraft Fallback"` },
     layout: "floating",
     backdrop: "paper",
   },

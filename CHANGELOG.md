@@ -26,6 +26,10 @@ What changed in each SketchCraft release, newest first. The format follows
   desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
 
 ### Fixed
+- **No text on a Linux with no fonts.** On a bare Linux (a proot container on a tablet, a minimal Debian) every menu,
+  button and label drew blank, because the interface used only system fonts and there were none. Inter, already shipped
+  for the Layout paper, is now the last font in every stack, so it is used only when no system font is found and nothing
+  changes anywhere else. Thanks to batoceragaming for the report. (#442)
 - **Faces with holes export without T-junctions.** A face with two or more holes could be cut so that a triangle edge ran
   across the gap between the holes with the holes' corners sitting on it, leaving the OBJ, glTF and other meshes not
   watertight along that line. Every vertex of a face is now an endpoint of the triangle edges it lies on (the same

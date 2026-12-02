@@ -2639,7 +2639,7 @@ export default function Viewport(props: Props) {
     ctx.drawImage(r.domElement, 0, 0, w, h);
     if (caption) {
       const s = Math.round(h / 22);
-      ctx.font = `600 ${s}px system-ui, sans-serif`;
+      ctx.font = `600 ${s}px system-ui, sans-serif, "SketchCraft Fallback"`;
       const tw = ctx.measureText(caption).width;
       ctx.fillStyle = "rgba(0,0,0,0.45)";
       ctx.beginPath();
