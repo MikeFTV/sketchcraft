@@ -42,7 +42,7 @@ if (flag("check-spec")) {
   let bad = 0;
   for (const [name] of COMMANDS) {
     const pascal = name.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
-    if (!new RegExp(`\\b${pascal}\\b\\s*[{,(]`).test(cmd) && !new RegExp(`\\b${pascal}\\b`).test(cmd)) { console.log("not in Command enum:", name); bad++; }
+    if (!new RegExp(`\\b${pascal}\\b\\s*[{,(]`).test(cmd) && !new RegExp(`\\b${pascal}\\b`).test(cmd) && !cmd.includes(`alias = "${name}"`)) { console.log("not in Command enum:", name); bad++; }
     if (!model.includes(`"${name}"`) && name !== "undo") { console.log("not in agent allowlist:", name); bad++; }
   }
   console.log(bad ? `${bad} problems` : `ok: all ${COMMANDS.length} commands exist and are agent-allowed`);

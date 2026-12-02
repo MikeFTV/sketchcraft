@@ -145,6 +145,8 @@ export function grade(check, state, replies, replyScope = []) {
   }
   // reply_eq: [{key, value}] some command replied with key === value (booleans and strings; v6)
   for (const r of check.reply_eq || []) if (!replies.some((x) => JSON.stringify(x[r.key]) === JSON.stringify(r.value))) errs.push(`no reply with ${r.key} = ${JSON.stringify(r.value)}`);
+  // reply_has: ["rows", ...] some command replied with each of these keys ("faces[]": a list) (v6 extra: report, render, section, timeline_frames)
+  for (const k of check.reply_has || []) if (!replies.some((x) => x && (k.endsWith("[]") ? Array.isArray(x[k.slice(0, -2)]) : k in x))) errs.push(`no reply with a ${k}`);
   if (check.plan) errs.push(...gradePlan(check.plan, replies));
   // room: "Name" -> some reply is room_info about that room
   if (check.room && !replies.some((x) => x.room === check.room && typeof x.area_m2 === "number" && (check.area_ft2 == null || Math.abs(x.area_ft2 - check.area_ft2) <= 1))) errs.push(`no room_info reply about "${check.room}"${check.area_ft2 != null ? ` with ${check.area_ft2} ft2` : ""}`);

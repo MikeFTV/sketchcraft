@@ -125,6 +125,8 @@ export function docState(path) {
     tagStyles: d.drafting?.tag_styles ?? {},
     groupMeta: Object.fromEntries(Object.entries(d.groups || {}).map(([id, g]) => [g.name, { tag: g.tag ?? null, parent: g.parent != null ? (d.groups[g.parent]?.name ?? String(g.parent)) : null }])),
     edgeDrafts: es.filter((e) => e.draft).map((e) => e.draft),
+    // v6 (extra area): the timeline (clips), custom hatch pattern names, hidden groups
+    timeline: d.timeline ?? null, hatches: Object.keys(d.drafting?.patterns ?? {}).sort(), hidden: Object.values(d.groups || {}).filter((g) => g.hidden).map((g) => g.name).sort(),
   };
 }
 /** what the one-undo check compares besides info/faces: the doc state minus nothing */
