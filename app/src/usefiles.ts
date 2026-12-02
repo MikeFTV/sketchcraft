@@ -15,6 +15,7 @@ const stopWatching = () => {
   stopTextureCraft();
 };
 import { isModelPath, pickOpen, pickSave } from "./files";
+import { isStagedPath } from "./androidsave";
 import { addRecent, forgetRecent } from "./recent";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";
 import type { Sel } from "./selection";
@@ -270,8 +271,11 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       }
       const r = await run({ cmd: "save", path });
       if (r.ok) {
-        setCurrentFile(path);
-        addRecent(path);
+        // Android: the file went to a document the system picker chose, which has no path to remember (⌘S asks again)
+        if (!isStagedPath(path)) {
+          setCurrentFile(path);
+          addRecent(path);
+        }
         say(`Saved ${path.split("/").pop()}`);
       }
     },
@@ -304,7 +308,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const r = await run(cmd);
       if (!r.ok) return;
       // a 3MF that is not solid still opens in a slicer but prints badly: say so, and where to look
-      if (kind === "3mf" && r.solid === false) say(`Exported ${path.split("/").pop()}, but the model is not solid. Tools > Print check says what to fix.`, true);
+      if (kind === "obj" && isStagedPath(path) && (typeof r.mtl === "string" || (typeof r.images === "number" && r.images > 0))) say(`Exported ${path.split("/").pop()}, but its .mtl and pictures stayed inside the app. Export GLB to keep the pictures in one file.`, true);
+      else if (kind === "3mf" && r.solid === false) say(`Exported ${path.split("/").pop()}, but the model is not solid. Tools > Print check says what to fix.`, true);
       else if (kind === "obj" && typeof r.textures_dir === "string") {
         // the pictures are files beside the .obj: Blender shows a missing one as purple, so say what to keep together
         const skipped = Array.isArray(r.skipped) && r.skipped.length ? ` ${r.skipped.length} picture${r.skipped.length === 1 ? "" : "s"} could not be read and went out as plain color.` : "";

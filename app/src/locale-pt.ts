@@ -2939,4 +2939,5 @@ export default {
   "profile.gutter_k_style": "Calha estilo K",
   "profile.base_trim": "Rodapé",
   "profile.crown_trim": "Sanca",
+  "files.androidSaveFailed": "Não foi possível gravar o arquivo no local escolhido ({error}). Tente Salvar como e escolha outra pasta.",
 };

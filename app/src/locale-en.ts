@@ -2938,4 +2938,5 @@ export default {
   "profile.gutter_k_style": "K-style gutter",
   "profile.base_trim": "Base trim",
   "profile.crown_trim": "Crown trim",
+  "files.androidSaveFailed": "Could not write the file to the place you chose ({error}). Try Save As and pick another folder.",
 };

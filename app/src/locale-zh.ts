@@ -2939,4 +2939,5 @@ export default {
   "profile.gutter_k_style": "K 型排水槽",
   "profile.base_trim": "踢脚线",
   "profile.crown_trim": "顶角线",
+  "files.androidSaveFailed": "无法将文件写入你选择的位置（{error}）。请尝试“另存为”并选择其他文件夹。",
 };
