@@ -60,7 +60,7 @@ const timeoutS = Number(flag("timeout", 120));
 const doRepair = !!flag("repair"), fixSchema = !!flag("fix-schema");
 if (fixSchema) COMMANDS.find(([n]) => n === "insert")[1].as = "s?";
 const variant = [flag("prompt", "long") === "short" && "short", shots && `${shots}shot`, retrieveK && `rag${retrieveK}`, maxSim <= 1 && `max${maxSim}`, subset && "subset", fixSchema && "fixschema", doRepair && "repair"].filter(Boolean).join("-");
-const tag = flag("tag", `${model.replace(/[:/]/g, "_")}-${mode}${variant ? "-" + variant : ""}${flag("set", "core") === "plans" ? "-plans" : flag("set", "core") === "new" ? "-new" : flag("set", "core") === "v5" ? "-v5" : ""}`);
+const tag = flag("tag", `${model.replace(/[:/]/g, "_")}-${mode}${variant ? "-" + variant : ""}${flag("set", "core") === "plans" ? "-plans" : flag("set", "core") === "new" ? "-new" : flag("set", "core") === "v5" ? "-v5" : flag("set", "core") === "v6" ? "-v6" : ""}`);
 const guard = !flag("no-memory-guard");
 let cases = loadCases(flag("set", "core"));
 const pick = makeRetriever(cases);

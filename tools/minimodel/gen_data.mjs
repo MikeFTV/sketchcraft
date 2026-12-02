@@ -21,12 +21,13 @@ import { fileURLToPath } from "node:url";
 import { Session } from "./lib/engine.mjs";
 import { grade } from "./lib/check.mjs";
 import { INSPECT, fixtureDesc, sig } from "./lib/run_case.mjs";
-import { COMMANDS } from "./lib/spec.mjs";
+import { COMMANDS, genericOk } from "./lib/spec.mjs";
 import { makeHeldout, norm } from "./lib/heldout.mjs";
 import { TEMPLATES, dictate, makeRng } from "./gen/templates.mjs";
 import { V3 } from "./gen/templates_v3.mjs";
 import { V4 } from "./gen/templates_v4.mjs";
 import { V5 } from "./gen/templates_v5.mjs";
+import { V6 } from "./gen/templates_v6.mjs";
 import { docSig, probeErrs, probePre } from "./lib/probe.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -72,7 +73,8 @@ function schemaErr(cmds) {
     for (const [k, code] of Object.entries(f)) {
       if (!(k in c)) { if (!code.endsWith("?")) return `${c.cmd}: missing ${k}`; continue; }
       if (k === "as") { if (!/^@?[A-Za-z0-9_]{1,32}$/.test(c[k])) return `${c.cmd}: bad as`; continue; }
-      if (!TYPECHECK[code.replace("?", "")](c[k])) return `${c.cmd}: bad ${k}`;
+      const tc = TYPECHECK[code.replace("?", "")];
+      if (!(tc ? tc(c[k]) : genericOk(code, c[k]))) return `${c.cmd}: bad ${k}`;
     }
   }
   return null;
@@ -146,16 +148,18 @@ const out = flag("out", "/private/tmp/claude-501/minimodel-data");
 mkdirSync(out, { recursive: true });
 const r = makeRng(seed);
 const evalStates = new Set(Object.values(JSON.parse(readFileSync(join(here, "eval/fixtures.json"), "utf8"))));
-for (const f of ["eval/new_cases.jsonl", "eval/v5_cases.jsonl"]) try { for (const l of readFileSync(join(here, f), "utf8").trim().split("\n")) evalStates.add(JSON.parse(l).state); } catch {}
+for (const f of ["eval/new_cases.jsonl", "eval/v5_cases.jsonl", "eval/v6_cases.jsonl"]) try { for (const l of readFileSync(join(here, f), "utf8").trim().split("\n")) evalStates.add(JSON.parse(l).state); } catch {}
 
 // bucket mix: ~28% accessibility-style, ~3% out of scope, the rest core split 40/40/20 easy/medium/hard
 const byBucket = { a11y: TEMPLATES.filter((t) => t.cat === "a11y"), scope: TEMPLATES.filter((t) => t.cat === "scope"), easy: [], medium: [], hard: [] };
 for (const t of TEMPLATES.filter((t) => t.cat === "core")) byBucket[t.tier].push(t);
 // --templates v3: only the targeted v3 templates (gen/templates_v3.mjs), picked by their weights
-const v5 = flag("templates") === "v5";
+const v6 = flag("templates") === "v6";
+const v5 = flag("templates") === "v5" || v6;
 const v4 = flag("templates") === "v4" || v5;
 const v3 = flag("templates") === "v3" || v4;
-const TPL = v5 ? V5 : flag("templates") === "v4" ? V4 : V3;
+const area = flag("area", null); // v6: only the templates of one area (family prefix), for testing a template file
+const TPL = v6 ? V6.filter((t) => !area || (t.family || "").startsWith(area) || t.name.startsWith(area)) : v5 ? V5 : flag("templates") === "v4" ? V4 : V3;
 const v3Total = TPL.reduce((a, t) => a + t.weight, 0);
 function pickV3() { let u = r.f() * v3Total; for (const t of TPL) { u -= t.weight; if (u <= 0) return t; } return TPL.at(-1); }
 function pickTemplate() {
@@ -193,7 +197,7 @@ async function one() {
   if (strict && h.sim >= 0.6) { bump(stats.heldout, "strict sim>=0.6"); famBump(t, "heldout strict"); return; }
   const v = await verify(ex);
   if (v) { bump(stats.drop, v.split(":")[0]); famBump(t, "verify " + v.split(":")[0]); failures.push(`${t.name}: ${v} | ${ex.request}`); bump(stats.byTemplate, t.name + " FAIL"); return; }
-  const row = { id: `${v5 ? "v5g" : v4 ? "v4g" : v3 ? "v3g" : "g"}${String(kept.length + 1).padStart(5, "0")}`, family: t.family || null, template: t.name, tier: t.tier, cat: t.cat, fixture_kind: ex.fx?.kind || null, state: ex.fx?.desc || "empty model", setup: ex.fx?.setup || [], request: ex.request, commands: ex.commands, check: ex.check, sim: h.sim, sim_eval: h.simId };
+  const row = { id: `${v6 ? "v6g" : v5 ? "v5g" : v4 ? "v4g" : v3 ? "v3g" : "g"}${String(kept.length + 1).padStart(5, "0")}`, family: t.family || null, template: t.name, tier: t.tier, cat: t.cat, fixture_kind: ex.fx?.kind || null, state: ex.fx?.desc || "empty model", setup: ex.fx?.setup || [], request: ex.request, commands: ex.commands, check: ex.check, sim: h.sim, sim_eval: h.simId };
   kept.push(row);
   stats.kept++; famBump(t, "kept"); bump(stats.byTemplate, t.name); bump(stats.tiers, t.tier); bump(stats.cats, t.cat);
   if (h.sim >= 0.6) stats.simHi++;
@@ -208,7 +212,8 @@ while (kept.length < N && stats.tried < N * 4) {
 }
 
 // 5% dev split (synthetic, for early stopping), by a stable hash of the id
-const dev = kept.filter((_, i) => i % 20 === 7), train = kept.filter((_, i) => i % 20 !== 7);
+const devEvery = Number(flag("dev-every", 20));
+const dev = kept.filter((_, i) => i % devEvery === 7 % devEvery), train = kept.filter((_, i) => i % devEvery !== 7 % devEvery);
 writeFileSync(join(out, "train.jsonl"), train.map((x) => JSON.stringify(x)).join("\n") + "\n");
 writeFileSync(join(out, "dev.jsonl"), dev.map((x) => JSON.stringify(x)).join("\n") + "\n");
 closest.sort((a, b) => b[0] - a[0]);
