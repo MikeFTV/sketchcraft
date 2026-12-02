@@ -206,4 +206,42 @@ describe("playing a flipbook", () => {
     await end();
     expect(sent).toHaveLength(1);
   });
+  it("a long play renews its batch before the engine would close it, and puts the model back first so nothing is kept", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let clock = 0;
+    let id = 0;
+    const pb = await beginPlayback(async (c) => (sent.push(c), c.cmd === "begin_batch" ? { ok: true, batch: ++id } : { ok: true }), () => clock);
+    let restored = 0;
+    const restore = async () => void (restored++, sent.push({ cmd: "restore" }));
+    // 160 s of frames every 100 ms: never past the engine's 150 s with the same batch
+    let renewals = 0;
+    let longest = 0;
+    let began = 0;
+    for (clock = 100; clock <= 160_000; clock += 100) {
+      if (await pb.renew(restore)) {
+        renewals++;
+        longest = Math.max(longest, clock - began);
+        began = clock;
+      }
+    }
+    longest = Math.max(longest, clock - began);
+    expect(renewals).toBe(1);
+    expect(longest).toBeLessThan(150_000);
+    expect(restored).toBe(1);
+    expect(sent.map((c) => c.cmd)).toEqual(["begin_batch", "restore", "end_batch", "begin_batch"]);
+    await pb();
+    expect(sent.at(-1)).toEqual({ cmd: "end_batch", id: 2 });
+  });
+  it("a gap longer than the engine's quiet time starts a fresh batch (the old one may be closed already)", async () => {
+    const sent: string[] = [];
+    let clock = 0;
+    const pb = await beginPlayback(async (c) => (sent.push(String(c.cmd)), { ok: true, batch: 1 }), () => clock);
+    let restored = 0;
+    clock = 28_000;
+    expect(await pb.renew(async () => void restored++)).toBe(true);
+    expect(restored).toBe(0);
+    expect(sent).toEqual(["begin_batch", "end_batch", "begin_batch"]);
+    clock = 28_100;
+    expect(await pb.renew(async () => void restored++)).toBe(false);
+  });
 });
