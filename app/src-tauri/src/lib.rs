@@ -93,7 +93,7 @@ fn guarded<T>(f: impl FnOnce() -> T, fallback: impl FnOnce(String) -> T) -> T {
 /// `source` is "plugin" for commands that plugin code asked for (JavaScript or
 /// SketchUp Ruby): those run under the plugin allowlist in `sketchcraft::policy`
 /// (modeling only: no files, programs, network or plugin management).
-#[tauri::command]
+#[tauri::command(async)]
 fn exec(state: tauri::State<App>, cmd: Value, source: Option<String>, plugin: Option<String>) -> Value {
     let caller = if source.as_deref() == Some("plugin") { sketchcraft::policy::Caller::Plugin } else { sketchcraft::policy::Caller::Ui };
     let mut live = engine(&state);
@@ -101,7 +101,7 @@ fn exec(state: tauri::State<App>, cmd: Value, source: Option<String>, plugin: Op
 }
 
 /// SketchCraft AI box: what the model is told about the model (and the group names it may use as @name).
-#[tauri::command]
+#[tauri::command(async)]
 fn ai_state(state: tauri::State<App>) -> String {
     let mut live = engine(&state);
     guarded(|| ai::state(&mut live), |_| "empty model".into())
@@ -118,7 +118,7 @@ async fn ai_chat(messages: Value, url: Option<String>) -> Result<Value, String> 
 }
 
 /// SketchCraft AI box: run the model's answer as an untrusted agent (policy allowlist), one undo step.
-#[tauri::command]
+#[tauri::command(async)]
 fn ai_apply(state: tauri::State<App>, commands: Value) -> Value {
     let mut live = engine(&state);
     guarded(|| ai::apply(&mut live, &commands), |msg| serde_json::json!({"ok": false, "error": format!("SketchCraft hit a bug running that ({msg}). Undo if anything looks wrong."), "rows": []}))
@@ -127,7 +127,7 @@ fn ai_apply(state: tauri::State<App>, commands: Value) -> Value {
 /// SketchCraft AI box debugger: append one turn (request, what the model was told, its raw answer, what ran, every
 /// result and error, timing) as a JSON line to `AI debug/<date>.jsonl` beside the model. Local only; nothing is sent.
 /// Only the hidden labs AI box calls this; the log is capped (size per day, number of days).
-#[tauri::command]
+#[tauri::command(async)]
 fn ai_log(state: tauri::State<App>, entry: Value) -> Result<String, String> {
     let doc = engine(&state).doc.clone();
     let dir = doc.parent().map(|d| d.join("AI debug")).unwrap_or_else(|| std::path::PathBuf::from("AI debug"));
@@ -140,13 +140,13 @@ fn ai_log(state: tauri::State<App>, entry: Value) -> Result<String, String> {
     ai::append_log(&dir, day, &line, ai::LOG_MAX_FILE_BYTES, ai::LOG_KEEP_FILES).map(|p| p.display().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn scene(state: tauri::State<App>) -> Value {
     let live = engine(&state);
     guarded(|| live.scene(), |_| serde_json::json!({"ok": false}))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn sync(state: tauri::State<App>) -> bool {
     let mut live = engine(&state);
     guarded(|| live.sync(), |_| false)
@@ -267,7 +267,7 @@ fn last_hash_path(ora: &std::path::Path) -> std::path::PathBuf {
 /// Open a material's picture in PhotoCraft: `texture` is its data: URL, `guide` the UV layout drawn at the same size.
 /// The `.ora` from last time is reopened while the material still has the picture that came back from it (so its
 /// PhotoCraft layers are kept); otherwise it's written fresh, the old one kept as `.ora.bak`.
-#[tauri::command]
+#[tauri::command(async)]
 fn photocraft_open(state: tauri::State<App>, material: String, texture: String, guide: Option<String>) -> Result<Value, String> {
     let ora = photocraft::ora_path(&textures_dir(&state), &material);
     let tex = photocraft::decode_data_url(&texture)?;
@@ -297,7 +297,7 @@ fn photocraft_open(state: tauri::State<App>, material: String, texture: String, 
 
 /// Has the material's `.ora` been saved since `since` (ms)? Then its picture, flattened without the UV guide, as a
 /// PNG data: URL. `psd`: PhotoCraft saved a PSD beside it instead (the document holds something OpenRaster can't).
-#[tauri::command]
+#[tauri::command(async)]
 fn photocraft_poll(state: tauri::State<App>, material: String, since: u64) -> Result<Value, String> {
     use base64::Engine as _;
     let ora = photocraft::ora_path(&textures_dir(&state), &material);
@@ -320,7 +320,7 @@ fn texturecraft_status() -> bool {
 
 /// The folder `Textures/<name>` beside the model, made if needed, and the GLB path to write the selection to. The page
 /// then runs `export_glb` to that path and calls `texturecraft_open`. `name` is cleaned to letters, digits, `-` and `_`.
-#[tauri::command]
+#[tauri::command(async)]
 fn texturecraft_prepare(state: tauri::State<App>, name: String) -> Result<Value, String> {
     if !cfg!(desktop) {
         return Err("Painting in TextureCraft works on a computer".into());
@@ -333,7 +333,7 @@ fn texturecraft_prepare(state: tauri::State<App>, name: String) -> Result<Value,
 /// Start TextureCraft on the object's folder: its saved `.tcraft` project when there is one (layers kept), else the GLB
 /// just written. Returns `since`, the time (ms) after which an export counts as new. Errors with `texturecraft-missing`
 /// when TextureCraft isn't installed.
-#[tauri::command]
+#[tauri::command(async)]
 fn texturecraft_open(state: tauri::State<App>, name: String) -> Result<Value, String> {
     #[cfg(mobile)]
     {
@@ -361,7 +361,7 @@ fn texturecraft_open(state: tauri::State<App>, name: String) -> Result<Value, St
 
 /// Has TextureCraft exported textures for `material` into the object's folder since `since` (ms)? Then the base
 /// colour as a `data:` URL, the mean roughness and metallic, and the normal map's file name (kept in the folder).
-#[tauri::command]
+#[tauri::command(async)]
 fn texturecraft_poll(state: tauri::State<App>, name: String, material: String, since: u64) -> Result<Value, String> {
     let dir = texturecraft::object_dir(&textures_dir(&state), &name);
     match texturecraft::read_export(&dir, &material, since)? {
