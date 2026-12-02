@@ -1,8 +1,8 @@
 //! Plugins: small scripts that add commands to SketchCraft. Each is a folder
 //! with `plugin.json` (its name and commands) and `main.js`, run by the app in
 //! a sandbox (a Web Worker with no page, network or file access) that can
-//! only call engine commands. Built-in plugins ship inside the app; others
-//! live in ~/Documents/SketchCraft/Plugins. Also here: `parts`, the sizes a
+//! only call engine commands. Two plugins ship inside the app (Cut list, Map region); every other one
+//! is a download that lives in ~/Documents/SketchCraft/Plugins. Also here: `parts`, the sizes a
 //! cut list needs.
 
 
@@ -18,10 +18,7 @@ use std::path::{Path, PathBuf};
 
 const BUILTIN: &[(&str, &str, &str)] = &[
     ("cutlist", include_str!("../plugins/cutlist/plugin.json"), include_str!("../plugins/cutlist/main.js")),
-    ("shelves", include_str!("../plugins/shelves/plugin.json"), include_str!("../plugins/shelves/main.js")),
-    ("framing", include_str!("../plugins/framing/plugin.json"), include_str!("../plugins/framing/main.js")),
     ("mapregion", include_str!("../plugins/mapregion/plugin.json"), include_str!("../plugins/mapregion/main.js")),
-    ("giftracer", include_str!("../plugins/giftracer/plugin.json"), include_str!("../plugins/giftracer/main.js")),
 ];
 
 /// Where people put their own plugins.
@@ -190,6 +187,85 @@ pub fn manifest_of(id: &str) -> Option<Value> {
     std::fs::read_to_string(dir().join(id).join("plugin.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
 }
 
+/// The app's own version, for a plugin's "requires".
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// "0.3.15" as numbers (one to three dot-separated whole numbers; missing ones are 0).
+fn parse_version(s: &str) -> Option<[u32; 3]> {
+    let parts: Vec<&str> = s.trim().split('.').collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let mut out = [0u32; 3];
+    for (i, p) in parts.iter().enumerate() {
+        if p.is_empty() || p.len() > 6 || !p.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        out[i] = p.parse().ok()?;
+    }
+    Some(out)
+}
+
+/// Why a plugin can't be used with this version of SketchCraft, from its plugin.json "requires" (the least version
+/// it works with, like "0.3.15"). None when there is no "requires" or the app is new enough.
+pub fn requires_problem(manifest: &Value, name: &str) -> Option<String> {
+    // SKETCHCRAFT_APP_VERSION stands in for the app's version (tests, so a plugin that needs the next release can be tried now)
+    let app = std::env::var("SKETCHCRAFT_APP_VERSION").ok().filter(|v| parse_version(v).is_some());
+    requires_problem_for(manifest, name, app.as_deref().unwrap_or(APP_VERSION))
+}
+
+fn requires_problem_for(manifest: &Value, name: &str, app: &str) -> Option<String> {
+    let r = manifest.get("requires")?;
+    let name: String = name.chars().filter(|c| !c.is_control() && !crate::text::is_format_char(*c) && !crate::text::is_invisible_filler(*c)).take(80).collect();
+    let Some(need) = r.as_str().and_then(parse_version) else {
+        return Some(format!("{name}: \"requires\" in plugin.json must be a version like \"0.3.15\""));
+    };
+    let have = parse_version(app)?;
+    (have < need).then(|| format!("{name} needs SketchCraft {} or later (you have {})", r.as_str().unwrap_or("").trim(), app))
+}
+
+/// The sample file an installed plugin ships next to its main.js, as base64. The name must be a plain file name
+/// (the rule app/src/pluginclean.ts applies to a file field's `sample`); only the plugin's own folder is read, never
+/// a link out of it, up to 4 MB.
+pub fn sample(id: &str, name: &str) -> Result<Value> {
+    use base64::Engine as _;
+    const MAX_SAMPLE: u64 = 4 << 20;
+    let plain = {
+        let (stem, ext) = name.rsplit_once('.').unwrap_or(("", ""));
+        let ok = |c: char, dash: bool| c.is_ascii_lowercase() || c.is_ascii_digit() || (dash && c == '-');
+        name.len() <= 50 && !stem.is_empty() && stem.len() <= 41 && stem.chars().enumerate().all(|(i, c)| ok(c, i > 0)) && (1..=8).contains(&ext.len()) && ext.chars().all(|c| ok(c, false))
+    };
+    if !plain {
+        bail!("not a plain sample file name");
+    }
+    // the same id rule manifest_of uses, and never a built-in (those ship with the app)
+    if manifest_of(id).is_none() || BUILTIN.iter().any(|(b, ..)| *b == id) {
+        bail!("no plugin {id}");
+    }
+    let folder = dir().join(id);
+    let path = folder.join(name);
+    let meta = std::fs::symlink_metadata(&path).map_err(|_| anyhow::anyhow!("{id} has no sample named {name}"))?;
+    if !meta.is_file() {
+        bail!("{name} isn't a plain file");
+    }
+    if meta.len() > MAX_SAMPLE {
+        bail!("the sample is over 4 MB");
+    }
+    // where the system can resolve paths, it must still be inside the folder (the browser build's file system can't, and
+    // there the lstat above already ruled out a link)
+    if let (Ok(p), Ok(f)) = (std::fs::canonicalize(&path), std::fs::canonicalize(&folder)) {
+        if !p.starts_with(f) {
+            bail!("{name} is outside the plugin's folder");
+        }
+    }
+    let mut b = Vec::new();
+    std::fs::File::open(&path)?.take(MAX_SAMPLE + 1).read_to_end(&mut b)?;
+    if b.len() as u64 > MAX_SAMPLE {
+        bail!("the sample is over 4 MB");
+    }
+    Ok(json!({"name": name, "bytes": b.len(), "data": base64::engine::general_purpose::STANDARD.encode(&b)}))
+}
+
 /// A folder name for a plugin: lowercase letters, digits and dashes.
 fn slug(s: &str) -> String {
     let mut out = String::new();
@@ -307,7 +383,7 @@ pub fn install(bytes: &[u8], file_name: Option<&str>, opts: &InstallOpts) -> Res
             bail!("unsafe file name in the plugin: {}", name.chars().filter(|c| !c.is_control() && !crate::text::is_format_char(*c) && !crate::text::is_invisible_filler(*c)).take(80).collect::<String>());
         }
         let ext = Path::new(rel).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if !matches!(ext.as_str(), "json" | "js" | "svg" | "png" | "md" | "txt" | "rb") {
+        if !matches!(ext.as_str(), "json" | "js" | "svg" | "png" | "gif" | "jpg" | "jpeg" | "md" | "txt" | "rb") {
             continue; // other files aren't needed
         }
         // count what is really there, not what the header says it will be
@@ -330,6 +406,9 @@ pub fn install(bytes: &[u8], file_name: Option<&str>, opts: &InstallOpts) -> Res
     let name = m.get("name").and_then(|n| n.as_str()).filter(|n| !n.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("plugin.json needs a name"))?;
     if !manifest_is_ruby(&m) && !m.get("commands").is_some_and(|c| c.is_array()) {
         bail!("plugin.json needs a commands list");
+    }
+    if let Some(why) = requires_problem(&m, name) {
+        bail!("{why}");
     }
     let id = slug(name);
     if id.is_empty() || BUILTIN.iter().any(|(b, ..)| *b == id) {
@@ -564,6 +643,11 @@ pub fn list() -> Value {
         for p in dirs {
             let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let manifest = std::fs::read_to_string(p.join("plugin.json"));
+            // a plugin that needs a newer SketchCraft is listed as a problem, not run
+            if let Some(why) = manifest.as_ref().ok().and_then(|m| serde_json::from_str::<Value>(m).ok()).and_then(|v| requires_problem(&v, v["name"].as_str().unwrap_or(&id))) {
+                problems.push(json!({"id": id, "error": why}));
+                continue;
+            }
             let code = std::fs::read_to_string(p.join("main.js"));
             // a SketchUp Ruby extension has .rb files instead of main.js
             let is_ruby = manifest.as_ref().ok().and_then(|m| serde_json::from_str::<Value>(m).ok()).is_some_and(|v| manifest_is_ruby(&v));

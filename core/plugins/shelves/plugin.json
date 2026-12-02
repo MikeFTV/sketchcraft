@@ -1,6 +1,7 @@
 {
-  "name": "Shelves",
-  "version": "1.0.0",
+  "name": "Shelf unit",
+  "version": "1.1.0",
+  "requires": "0.3.15",
   "author": "SketchCraft",
   "description": "Builds a shelf unit from a few sizes, every board its own group (ready for Cut list).",
   "commands": [

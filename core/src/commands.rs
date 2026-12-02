@@ -156,6 +156,7 @@ impl Command {
                 | Command::PluginFetch { .. }
                 | Command::MapTile { .. }
                 | Command::InstallPlugin { .. }
+                | Command::PluginSample { .. }
                 | Command::RemovePlugin { .. }
                 | Command::SaveText { .. }
                 | Command::Components
@@ -1341,7 +1342,7 @@ impl Engine {
             ) => self.run_files(c),
             c @ (
                 Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
-                Command::RemovePlugin { .. } | Command::SaveText { .. } | Command::Library { .. } |
+                Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),
             c @ (

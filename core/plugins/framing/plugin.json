@@ -1,6 +1,7 @@
 {
-  "name": "Framing",
-  "version": "1.0.0",
+  "name": "Stud wall",
+  "version": "1.1.0",
+  "requires": "0.3.15",
   "author": "SketchCraft",
   "description": "Stud walls: click where a wall starts and ends; plates and studs at your spacing, every board its own group (ready for Cut list).",
   "commands": [

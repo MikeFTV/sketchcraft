@@ -173,8 +173,9 @@ Plugins are small JavaScript files that add commands, ask questions with forms,
 and build or measure geometry. They run sandboxed (no network, no files). A
 subset of SketchUp's Ruby API runs too (`.rb` and `.rbz`).
 [Writing a plugin](docs/PLUGINS.md), with the built-in
-[Cut list](core/plugins/cutlist/main.js) and [Shelves](core/plugins/shelves/main.js)
-as examples.
+[Cut list](core/plugins/cutlist/main.js) and [Shelf unit](core/plugins/shelves/main.js)
+as examples. Cut list and Map region come with the app; Trace a GIF, Shelf unit and Stud wall are free
+downloads at [trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) (**File › Plugins ▸ Get more plugins…**).
 
 ## Building from source
 

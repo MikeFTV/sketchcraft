@@ -32,6 +32,16 @@ What changed in each SketchCraft release, newest first. The format follows
   matching finish; click one to paint with it, or to paint the picked faces. Search them by name. They work in the
   desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
 
+### Changed
+- **Trace a GIF, Shelf unit and Stud wall are now free downloads** from trysketchcraft.com/plugins/ instead of coming
+  inside the app, which keeps Cut list and Map region built in. The new **Get more plugins…** button in **File ›
+  Plugins**, in **Manage plugins…** and in the command palette (Shift+S) opens that page in your browser; download a
+  plugin, then **Manage plugins… › Install from file…**. Anyone updating from 0.3.14 sees a one-time note about it. A
+  downloaded plugin can now include a sample file of its own, so Trace a GIF's **Use the sample** (the dancing bird)
+  works once it is installed, and its Learn lesson starts with getting it. A plugin's `plugin.json` can say the
+  least SketchCraft it needs (`"requires": "0.3.15"`); an older app refuses it and says why. Plugin authors: see
+  docs/PLUGINS.md. Every future plugin will be a download.
+
 ### Fixed
 - **No text on a Linux with no fonts.** On a bare Linux (a proot container on a tablet, a minimal Debian) every menu,
   button and label drew blank, because the interface used only system fonts and there were none. Inter, already shipped

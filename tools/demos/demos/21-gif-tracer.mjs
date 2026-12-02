@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { exec, pageScene, ROOT } from '../lib.mjs';
+import { exec, installDownload, pageScene, ROOT } from '../lib.mjs';
 
-// The sample the plugin offers (app/public/samples/dancing-bird.gif) and its outlines, frame by frame, in GIF
+// The sample the plugin ships (core/plugins/giftracer/dancing-bird.gif) and its outlines, frame by frame, in GIF
 // pixels (tools/demos/data/dancing-bird.json): what this demo traces by hand.
 const BIRD = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/demos/data/dancing-bird.json'), 'utf8'));
 const N = BIRD.frames.length;
@@ -13,6 +13,8 @@ export default {
   topic: 'Plugins',
   about: 'Trace the dancing bird: every frame becomes a see-through board; trace it with Freehand, step with onion skin, play it back, export your own GIF.',
   async setup() {
+    // Trace a GIF is a download: it is installed first, sample file and all (core/plugins/giftracer)
+    installDownload('giftracer', 'trace-a-gif');
     await exec({ cmd: 'new' });
   },
   async steps(h) {
