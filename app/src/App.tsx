@@ -81,6 +81,7 @@ import { MouseDialog } from "./mousedialog";
 import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
+import { PluginsMovedNotice } from "./pluginsnotice";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
 import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
 import { ImportReportDialog } from "./importreportdialog";
@@ -980,6 +981,7 @@ function ModelingApp() {
       { id: "win.themes", label: tr("menu.themes"), hint: tr("palette.d.themes"), run: () => setShowSkins(true) },
       { id: "help.welcome", label: tr("menu.welcome"), hint: hn("menu.help", "palette.d.welcome"), run: () => setShowWelcome(true) },
       ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, hint: `${tr("palette.g.plugin")} · ${cleanLabel(c.hint ?? pl.name, 120)}`, run: () => void runPluginCommand(pl, c.id) }))),
+      { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openLink("plugins") },
       { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => (reloadPlugins(), setShowPlugins(true)) },
       ...(layout === "classic" ? [{ id: "win.tray", label: tr(tray ? "palette.hideTray" : "palette.showTray"), hint: hn("palette.g.classic", "palette.d.tray"), run: () => setTray(!tray) }] : []),
       {
@@ -2056,6 +2058,7 @@ function ModelingApp() {
           />
         )}
         <UpdateCard />
+        <PluginsMovedNotice />
         {scene && showTimeline && <TimelinePanel scene={scene} run={run} api={api} setTool={chooseTool} onToast={say} onClose={() => setShowTimeline(false)} />}
         {showWelcome && (
           <Welcome

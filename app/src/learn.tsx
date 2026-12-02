@@ -10,6 +10,7 @@ import { store } from "./skins";
 import { Sheet, SheetHead } from "./sheet";
 import { keyText, useKeymap, withKeys } from "./keymapstore";
 import { useLocale } from "./locale";
+import { openLink } from "./links";
 
 /** What a step can look at. */
 export interface LearnCtx {
@@ -68,6 +69,8 @@ interface Step {
   do: string;
   /** how, if it isn't obvious */
   how?: string;
+  /** a button the step shows while it is the one to do */
+  button?: "getPlugins";
   done: (c: LearnCtx, b: Base) => boolean;
 }
 
@@ -210,7 +213,7 @@ export const LESSONS: Lesson[] = [
     minutes: 5,
     demo: "gif-tracer",
     steps: [
-      { do: "Open the dancing bird", how: "File › Plugins ▸ Trace a GIF…, Use the sample, OK, then Make the boards.", done: (c) => flipBoards(c.scene) > 0 },
+      { do: "Get Trace a GIF, then open the dancing bird", how: "Trace a GIF is a free download: press Get more plugins… below, then File › Plugins › Manage plugins… › Install from file…. After that: File › Plugins ▸ Trace a GIF…, Use the sample, OK, then Make the boards.", button: "getPlugins", done: (c) => flipBoards(c.scene) > 0 },
       { do: "Trace frame 1", how: "Press {key:freehand} and drag around the bird; {key:circle} for each eye. What you draw stays on the board.", done: (c) => traced(c.scene, 1) },
       { do: "Step to frame 2 and trace it", how: "▶ on the flipbook bar. Onion skin shows frame 1 faintly, to keep the motion smooth.", done: (c) => traced(c.scene, 2) },
       { do: "Trace the rest, then press Play", how: "Copy frame → next starts a frame from the one before. Then File › Export › Flipbook… makes your tracing a GIF of your own.", done: (c) => flipBoards(c.scene) > 0 && Array.from({ length: flipBoards(c.scene) }, (_, i) => traced(c.scene, i + 1)).every(Boolean) },
@@ -403,6 +406,11 @@ export function LessonCard({ id, ctx, onClose, onToast }: { id: string; ctx: Lea
             <span>
               {t(`learn.step.${lesson.id}.${i}.do`)}
               {i === current && s.how && <em>{withKeys(t(`learn.step.${lesson.id}.${i}.how`))}</em>}
+              {i === current && s.button === "getPlugins" && (
+                <button className="btn small" data-testid="lesson-get-plugins" onClick={() => openLink("plugins")}>
+                  {t("menu.getPlugins")}
+                </button>
+              )}
             </span>
           </li>
         ))}

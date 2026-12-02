@@ -111,7 +111,7 @@ export interface MenuCtx {
   // dialogs and links
   open: Record<"restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "themes" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
-  openLink: (which: "issues") => void;
+  openLink: (which: "issues" | "plugins") => void;
 }
 
 /** every menu action by id */
@@ -152,6 +152,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   out["file.livelink"].hidden = !c.desktop;
   add("file.report", c.file.report);
   add("win.plugins", c.open.plugins);
+  add("file.getplugins", () => c.openLink("plugins"));
 
   // Edit
   add("edit.undo", c.edit.undo);

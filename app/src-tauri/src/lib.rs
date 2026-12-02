@@ -183,6 +183,7 @@ fn link_url(which: &str) -> Option<&'static str> {
         "license" => "https://github.com/jasonsutter87/sketchcraft/blob/main/LICENSE",
         "changelog" => "https://github.com/jasonsutter87/sketchcraft/blob/main/CHANGELOG.md",
         "issues" => "https://github.com/jasonsutter87/sketchcraft/issues",
+        "plugins" => "https://trysketchcraft.com/plugins/",
         "texturecraft" => texturecraft::RELEASES,
         _ => return None,
     })

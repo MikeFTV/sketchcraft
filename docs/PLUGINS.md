@@ -17,17 +17,32 @@ the next time you open the Plugins menu, and in Shift+S.
 
 ## plugin.json
 
+Only two plugins ship inside the app: **Cut list** and **Map region**. Every other plugin is a
+download: **File › Plugins ▸ Get more plugins…** (also in Manage plugins… and Shift+S) opens the
+library at <https://trysketchcraft.com/plugins/>, and **Manage plugins… › Install from file…** installs
+the `.zip` you downloaded. Trace a GIF, Shelf unit and Stud wall are downloads; their source stays in
+`core/plugins/`, and the website zips it from there (everything in the folder at the top of the zip).
+
 ```json
 {
   "name": "Board feet",
   "version": "1.0.0",
   "author": "You",
   "description": "Totals the board feet of the selected parts.",
+  "requires": "0.3.15",
   "commands": [
     { "id": "board-feet", "label": "Board feet…", "hint": "Board feet of the selection" }
   ]
 }
 ```
+
+### `requires`: the least SketchCraft it works with
+
+`"requires": "0.3.15"` (optional) says the plugin needs that version of SketchCraft or a later one: one to
+three whole numbers separated by dots. Installing it on an older app is refused (`Trace a GIF needs SketchCraft
+0.3.15 or later (you have 0.3.14)`), and one already in the Plugins folder is listed under the plugins as a
+problem instead of running. A value that isn't a version is refused too. SketchCraft 0.3.14 and older ignore
+the field, so it only protects newer apps.
 
 ### A tool bar button
 
@@ -134,11 +149,17 @@ ctx.toast(`${f.name}: ${f.bytes.length} bytes`);
 A plugin gets only the files the person picks, one at a time. It can't list
 folders, read anything else or write files.
 
-A built-in plugin can also offer a sample that ships with the app, from
-`app/public/samples/`: `ctx.pickFile({ accept: ["gif"], sample: "dancing-bird.gif" })`
-adds a **Use the sample** button next to the file chooser (Trace a GIF's
-Learn lesson starts from it). The name must be a plain file name. Other
-plugins' `sample` is ignored.
+A plugin can also ship a sample file: put it in the plugin's own folder, next to
+`main.js` (a download's zip carries it), and name it:
+`ctx.pickFile({ accept: ["gif"], sample: "dancing-bird.gif" })` adds a **Use the
+sample** button next to the file chooser (Trace a GIF's Learn lesson starts from
+it). The name must be a plain file name (lowercase letters, digits and dashes, then
+a dot and a short extension: no folders, no `..`), and the file at most 4 MB. The app
+reads that one file from the plugin's folder through the engine, never anything else
+there; the zip installs `.gif`, `.png` and `.jpg` files along with `.json`, `.js`,
+`.svg`, `.md`, `.txt` and `.rb`. The two built-in plugins' samples would come from the
+app's own `samples/` folder. In the browser build a plugin installs only for the
+session (its folder is in memory), and its sample works the same way.
 
 ## Downloads: `ctx.fetch` and `"network"`
 
@@ -176,7 +197,7 @@ desktop app (the browser version has no network for plugins).
 `ctx.run({ cmd: "gif_frames", data: <base64> })` reads an animated GIF's bytes (what `pickFile`
 gave you, as base64) into `{ width, height, frames: [{ data: <PNG data: URL>, delay_ms }] }`:
 at most 120 frames, a 4096 × 4096 canvas and 160 million pixels in all, pictures scaled to
-800 px. The built-in [Trace a GIF](../core/plugins/giftracer/main.js) plugin uses it.
+800 px. The [Trace a GIF](../core/plugins/giftracer/main.js) plugin uses it.
 
 ## Tools: `sketchcraft.tool`
 
@@ -212,8 +233,8 @@ it locked to (`endpoint`, `midpoint`, `center`, `origin`, `on-edge`, `face`,
 | `ctx.finish()` | leave the tool (Esc or picking another tool does too) |
 
 Each move or click gets ten seconds; moves that arrive while the last one is
-still busy are skipped, so keep `move` quick. The built-in
-[Framing](../core/plugins/framing/main.js) plugin (Stud wall) is a full example.
+still busy are skipped, so keep `move` quick. The
+[Stud wall](../core/plugins/framing/main.js) plugin is a full example.
 
 `ctx.run` takes the same commands as the CLI and the MCP server: draw, push/pull,
 move, paint, group, place components and more (see the README's command

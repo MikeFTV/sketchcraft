@@ -310,6 +310,8 @@ pub enum Command {
         #[serde(default)]
         replace: bool,
     },
+    /// The sample file an installed plugin ships beside its main.js (a plain name, up to 4 MB), as base64.
+    PluginSample { id: String, name: String },
     /// Remove a plugin you installed (moved aside to Plugins/.removed, not deleted).
     RemovePlugin { id: String },
     /// Write text to a file (the app's Save CSV; plugins can't reach it).

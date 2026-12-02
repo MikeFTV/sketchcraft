@@ -53,3 +53,9 @@
     transition: width 0.2s;
   }
 }
+
+/* the one-time "plugins are downloads now" note sits at the left, clear of the update card */
+.update-card.plugins-moved {
+  right: auto;
+  left: 16px;
+}

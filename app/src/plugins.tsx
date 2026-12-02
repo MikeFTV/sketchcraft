@@ -8,6 +8,8 @@ import { confirm } from "./ask";
 import { exec } from "./engine";
 import { pickSave } from "./files";
 import { useLocale } from "./locale";
+import { openLink } from "./links";
+import { sampleBlob } from "./pluginsample";
 import { cleanForm, cleanLabel, cleanMenu, hostLabel, installHosts, cleanResult, cleanText, MAX_MENU_ITEMS, MAX_PLUGIN_FILE, type PluginField, type PluginForm, type PluginResult } from "./pluginclean";
 
 export { cleanForm, cleanResult };
@@ -313,6 +315,11 @@ export function PluginsDialog({
             )}
           </div>
         ))}
+        {!list.plugins.some((p) => !p.builtin) && (
+          <div className="plugin-none small muted" data-testid="plugins-none">
+            <span>{t("plugins.noneDownloaded")}</span>
+          </div>
+        )}
         {list.problems.map((p) => (
           <div key={`x${p.id}`} className="plugin-row off">
             <span />
@@ -327,6 +334,9 @@ export function PluginsDialog({
       <div className="row gap" style={{ marginTop: 14 }}>
         <button className="btn small" onClick={() => file.current?.click()} disabled={busy}>
           {busy ? t("plugins.installing") : t("plugins.installFile")}
+        </button>
+        <button className="btn small" data-testid="get-plugins" onClick={() => openLink("plugins")}>
+          {t("menu.getPlugins")}
         </button>
         {list.dir && (
           <button className="btn small ghost" onClick={() => exec({ cmd: "reveal", path: list.dir })}>
@@ -405,16 +415,16 @@ export function PluginFormDialog({ form, plugin, units, done, stop }: { form: Pl
       // the person's own click opens the file chooser: the plugin never sees a path, only what's picked
       <div className="plugin-file-row">
         <input type="file" className="plugin-file" accept={f.accept?.length ? f.accept.map((a) => `.${a}`).join(",") : undefined} onChange={(e) => setFiles((v) => ({ ...v, [f.id]: e.target.files?.[0] ?? null }))} />
-        {/* a built-in plugin's sample, shipped with the app (the Learn lesson starts from it) */}
-        {plugin.builtin && f.sample && (
+        {/* a sample: a built-in plugin's ships with the app (samples/); an installed plugin's sits in its own folder, and the engine hands over only that one file */}
+        {f.sample && (plugin.builtin || plugin.folder) && (
           <button
             type="button"
             className="btn small"
             data-testid="plugin-sample"
             onClick={async () => {
-              const r = await fetch(`${import.meta.env.BASE_URL}samples/${f.sample}`).catch(() => null);
-              if (!r?.ok) return setBad(t("plugins.noSample"));
-              const file = new File([await r.blob()], f.sample!);
+              const blob = await sampleBlob(plugin, f.sample!);
+              if (!blob) return setBad(t("plugins.noSample"));
+              const file = new File([blob], f.sample!);
               setFiles((v) => ({ ...v, [f.id]: file }));
               setBad(null);
             }}
