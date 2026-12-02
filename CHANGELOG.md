@@ -26,6 +26,10 @@ What changed in each SketchCraft release, newest first. The format follows
   desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
 
 ### Fixed
+- **Faces with holes export without T-junctions.** A face with two or more holes could be cut so that a triangle edge ran
+  across the gap between the holes with the holes' corners sitting on it, leaving the OBJ, glTF and other meshes not
+  watertight along that line. Every vertex of a face is now an endpoint of the triangle edges it lies on (the same
+  goes for points on a straight run of the outline), so hole sides are real edges. Thanks to pietervanstee. (#430)
 - **SketchUp import: glass, gravel and siding.** SketchUp paints a face on its front and on its back; the importer
   read only the front. A face painted only on its back (the shed's gravel ground) now wears that, and one painted both
   ways (siding outside, plywood inside) wears the side that faces away from the middle of its part, so walls no longer
