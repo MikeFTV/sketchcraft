@@ -577,6 +577,21 @@ pub fn write_output(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io:
     std::io::Write::write_all(&mut f, bytes.as_ref())
 }
 
+/// Write `bytes` beside `path` under a temporary name, then rename it over `path`, so a program watching the
+/// file (a renderer's model update) never reads half of it. The temporary file is removed if the write fails.
+pub fn write_output_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let path = path.as_ref();
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "out".into());
+    let tmp = path.with_file_name(format!(".{name}.writing"));
+    if let Err(e) = write_output(&tmp, bytes) {
+        std::fs::remove_file(&tmp).ok();
+        return Err(e);
+    }
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        std::fs::remove_file(&tmp).ok();
+    })
+}
+
 #[cfg(unix)]
 fn libc_eloop() -> i32 {
     libc::ELOOP

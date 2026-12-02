@@ -61,7 +61,8 @@ turn a DXF into surfaces you can pull up, and the **Curve** tool draws smooth
 curves through the points you click.
 
 **Pictures and walkthroughs.** Photoreal renders, sun studies, walkthrough
-videos, and styles from sketchy to blueprint.
+videos, and styles from sketchy to blueprint. **Live link** keeps an exported copy up to date for D5 Render,
+Twinmotion, Lumion or Blender to reload ([how](docs/guide/05-files.md#live-link-keep-a-renderers-copy-up-to-date)).
 
 <p align="center"><img src="docs/demos/studio-render.gif" alt="Rendering a model in the studio" width="860"></p>
 

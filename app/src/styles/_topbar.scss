@@ -58,6 +58,42 @@
   }
 }
 
+.linklive {
+  @include inline-row(6px);
+  margin-left: 6px;
+  padding: 3px 9px;
+  border-radius: $radius-pill;
+  background: #e8f0fb;
+  color: #1f5fae;
+  font-size: $font-s;
+  font-weight: 560;
+
+  i {
+    @include size(6px);
+    border-radius: 50%;
+    background: #3b82f6;
+  }
+
+  &[data-state="busy"] i {
+    animation: pulse 1s ease-in-out infinite;
+  }
+
+  &[data-state="error"] {
+    background: #fdecec;
+    color: #b42318;
+
+    i {
+      background: #d92d20;
+    }
+  }
+
+  .linklive-x {
+    margin-left: 2px;
+    cursor: pointer;
+    opacity: 0.7;
+  }
+}
+
 .top-actions {
   @include row(6px);
 
@@ -128,5 +164,11 @@
   &.wide {
     width: 100%;
     justify-content: center;
+  }
+}
+
+@keyframes linklive-pulse {
+  50% {
+    opacity: 0.3;
   }
 }

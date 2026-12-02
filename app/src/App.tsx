@@ -4,7 +4,7 @@ import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
 import { readFourViews, saveFourViews } from "./viewport/quad";
 import { groupRepairNotice, groupRepairOf } from "./grouprepair";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ClassicTray } from "./classictray";
 import { saveTrayOpen, toggleTrayPanel, trayShown, type TrayPanel } from "./tray";
 import { UpdateCard, checkForUpdatesNow } from "./updater";
@@ -12,7 +12,9 @@ import { ask, AskHost } from "./ask";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { drainOpenRequests } from "./openrequest";
-import { exec, execPlugin, inTauri, loadScene, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { clock, LiveLink, rememberLink, rememberedLink, type LinkConfig, type LinkStatus } from "./livelink";
+import { LiveLinkDialog, baseName, linkLine } from "./livelinkdialog";
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
@@ -259,7 +261,29 @@ function ModelingApp() {
   const [showPhotoModel, setShowPhotoModel] = useState(false);
   const [showRef, setShowRef] = useState(false);
   const [showFlipExport, setShowFlipExport] = useState(false);
+  const liveLinkRef = useRef<LiveLink | null>(null);
   const [showText3d, setShowText3d] = useState(false);
+  // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
+  const [showLiveLink, setShowLiveLink] = useState(false);
+  const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
+  const liveLink = useMemo(
+    () =>
+      new LiveLink({
+        write: async (cfg: LinkConfig) => {
+          const r = await exec({ cmd: `export_${cfg.format}`, path: cfg.path });
+          return r.ok ? null : String(r.error ?? "export failed");
+        },
+        revision: modelRevision,
+        now: () => Date.now(),
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+      }),
+    [],
+  );
+  liveLinkRef.current = liveLink;
+  useEffect(() => liveLink.subscribe(setLinkStatus), [liveLink]);
+  useEffect(() => () => liveLink.stop(), [liveLink]);
+  const linkAvailable = inTauri && !onMobileApp && !inWasm;
   // Project texture: the panel is about the selection it opened on
   const [showProjection, setShowProjection] = useState(false);
   // the UV editor
@@ -415,7 +439,7 @@ function ModelingApp() {
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
-  const refresh = useCallback(async () => setScene(await loadScene()), []);
+  const refresh = useCallback(async () => (setScene(await loadScene()), liveLinkRef.current?.notify()), []);
 
   const run = useCallback(
     async (cmd: Record<string, unknown>): Promise<Reply> => {
@@ -912,6 +936,7 @@ function ModelingApp() {
       { label: tr("menu.blueprint"), hint: tr("menu.file"), run: file.blueprint },
       { label: tr("menu.location"), hint: tr("palette.d.location"), run: () => setShowLocation(true) },
       { label: tr("menu.text3d"), hint: tr("menu.file"), run: () => setShowText3d(true) },
+      ...(linkAvailable ? [{ label: tr("menu.liveLink"), hint: tr("menu.file"), run: () => setShowLiveLink(true) }] : []),
       { label: tr("menu.report"), hint: tr("menu.file"), run: file.report },
       { id: "win.themes", label: tr("menu.themes"), hint: tr("palette.d.themes"), run: () => setShowSkins(true) },
       { id: "help.welcome", label: tr("menu.welcome"), hint: hn("menu.help", "palette.d.welcome"), run: () => setShowWelcome(true) },
@@ -1125,6 +1150,7 @@ function ModelingApp() {
       timeline: () => setShowTimeline(true),
       location: () => setShowLocation(true),
       text3d: () => setShowText3d(true),
+      liveLink: () => setShowLiveLink(true),
       projection: askProjection,
       positionTexture: askPosition,
       uvEditor: askUv,
@@ -1665,6 +1691,12 @@ function ModelingApp() {
             <span className="sep">/</span>
             <MenuBar menus={MENUS} actions={menuActions} plugins={pluginEntries} onOpenPlugins={() => void loadPlugins().then(setPlugins, () => {})} />
             <span className="doc">{docName}</span>
+            {linkStatus.on && (
+              <button className="linklive" data-state={linkStatus.error ? "error" : linkStatus.busy ? "busy" : "ok"} onClick={() => setShowLiveLink(true)} title={`${baseName(linkStatus.path ?? "")}: ${linkLine(linkStatus, tr, clock)}`}>
+                <i /> {tr("livelink.chip")}
+                <span role="button" aria-label={tr("livelink.stop")} className="linklive-x" onClick={(e) => (e.stopPropagation(), liveLink.stop(), say(tr("livelink.off")))}>×</span>
+              </button>
+            )}
             <span className="live" title={tr("app.liveTip")}>
               <i /> {tr("app.live")}
             </span>
@@ -2032,6 +2064,17 @@ function ModelingApp() {
         {positionFace != null && scene && api.current && <PositionPanel scene={scene} face={positionFace} run={run} api={api.current} onClose={() => setPositionFace(null)} onToast={say} />}
         {showUv && scene && <UvPanel scene={scene} sel={sel} setSel={setSel} run={run} color={color} setColor={setColor} tpaint={tpaint} setTPaint={setTPaint} checker={!!styles.checker} setChecker={(on) => setStyles((s) => ({ ...s, checker: on }))} onClose={() => setShowUv(false)} onToast={say} />}
         {showProjection && scene && <ProjectionPanel scene={scene} sel={sel} run={run} camera={() => api.current!.camera()} onClose={() => setShowProjection(false)} onToast={say} />}
+        {showLiveLink && (
+          <LiveLinkDialog
+            status={linkStatus}
+            initial={rememberedLink(currentFile)}
+            modelName={docName}
+            time={clock}
+            onStart={(cfg) => (rememberLink(currentFile, cfg), liveLink.start(cfg), say(tr("livelink.on").replace("{name}", () => baseName(cfg.path))))}
+            onStop={() => (liveLink.stop(), say(tr("livelink.off")))}
+            onClose={() => setShowLiveLink(false)}
+          />
+        )}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}

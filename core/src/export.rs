@@ -419,7 +419,7 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
     if let Some(dir) = Path::new(path).parent() {
         std::fs::create_dir_all(dir).ok();
     }
-    crate::safety::write_output(path, out)?;
+    crate::safety::write_output_atomic(path, out)?;
     Ok(tris)
 }
 
