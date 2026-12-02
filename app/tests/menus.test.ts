@@ -29,6 +29,7 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     showRight: true,
     leftTabs: ["outliner", "library", "views"],
     desktop: true,
+    textureCraft: true,
     file: group("file"),
     edit: group("edit"),
     tool: rec("tool"),

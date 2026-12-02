@@ -22,6 +22,13 @@ const TOO_COMPLEX: &str = "these solids are too complex to combine; simplify the
 /// triangles each, crossing at right angles, split into 91,000 pieces and hold 1.4 GB at the peak, so one call is held to
 /// well under half of that. Solids an agent makes by hand (a few hundred triangles) split into a few thousand.
 pub const MAX_PIECES_UNTRUSTED: usize = 40_000;
+/// The deepest a BSP tree may grow: degenerate or far-away geometry can chain it without end, and the recursion would overflow the stack (an abort no one can catch).
+static MAX_DEPTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(20_000);
+/// Change the depth cap (for tests of the refusal).
+pub fn set_max_depth(n: usize) {
+    MAX_DEPTH.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+const TOO_DEEP: &str = "these solids are too tangled to combine (their planes don't separate); simplify them or move them nearer the origin";
 const TOO_SLOW: &str = "that took too long, so it was stopped (use fewer or simpler solids)";
 thread_local! {
     static PIECES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -60,6 +67,12 @@ impl Poly {
         }
         let n = n.normalize();
         Some(Poly { w: n.dot(pts[0]), n, pts, material })
+    }
+    pub fn shift(&mut self, d: DVec3) {
+        for p in &mut self.pts {
+            *p += d;
+        }
+        self.w += self.n.dot(d);
     }
     fn flip(&mut self) {
         self.pts.reverse();
@@ -152,7 +165,7 @@ struct Node {
 impl Node {
     fn new(polys: Vec<Poly>) -> Node {
         let mut n = Node::default();
-        n.build(polys);
+        n.build(polys, 0);
         n
     }
 
@@ -215,9 +228,12 @@ impl Node {
         out
     }
 
-    fn build(&mut self, polys: Vec<Poly>) {
+    fn build(&mut self, polys: Vec<Poly>, depth: usize) {
         if polys.is_empty() {
             return;
+        }
+        if depth > MAX_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
+            panic!("{TOO_DEEP}");
         }
         let pl = *self.plane.get_or_insert(Plane { n: polys[0].n, w: polys[0].w });
         let (mut f, mut b) = (Vec::new(), Vec::new());
@@ -228,10 +244,10 @@ impl Node {
             self.polys.extend(cb);
         }
         if !f.is_empty() {
-            self.front.get_or_insert_with(Default::default).build(f);
+            self.front.get_or_insert_with(Default::default).build(f, depth + 1);
         }
         if !b.is_empty() {
-            self.back.get_or_insert_with(Default::default).build(b);
+            self.back.get_or_insert_with(Default::default).build(b, depth + 1);
         }
     }
 }
@@ -250,7 +266,33 @@ pub fn boolean(a: Vec<Poly>, b: Vec<Poly>, op: Op) -> Result<Vec<Poly>> {
 
 /// `boolean`, stopped (with an error, nothing kept) when `stop_at` passes or it would split into more than `max_pieces`:
 /// one boolean of big solids can take gigabytes and a minute, so a call with a time limit can't wait for it to finish.
-pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate::clock::Instant>, max_pieces: usize) -> Result<Vec<Poly>> {
+pub fn boolean_within(mut a: Vec<Poly>, mut b: Vec<Poly>, op: Op, stop_at: Option<crate::clock::Instant>, max_pieces: usize) -> Result<Vec<Poly>> {
+    // work near the origin: far from it the coordinates have no precision left to tell planes apart
+    let shift = local_origin(&a, &b);
+    if shift != DVec3::ZERO {
+        a.iter_mut().chain(b.iter_mut()).for_each(|p| p.shift(-shift));
+    }
+    let mut out = boolean_local(a, b, op, stop_at, max_pieces)?;
+    if shift != DVec3::ZERO {
+        out.iter_mut().for_each(|p| p.shift(shift));
+    }
+    Ok(out)
+}
+
+/// The middle of both solids' bounds, when that is far enough out to matter (else zero, and nothing moves).
+fn local_origin(a: &[Poly], b: &[Poly]) -> DVec3 {
+    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    for p in a.iter().chain(b) {
+        for v in &p.pts {
+            lo = lo.min(*v);
+            hi = hi.max(*v);
+        }
+    }
+    let c = ((lo + hi) * 0.5).round();
+    if c.is_finite() && c.abs().max_element() > 1000.0 { c } else { DVec3::ZERO }
+}
+
+fn boolean_local(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate::clock::Instant>, max_pieces: usize) -> Result<Vec<Poly>> {
     // deep trees recurse deeply: give the work a big stack
     crate::par::with_big_stack(256 << 20, move || {
             PIECES.with(|c| c.set(0));
@@ -265,7 +307,7 @@ pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate:
                     b.invert();
                     b.clip_to(&a);
                     b.invert();
-                    a.build(b.all());
+                    a.build(b.all(), 0);
                 }
                 Op::Subtract => {
                     a.invert();
@@ -274,7 +316,7 @@ pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate:
                     b.invert();
                     b.clip_to(&a);
                     b.invert();
-                    a.build(b.all());
+                    a.build(b.all(), 0);
                     a.invert();
                 }
                 Op::Intersect => {
@@ -283,7 +325,7 @@ pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate:
                     b.invert();
                     a.clip_to(&b);
                     b.clip_to(&a);
-                    a.build(b.all());
+                    a.build(b.all(), 0);
                     a.invert();
                 }
             }
@@ -292,8 +334,11 @@ pub fn boolean_within(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate:
         .map_err(|e| anyhow::anyhow!("couldn't start the boolean: {e}"))?
         .map_err(|e| {
             let slow = e.downcast_ref::<&str>().is_some_and(|s| *s == TOO_SLOW) || e.downcast_ref::<String>().is_some_and(|s| s == TOO_SLOW);
+            let deep = e.downcast_ref::<&str>().is_some_and(|s| *s == TOO_DEEP) || e.downcast_ref::<String>().is_some_and(|s| s == TOO_DEEP);
             if slow {
                 anyhow::anyhow!("{TOO_SLOW}")
+            } else if deep {
+                anyhow::anyhow!("{TOO_DEEP}")
             } else if max_pieces < MAX_PIECES {
                 anyhow::anyhow!("these solids are too complex to combine in one call (over {max_pieces} pieces once they cut each other); simplify them or use fewer facets")
             } else {

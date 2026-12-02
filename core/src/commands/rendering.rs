@@ -12,12 +12,12 @@ impl Engine {
                         Ok(v) => json!({"found": true, "path": p, "version": v}),
                         Err(e) => json!({"found": false, "path": p, "error": e.to_string()}),
                     },
-                    None => json!({"found": false, "get": "https://www.blender.org/download/"}),
+                    None => json!({"found": false, "error": crate::blender::not_found_message(blender.as_deref()), "get": "https://www.blender.org/download/"}),
                 });
             }
             Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, sky_strength, exposure, denoise, ground, ground_color, background, opts } => {
                 let Some(path) = crate::blender::find(blender.as_deref()) else {
-                    bail!("Blender isn't installed where SketchCraft looks. Get it free from blender.org/download, or point SketchCraft at it.");
+                    bail!("{}", crate::blender::not_found_message(blender.as_deref()));
                 };
                 let laid = self.laid_out_view().map(|v| v.model);
                 let model: &Model = laid.as_ref().unwrap_or(&self.model);

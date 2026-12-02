@@ -113,10 +113,15 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts --no-audit --no-fund "playwright-core@${PLAYWRIGHT_VERSION}"
           node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
           echo "SKETCHCRAFT_PLAYWRIGHT=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
+      # the flipbook suite exports an MP4 (the engine runs ffmpeg) and measures what came out with ffprobe
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Browser suites
         env:
           SKETCHCRAFT_TRACE_DIR: ${{ runner.temp }}/ui-traces
           SHOT_DIR: ${{ runner.temp }}/ui-shots
+          # the runner has 16 GB; the visual suite peaks just over the 3 GB default with traces on
+          SKETCHCRAFT_RSS_MB: 4096
         run: node tools/ui-tests/run.mjs --shard=${{ matrix.shard }}/3
       # what the visual suite saw, when this platform has no reference pictures yet (tools/ui-tests/visual.mjs)
       - name: Keep the visual candidates

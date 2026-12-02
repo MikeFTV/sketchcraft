@@ -165,10 +165,57 @@ pub fn color_id(c: [f32; 3]) -> String {
     format!("c_{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8)
 }
 
+/// What a glTF export is limited to: the named faces, the faces of the named groups (and groups inside them), and the
+/// named placed components and those placed inside the named groups.
+struct Keep {
+    all: bool,
+    faces: std::collections::BTreeSet<crate::model::Id>,
+    groups: std::collections::BTreeSet<crate::model::Id>,
+    instances: std::collections::BTreeSet<crate::model::Id>,
+}
+
+impl Keep {
+    fn of(m: &Model, only: &[crate::model::Id]) -> Result<Keep> {
+        let mut k = Keep { all: only.is_empty(), faces: Default::default(), groups: Default::default(), instances: Default::default() };
+        if k.all {
+            return Ok(k);
+        }
+        let kids = m.group_children();
+        for id in only {
+            if m.faces.contains_key(id) {
+                k.faces.insert(*id);
+            } else if m.groups.contains_key(id) {
+                k.groups.extend(Model::subtree_in(&kids, *id));
+            } else if m.instances.contains_key(id) {
+                k.instances.insert(*id);
+            } else {
+                anyhow::bail!("{id} is not a face, a group or a component");
+            }
+        }
+        for (id, i) in &m.instances {
+            if i.parent.is_some_and(|p| k.groups.contains(&p)) {
+                k.instances.insert(*id);
+            }
+        }
+        Ok(k)
+    }
+
+    fn has(&self, f: &crate::components::WFace) -> bool {
+        self.all || f.face.is_some_and(|x| self.faces.contains(&x)) || f.group.is_some_and(|g| self.groups.contains(&g)) || (f.face.is_none() && self.instances.contains(&f.owner))
+    }
+}
+
 /// Binary glTF (.glb): one mesh, one primitive per color. Z-up model is
 /// turned to glTF's Y-up. Opens in Blender, three.js, Unity, Unreal, macOS Quick Look.
 pub fn write_glb(m: &Model, path: &str) -> Result<usize> {
+    write_glb_only(m, path, &[])
+}
+
+/// `write_glb` for only what `only` names (groups, placed components and faces, and what is inside them); empty: all.
+/// Something that isn't a face, a group or a component is refused.
+pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Result<usize> {
     use serde_json::json;
+    let keep = Keep::of(m, only)?;
     // one primitive per color, or per textured material (with UVs)
     struct Prim<'a> {
         color: [f32; 3],
@@ -191,6 +238,9 @@ pub fn write_glb(m: &Model, path: &str) -> Result<usize> {
     let mut by_key: std::collections::BTreeMap<String, Prim> = Default::default();
     let mut tris = 0;
     for f in m.world_faces() {
+        if !keep.has(&f) {
+            continue;
+        }
         let c = f.color.unwrap_or([0.95, 0.94, 0.91]);
         let tex = crate::texmap::of_face(m, &f);
         let pbr = f.material.as_deref().and_then(|n| m.find_material(n).map(|mm| mm.pbr(n))).unwrap_or((0.85, 0.0));

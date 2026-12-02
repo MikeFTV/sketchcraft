@@ -56,7 +56,10 @@ const target = (p) => p.evaluate(() => window.__sketchcraftView.current.controls
 // ---- a fresh page starts in the Classic look ------------------------------------------------------
 {
   const { p, ctx } = await open();
-  const sky = await p.evaluate(() => window.__sketchcraftView.current.sky.visible);
+  // the look is applied after the first frames: wait for it (up to 10 s) instead of reading it at once
+  const sky = await p
+    .waitForFunction(() => window.__sketchcraftView.current?.sky?.visible === true, null, { timeout: 10000 })
+    .then(() => true, () => false);
   check(sky === true, 'a fresh page shows the sky and ground');
   const bg = await p.locator('.section', { hasText: 'Style' }).locator('select').nth(2).inputValue();
   check(bg === 'sky', `the Background setting reads Sky and ground (${bg})`);

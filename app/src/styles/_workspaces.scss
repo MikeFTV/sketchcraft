@@ -187,6 +187,71 @@
   }
 }
 
+/* ---------- Vertical layout on a desktop: use the height (#338, Optogram's mockup) ----------
+   The tools are a tall strip down the left, tighter so one or two columns hold them all, running the model's whole
+   height with its groups spread along it. The view bar moves to the bottom of the model, beside the Value box, so
+   the top of the model (and the axes gizmo) is free; the workspace strip stacks above it. A fine pointer only:
+   phones and tablets keep the layout they have. */
+@media (pointer: fine) {
+  .app.dock-left:not(.web-layout) {
+    .toolbar {
+      bottom: 14px;
+      max-height: none;
+      justify-content: space-between;
+
+      &[data-size] .tool-group {
+        padding: 3px 0;
+      }
+
+      &[data-size="30"] .tool {
+        width: 30px;
+        height: 30px;
+      }
+
+      &[data-size="27"] .tool {
+        width: 27px;
+        height: 27px;
+      }
+
+      &[data-size="25"] .tool {
+        width: 25px;
+        height: 25px;
+      }
+    }
+
+    .tool-group {
+      flex: 1 1 auto;
+      align-content: center;
+    }
+
+    .views {
+      top: auto;
+      bottom: 18px;
+      left: calc(48px + var(--tool-cols, 1) * var(--tool-w, 35px));
+      right: 210px;
+      width: fit-content;
+      max-width: none;
+      margin: 0 auto;
+
+      button {
+        padding: 0 7px;
+      }
+    }
+
+    .ws-strip {
+      bottom: 62px;
+      left: calc(48px + var(--tool-cols, 1) * var(--tool-w, 35px));
+      right: 210px; /* clear of the Value box at the bottom right */
+      max-width: none;
+    }
+
+    /* the folded toggles open as a second row of the view bar, growing upward: the strip rises with it */
+    .stage:has(.views.more) .ws-strip {
+      bottom: 100px;
+    }
+  }
+}
+
 /* the view bar stays clear of the tool bar down the left */
 .app.dock-left .views {
   max-width: calc(100% - max(170px, calc(55px + var(--tool-cols, 1) * 35px)));
@@ -362,5 +427,16 @@
         @include accent-on;
       }
     }
+  }
+}
+
+/* four tabs in the left panel (Arch: Floors, Outliner, Library, Views): a little closer so none is clipped */
+.tabs.tight {
+  padding: 8px 6px 0;
+  gap: 0;
+
+  button {
+    padding: 8px 8px 9px;
+    white-space: nowrap;
   }
 }

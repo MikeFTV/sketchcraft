@@ -4,7 +4,7 @@ import { leftTabs, oneSidebar, type Layout, type LeftTab, type WorkspaceId } fro
 
 export type SideTab = LeftTab | "properties" | "ai";
 
-const ALL: readonly SideTab[] = ["pages", "outliner", "library", "views", "properties", "ai"];
+const ALL: readonly SideTab[] = ["pages", "floors", "outliner", "library", "views", "properties", "ai"];
 export const SIDE_TAB_KEY = "sketchcraft.sideTab";
 
 /** The tabs a layout shows: Vertical adds Properties to the left panel's tabs; the others keep them as they were.

@@ -59,6 +59,7 @@ await story('wood on the sides, from a picture of my own', async () => {
   const mat = (s0.materials ?? []).find((m) => /pine/i.test(m.name));
   check(!!mat, `Textures › + takes a picture and makes it a material (${mat?.name ?? 'none'})`);
   const tile = p.locator('.panel.left .tile', { hasText: mat?.name ?? 'Pine' });
+  await tile.first().waitFor({ timeout: 5000 }).catch(() => {});
   check((await tile.count()) === 1, 'the picture shows in the Library on the left too');
   await key('Space');
   await click([0.25, 0, 0.25]); // the front side

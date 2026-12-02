@@ -203,7 +203,27 @@ export const LESSONS: Lesson[] = [
       { do: "Cut a floor plan", how: "A floor button in the strip (Main, Upper), or Plan in the view bar.", done: (c) => c.section },
     ],
   },
+  {
+    id: "trace-gif",
+    title: "Trace a GIF",
+    about: "Every frame of a GIF becomes a board: trace the dancing bird, step with onion skin, play it, export your own.",
+    minutes: 5,
+    demo: "gif-tracer",
+    steps: [
+      { do: "Open the dancing bird", how: "File › Plugins ▸ Trace a GIF…, Use the sample, OK, then Make the boards.", done: (c) => flipBoards(c.scene) > 0 },
+      { do: "Trace frame 1", how: "Press {key:freehand} and drag around the bird; {key:circle} for each eye. What you draw stays on the board.", done: (c) => traced(c.scene, 1) },
+      { do: "Step to frame 2 and trace it", how: "▶ on the flipbook bar. Onion skin shows frame 1 faintly, to keep the motion smooth.", done: (c) => traced(c.scene, 2) },
+      { do: "Trace the rest, then press Play", how: "Copy frame → next starts a frame from the one before. Then File › Export › Flipbook… makes your tracing a GIF of your own.", done: (c) => flipBoards(c.scene) > 0 && Array.from({ length: flipBoards(c.scene) }, (_, i) => traced(c.scene, i + 1)).every(Boolean) },
+    ],
+  },
 ];
+
+/** A traced GIF's boards ("Frame N board (D ms)"), and whether frame `n` has any tracing in its "Frame N" group. */
+const flipBoards = (s: Scene) => s.groups.filter((g) => /^Frame \d+ board/.test(g.name)).length;
+const traced = (s: Scene, n: number) => {
+  const g = s.groups.find((x) => x.name === `Frame ${n}`);
+  return !!g && s.edgeList.some((e) => e.group === g.id);
+};
 
 interface Demo {
   title: string;

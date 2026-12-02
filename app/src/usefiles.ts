@@ -1,12 +1,19 @@
 // File actions: New, Open, Save, the imports and the exports. Each runs engine commands and
 // says what happened.
 import { type ExampleData, exampleText } from "./templates";
-import { stopWatching } from "./photocraft";
+import { stopWatching as stopPhotoCraft } from "./photocraft";
+import { stopWatching as stopTextureCraft } from "./texturecraft";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { confirm } from "./ask";
+
+/** A new or reopened model: stop looking for what PhotoCraft and TextureCraft were going to send back. */
+const stopWatching = () => {
+  stopPhotoCraft();
+  stopTextureCraft();
+};
 import { isModelPath, pickOpen, pickSave } from "./files";
 import { addRecent, forgetRecent } from "./recent";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";
@@ -69,7 +76,7 @@ const BROWSER_ACCEPT = ".sketchcraft,.skp,.fbx,.dxf,.obj";
 const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .fbx, .dxf and .obj files; scans, IFC and DWG open in the desktop app";
 
 /** The model's name without its folder or extension (what a saved file is called after). */
-const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
+export const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
 
 export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport }: {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;

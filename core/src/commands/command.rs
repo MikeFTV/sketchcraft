@@ -95,6 +95,8 @@ pub enum Command {
         #[serde(default)]
         around: Option<Id>,
     },
+    /// Loft: a surface through two or more profiles, optionally along rails; with `group`, change a loft and rebuild it (see `loft`).
+    Loft(crate::loft::LoftReq),
     /// Pull a face out (positive) or push it in (negative) along its normal.
     /// `toward`: pull that way whichever way the face happens to look
     /// (a new rectangle on the ground can face up or down).
@@ -483,8 +485,9 @@ pub enum Command {
     },
     /// Wavefront OBJ (+ .mtl) for Blender and friends.
     ExportObj { path: String },
-    /// Binary glTF (.glb): Blender, three.js, game engines, Quick Look.
-    ExportGlb { path: String },
+    /// Binary glTF (.glb): Blender, three.js, game engines, Quick Look. `only`: just these groups, placed components and
+    /// faces (what is inside them too); none or empty: the whole model.
+    ExportGlb { path: String, #[serde(default)] only: Vec<Id> },
     /// FBX (.fbx): binary 7.4 by default (`binary` false writes ASCII); a model per group and placement, UVs, materials, textures beside it.
     ExportFbx { path: String, #[serde(default)] binary: Option<bool> },
     /// Binary STL for 3D printing; `scale` 1000 gives millimeters.
@@ -1064,6 +1067,21 @@ pub enum Command {
         #[serde(default)]
         mode: Option<String>,
     },
+    /// Thicken faces (or every face of a `group`) into a closed solid: the far layer is `distance` away along the
+    /// faces' side (negative: the other way), the same thickness all over a curved surface, with walls along the
+    /// borders. `both_sides`: `distance` in all, half each side.
+    Thicken {
+        #[serde(default)]
+        faces: Vec<Id>,
+        #[serde(default)]
+        group: Option<Id>,
+        distance: f64,
+        #[serde(default)]
+        both_sides: bool,
+    },
+    /// Joint Push/Pull: the faces move `distance` along joined normals (neighbours stay joined), with new faces only
+    /// along the selection's outer border.
+    JointPushpull { faces: Vec<Id>, distance: f64 },
     /// Merge points into one: `ids` are points, or edges and faces for their corners; `at` "center" (default), "first"
     /// or "last". What collapses (faces with no area, edges of no length, doubled edges) is removed.
     MergeVertices {
@@ -1282,6 +1300,19 @@ pub enum Command {
         #[serde(default = "one_seg")]
         segments: usize,
     },
+    /// Round Corner: fillet or chamfer convex and concave edges (or the edges of `faces`) of solid groups, and the
+    /// corners where three meet. `mode`: round, chamfer or corner_only. See roundcorner.rs.
+    RoundCorner {
+        #[serde(default)]
+        edges: Vec<Id>,
+        #[serde(default)]
+        faces: Vec<Id>,
+        radius: f64,
+        #[serde(default = "eight_seg")]
+        segments: usize,
+        #[serde(default)]
+        mode: Option<String>,
+    },
     /// Split an edge into `count` equal parts.
     Divide { edge: Id, count: usize },
     /// Cut a solid group / component in two along a plane.
@@ -1484,6 +1515,23 @@ pub enum Command {
     VideoFrame { session: String, index: usize, data: String },
     /// ...then encode them (ffmpeg) to `path` (.mp4 / .mov) and clean up.
     VideoFinish { session: String, path: String, #[serde(default = "anim_fps")] fps: f64 },
+    /// Read-only: the frames of an animated GIF (Trace a GIF). `data`: the file's bytes, base64 (or a data: URL).
+    /// Reply: `{width, height, frames: [{data: PNG data: URL, delay_ms}]}`. Limits: 120 frames, 4096 x 4096 canvas, 160 million
+    /// pixels in all, pictures scaled to 800 px, 32 MB of pictures.
+    GifFrames { data: String },
+    /// Render a flipbook to `path` (.gif or .mp4, the latter needs ffmpeg): each of `frames` is the tags to show
+    /// (`show`) with `delay_ms`; `hide` lists every flipbook tag (turned off first); `fps` overrides the delays.
+    /// Render options apply (camera, width, height...). The person's alone, like `animate`.
+    FlipbookExport {
+        path: String,
+        frames: Vec<crate::flipbook::FlipFrame>,
+        #[serde(default)]
+        hide: Vec<String>,
+        #[serde(default)]
+        fps: Option<f64>,
+        #[serde(flatten)]
+        opts: RenderOpts,
+    },
     /// Import a DXF drawing (text DXF): a group with a group per layer, tagged
     /// by layer; closed outlines become faces. `units` overrides the file's.
     ImportDxf {
@@ -1534,6 +1582,8 @@ pub enum Command {
     Weld { edges: Vec<Id> },
     /// Split curves back into separate edges.
     ExplodeCurve { edges: Vec<Id> },
+    /// Bend, taper or twist a selection along an axis (see `deform`).
+    Deform(crate::deform::Spec),
     /// Give one placement of a shared component its own definition.
     MakeUnique { id: Id },
     /// Flip a surface's faces to face the same way as `face`.
@@ -1714,6 +1764,50 @@ pub enum Command {
         width: f64,
         #[serde(default = "stair_t")]
         tread: f64,
+        /// how many steps (0: as many as the rise needs)
+        #[serde(default)]
+        steps: u32,
+        /// none | left | right | both: a railing up the side
+        #[serde(default = "rail_none")]
+        railing: String,
+        #[serde(default = "rail_h")]
+        rail_height: f64,
+        #[serde(default = "rail_bal")]
+        baluster_spacing: f64,
+    },
+    /// A profile swept along a path: `profile` is a preset name (round_handrail, flat_handrail, square_rail,
+    /// gutter_half_round, gutter_k_style, base_trim, crown_trim) or a loop of edge ids near the path's start; `path` is
+    /// edge ids or [x, y, z] points. It keeps its settings: change them (or the path or profile) with `rebuild`.
+    ProfileSweep {
+        path: Vec<serde_json::Value>,
+        #[serde(default)]
+        profile: serde_json::Value,
+        #[serde(default = "one_f")]
+        scale: f64,
+        #[serde(default)]
+        closed: Option<bool>,
+    },
+    /// A railing along a path (edge ids or [x, y, z] points): posts at the ends, corners and every `post_spacing`,
+    /// balusters between them every `baluster_spacing` (0: none), a top rail swept from `rail_profile` (or "none") and an
+    /// optional bottom rail. Every part is a group. It keeps its settings: change them with `rebuild`.
+    Railing {
+        path: Vec<serde_json::Value>,
+        #[serde(default)]
+        closed: Option<bool>,
+        #[serde(default = "rail_h")]
+        height: f64,
+        #[serde(default = "rail_post_sp")]
+        post_spacing: f64,
+        #[serde(default = "rail_bal")]
+        baluster_spacing: f64,
+        #[serde(default = "rail_post_sz")]
+        post_size: f64,
+        #[serde(default = "rail_bal_sz")]
+        baluster_size: f64,
+        #[serde(default = "rail_profile")]
+        rail_profile: String,
+        #[serde(default)]
+        bottom_rail: bool,
     },
     /// A roof over a flat face: kind gable | hip | shed, pitch in degrees.
     Roof {
@@ -2049,6 +2143,10 @@ fn pt_exposure() -> f32 {
     1.0
 }
 
+fn eight_seg() -> usize {
+    8
+}
+
 fn one_seg() -> usize {
     1
 }
@@ -2214,6 +2312,31 @@ fn wall_t() -> f64 {
 
 fn wall_h() -> f64 {
     2.7
+}
+
+fn rail_none() -> String {
+    "none".into()
+}
+fn rail_h() -> f64 {
+    0.9
+}
+fn rail_bal() -> f64 {
+    0.12
+}
+fn rail_post_sp() -> f64 {
+    1.2
+}
+fn rail_post_sz() -> f64 {
+    0.06
+}
+fn rail_bal_sz() -> f64 {
+    0.025
+}
+fn rail_profile() -> String {
+    "round_handrail".into()
+}
+fn one_f() -> f64 {
+    1.0
 }
 
 fn stair_w() -> f64 {

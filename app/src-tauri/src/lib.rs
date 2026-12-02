@@ -12,6 +12,7 @@
 use sketchcraft::live::Live;
 
 mod photocraft;
+mod texturecraft;
 use serde_json::Value;
 use std::sync::Mutex;
 use tauri::Manager;
@@ -181,6 +182,7 @@ fn link_url(which: &str) -> Option<&'static str> {
         "license" => "https://github.com/jasonsutter87/sketchcraft/blob/main/LICENSE",
         "changelog" => "https://github.com/jasonsutter87/sketchcraft/blob/main/CHANGELOG.md",
         "issues" => "https://github.com/jasonsutter87/sketchcraft/issues",
+        "texturecraft" => texturecraft::RELEASES,
         _ => return None,
     })
 }
@@ -308,6 +310,64 @@ fn photocraft_poll(state: tauri::State<App>, material: String, since: u64) -> Re
     Ok(serde_json::json!({"modified": m, "data": data}))
 }
 
+/// Is TextureCraft installed (or named by `SKETCHCRAFT_TEXTURECRAFT`)? The menu item is enabled only when it is.
+#[tauri::command]
+fn texturecraft_status() -> bool {
+    cfg!(desktop) && texturecraft::find().is_some()
+}
+
+/// The folder `Textures/<name>` beside the model, made if needed, and the GLB path to write the selection to. The page
+/// then runs `export_glb` to that path and calls `texturecraft_open`. `name` is cleaned to letters, digits, `-` and `_`.
+#[tauri::command]
+fn texturecraft_prepare(state: tauri::State<App>, name: String) -> Result<Value, String> {
+    if !cfg!(desktop) {
+        return Err("Painting in TextureCraft works on a computer".into());
+    }
+    let dir = texturecraft::prepare(&textures_dir(&state), &name)?;
+    let glb = texturecraft::fresh_glb(&dir, &name)?;
+    Ok(serde_json::json!({"dir": dir.display().to_string(), "glb": glb.display().to_string()}))
+}
+
+/// Start TextureCraft on the object's folder: its saved `.tcraft` project when there is one (layers kept), else the GLB
+/// just written. Returns `since`, the time (ms) after which an export counts as new. Errors with `texturecraft-missing`
+/// when TextureCraft isn't installed.
+#[tauri::command]
+fn texturecraft_open(state: tauri::State<App>, name: String) -> Result<Value, String> {
+    #[cfg(mobile)]
+    {
+        let _ = (&state, &name);
+        return Err("Painting in TextureCraft works on a computer".into());
+    }
+    #[cfg(desktop)]
+    {
+        let found = texturecraft::find().ok_or("texturecraft-missing")?;
+        let dir = texturecraft::object_dir(&textures_dir(&state), &name);
+        photocraft::refuse_link(&dir)?;
+        let glb = texturecraft::glb_path(&dir, &name);
+        let glb_ok = std::fs::symlink_metadata(&glb).is_ok_and(|m| m.file_type().is_file());
+        let project = texturecraft::project_in(&dir);
+        let file = match (&project, glb_ok) {
+            (Some(p), _) => p.clone(),
+            (None, true) => glb,
+            (None, false) => return Err("the model wasn't written; try again".into()),
+        };
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        texturecraft::launch(&found, &file)?;
+        Ok(serde_json::json!({"since": since, "project": project.is_some(), "dir": dir.display().to_string()}))
+    }
+}
+
+/// Has TextureCraft exported textures for `material` into the object's folder since `since` (ms)? Then the base
+/// colour as a `data:` URL, the mean roughness and metallic, and the normal map's file name (kept in the folder).
+#[tauri::command]
+fn texturecraft_poll(state: tauri::State<App>, name: String, material: String, since: u64) -> Result<Value, String> {
+    let dir = texturecraft::object_dir(&textures_dir(&state), &name);
+    match texturecraft::read_export(&dir, &material, since)? {
+        None => Ok(serde_json::json!({"modified": since})),
+        Some(e) => Ok(serde_json::json!({"modified": e.modified, "base": e.base, "roughness": e.roughness, "metalness": e.metalness, "normal": e.normal})),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,6 +378,7 @@ mod tests {
             assert!(link_url(k).is_some_and(|u| u.starts_with("https://github.com/jasonsutter87/sketchcraft")), "{k}");
         }
         assert_eq!(link_url("website"), Some("https://trysketchcraft.com/"));
+        assert_eq!(link_url("texturecraft"), Some("https://github.com/storytold/texturecraft/releases/latest"));
         assert_eq!(link_url("https://example.com"), None);
         assert_eq!(link_url(""), None);
     }
@@ -425,7 +486,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, spacemouse_enable, spacemouse_status])
+        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {

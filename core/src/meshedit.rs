@@ -98,7 +98,7 @@ pub const MAX_LOOPS: usize = 64;
 
 /// The strip of quads across `edge`: the ring's edges, each as (from, to) so that the cuts at the same fraction line up,
 /// and whether it closes on itself.
-fn strip(m: &Model, edge: Id) -> Result<(Vec<(Id, Id)>, bool, Vec<Id>)> {
+pub(crate) fn strip(m: &Model, edge: Id) -> Result<(Vec<(Id, Id)>, bool, Vec<Id>)> {
     let Some(e) = m.edges.get(&edge) else { bail!("{edge} isn't an edge: pick an edge to insert a loop across") };
     let t = Topo::of(m, e.group);
     let first = (e.a, e.b);

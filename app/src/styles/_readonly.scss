@@ -43,3 +43,43 @@
     color: var(--muted);
   }
 }
+
+// The flipbook bar (flipbookbar.tsx), over the 3D view while the model holds a traced GIF.
+.flipbook-bar {
+  position: fixed;
+  bottom: 110px;
+  left: 50%;
+  transform: translateX(-50%);
+  // with the other panels over the view (the Live panel's 30): under the menus (31-32) and dialogs (50), which must open over it
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: min(860px, 92vw);
+  padding: 8px 14px;
+  font: 500 13px/1.4 var(--font);
+  color: var(--text);
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+
+  .flip-count {
+    min-width: 86px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .flip-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+}
