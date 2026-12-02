@@ -20,6 +20,10 @@ What changed in each SketchCraft release, newest first. The format follows
   desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
 
 ### Fixed
+- **No text on a Linux with no fonts.** On a bare Linux (a proot container on a tablet, a minimal Debian) every menu,
+  button and label drew blank, because the interface used only system fonts and there were none. Inter, already shipped
+  for the Layout paper, is now the last font in every stack, so it is used only when no system font is found and nothing
+  changes anywhere else. Thanks to batoceragaming for the report. (#442)
 - **SketchUp import: glass, gravel and siding.** SketchUp paints a face on its front and on its back; the importer
   read only the front. A face painted only on its back (the shed's gravel ground) now wears that, and one painted both
   ways (siding outside, plywood inside) wears the side that faces away from the middle of its part, so walls no longer
