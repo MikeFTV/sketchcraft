@@ -16,7 +16,7 @@ const ins = args.filter((a, i) => a !== "--out" && i !== oi + 1);
 if (!out || !ins.length) { console.error("usage: node mix.mjs --out OUT.chat.jsonl IN.chat.jsonl..."); process.exit(2); }
 
 const heldout = makeHeldout();
-const cases = [...loadCases(), ...loadCases("new"), ...loadCases("v5")];
+const cases = [...loadCases(), ...loadCases("new"), ...loadCases("v5"), ...loadCases("v6")];
 const kindFree = (cmds) => goldSig(null, cmds).replace(/^[^|]*\|/, "");
 const gold = new Map(cases.filter((c) => c.gold?.length).map((c) => [kindFree(c.gold), c.id]));
 const hasNums = (s) => !s.endsWith("|");
