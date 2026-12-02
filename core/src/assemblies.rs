@@ -206,9 +206,37 @@ impl Model {
         let (g, _) = self.in_new_group(name, |m| {
             let h = size / 2.0;
             let (c, s) = (yaw.cos(), yaw.sin());
-            let pts: Vec<DVec3> = [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(x, y)| DVec3::new(at.x + x * c - y * s, at.y + x * s + y * c, z0)).collect();
-            let f = m.add_polygon(&pts)?;
-            m.pushpull(f, z1 - z0)?;
+            let at_z = |x: f64, y: f64, z: f64| DVec3::new(at.x + x * c - y * s, at.y + x * s + y * c, z);
+            // built straight, not drawn and pulled: drawing looks every point and edge up over the whole model, which made a
+            // railing of many parts cost the square of their number. All eight points are new, so is every edge.
+            let group = m.active_group;
+            let mut corner = |m: &mut Model, p: DVec3| {
+                let id = m.new_id();
+                m.vertices.insert(id, crate::model::Vertex { p, group });
+                id
+            };
+            let base: Vec<Id> = [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(x, y)| corner(m, at_z(*x, *y, z0))).collect();
+            let top: Vec<Id> = [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(x, y)| corner(m, at_z(*x, *y, z1))).collect();
+            let mut edge = |m: &mut Model, a: Id, b: Id| {
+                let id = m.new_id();
+                m.edges.insert(id, crate::model::Edge { a, b, group, ..Default::default() });
+            };
+            for i in 0..4 {
+                let j = (i + 1) % 4;
+                edge(m, base[i], base[j]);
+                edge(m, top[i], top[j]);
+                edge(m, base[i], top[i]);
+            }
+            let mut face = |m: &mut Model, outer: Vec<Id>| {
+                let id = m.new_id();
+                m.faces.insert(id, crate::model::Face { outer, group, ..Default::default() });
+            };
+            face(m, top.clone());
+            face(m, base.iter().rev().copied().collect());
+            for i in 0..4 {
+                let j = (i + 1) % 4;
+                face(m, vec![base[i], base[j], top[j], top[i]]);
+            }
             Ok(())
         })?;
         Ok(g)
