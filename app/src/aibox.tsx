@@ -31,7 +31,7 @@ const replyText = (r?: Record<string, unknown>) => {
   return Object.keys(rest).length ? short(rest) : "";
 };
 const IMAGE = /\.(png|jpe?g|webp|gif|bmp)$/i;
-const MODEL_FILE = /\.(dxf|obj|skp|fbx|dwg)$/i;
+const MODEL_FILE = /\.(sketchcraft|dxf|obj|skp|fbx|dwg)$/i;
 
 /** The beaver at work (the brand mascot: architect and builder in one animal): bobs, pencil sketching, bricks going up. */
 export function BeaverBuilding() {

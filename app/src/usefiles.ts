@@ -150,10 +150,36 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     }
   };
 
+  /** a .sketchcraft model came in as one component: say what it holds, show it, and leave it selected so Move works at once */
+  const reportModelImport = async (r: Reply, name: string) => {
+    const n = (k: string, one: string, many: string) => ((r[k] as number) > 0 ? `, ${r[k]} ${r[k] === 1 ? one : many}` : "");
+    say(`Imported ${name} as one component (${r.faces} faces${n("groups", "group", "groups")}${n("components", "part", "parts")}${n("materials", "material", "materials")}). It is selected: Move it where you want it.${importedSkips(r)}`);
+    api.current?.fitSoon();
+    await refresh();
+    if (typeof r.instance === "number") setSel({ ...EMPTY, instances: [r.instance] });
+  };
+
+  /** files dropped on the window (a browser gives File objects, the desktop app gives paths): a .sketchcraft model is
+   *  imported into the open one; anything else is pointed to File › Import / Open, never navigated to */
+  const dropFiles = async (items: (File | string)[]) => {
+    const nameOf = (i: File | string) => (typeof i === "string" ? i.split(/[\\/]/).pop()! : i.name);
+    const models = items.filter((i) => /\.sketchcraft$/i.test(nameOf(i)));
+    if (models.length === 0) return say(`${nameOf(items[0])}: drop a .sketchcraft model here to import it; other files open with File › Import`, true);
+    for (const i of models) {
+      if (typeof i === "string") await importPath(i);
+      else await importFile(i);
+    }
+  };
+
   const importFile = async (file: File, opened = false) => {
     let r: Reply;
     const lower = file.name.toLowerCase();
     if (fileTooBig(file)) return say(`${file.name} is too big to open here (the most is ${MAX_BROWSER_FILE / 1024 / 1024} MB)`, true);
+    if (lower.endsWith(".sketchcraft")) {
+      const r = await run({ cmd: "import_sketchcraft", data: await file.text(), name: file.name.replace(/\.sketchcraft$/i, "") });
+      if (r.ok) await reportModelImport(r, file.name);
+      return;
+    }
     if (lower.endsWith(".skp") || lower.endsWith(".fbx")) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let bin = "";
@@ -172,6 +198,11 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
 
   const importPath = async (path: string, opened = false) => {
     const lower = path.toLowerCase();
+    if (lower.endsWith(".sketchcraft")) {
+      const r = await run({ cmd: "import_sketchcraft", path });
+      if (r.ok) await reportModelImport(r, path.split(/[\\/]/).pop()!);
+      return r.ok;
+    }
     if (/\.(ply|las|laz|xyz|pts|txt)$/.test(lower)) {
       const r = await run({ cmd: "import_cloud", path });
       if (r.ok) {
@@ -287,9 +318,9 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         return importFile(f);
       }
       if (inBrowser) {
-        const f = await pickFileHere(BROWSER_ACCEPT.replace(".sketchcraft,", ""));
+        const f = await pickFileHere(BROWSER_ACCEPT);
         if (!f) return;
-        if (!MOBILE_IMPORT.test(f.name)) return say(`${f.name}: ${BROWSER_ONLY}`, true);
+        if (!BROWSER_OPEN.test(f.name)) return say(`${f.name}: ${BROWSER_ONLY}`, true);
         return importFile(f);
       }
       const path = await pickOpen();
@@ -374,5 +405,5 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     return true;
   };
 
-  return { file, importFile, importPath, runTemplate, openExample, openPath };
+  return { file, importFile, importPath, dropFiles, runTemplate, openExample, openPath };
 }

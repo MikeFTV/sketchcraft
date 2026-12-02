@@ -7,7 +7,7 @@ export default {
   "menu.save": "保存",
   "menu.saveAs": "名前を付けて保存…",
   "menu.restore": "バックアップから復元…",
-  "menu.import": "SketchUp、CAD、OBJ を読み込む…",
+  "menu.import": "SketchCraft、SketchUp、CAD、OBJ を読み込む…",
   "menu.upload": "ブラウザーのアップロードから読み込む…",
   "menu.export": "書き出し",
   "menu.plugins": "プラグイン",

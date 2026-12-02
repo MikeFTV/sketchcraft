@@ -1674,6 +1674,18 @@ pub enum Command {
         #[serde(default)]
         name: Option<String>,
     },
+    /// File > Import of a .sketchcraft model into the open one: `path`, or the file's text in `data`. It comes in as one
+    /// component named after the file (or `name`) with its groups, nested components, materials and tags (#443).
+    ImportSketchcraft {
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        data: Option<String>,
+        #[serde(default)]
+        at: [f64; 3],
+        #[serde(default)]
+        name: Option<String>,
+    },
     /// Door or Window tool: a `kind` ("door" or "window") `width` x `height` in the wall face `host`, centred near
     /// `at`; a window `sill` above the wall's foot. Cut through the wall and classed IfcDoor or IfcWindow.
     Opening {
