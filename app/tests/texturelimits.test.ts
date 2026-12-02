@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { fitSize, maxSide, textureBytes, TEXTURE_CACHE_BYTES, TEXTURE_MAX_SIDE, trimCache } from "../src/viewport/texturelimits";
+import { fitSize, keptSide, maxSide, textureBytes, TEXTURE_CACHE_BYTES, TEXTURE_MAX_SIDE, trimCache } from "../src/viewport/texturelimits";
 
 it("a picture over the limit is scaled down, keeping its shape; one under it is left alone", () => {
   expect(fitSize(8000, 8000, 4096)).toEqual({ w: 4096, h: 4096, scaled: true });
@@ -48,4 +48,19 @@ it("a picture in use is never dropped, however far over the budget the scene is;
   expect([...q.keys()]).toEqual(["a"]);
   // under the budget: nothing goes
   expect(trimCache(new Map([["x", 1]]), 10, (v) => v, () => false)).toBe(0);
+});
+
+it("past the budget, more pictures are kept at 512 px, and past twice it as their plain colour", () => {
+  expect(keptSide(0, 4096)).toBe(4096);
+  expect(keptSide(TEXTURE_CACHE_BYTES - 1, 4096)).toBe(4096);
+  expect(keptSide(TEXTURE_CACHE_BYTES, 4096)).toBe(512);
+  expect(keptSide(TEXTURE_CACHE_BYTES, 256)).toBe(256);
+  expect(keptSide(2 * TEXTURE_CACHE_BYTES, 4096)).toBe(1);
+  // thousands of 8000 x 8000 pictures stay near twice the budget, not 256 MB each
+  let used = 0;
+  for (let i = 0; i < 3000; i++) {
+    const f = fitSize(8000, 8000, keptSide(used, 4096));
+    used += textureBytes(f.w, f.h);
+  }
+  expect(used).toBeLessThan(2 * TEXTURE_CACHE_BYTES + 64 * MB + 3000 * 4);
 });

@@ -19,6 +19,15 @@ export function fitSize(w: number, h: number, max: number): { w: number; h: numb
 /** What the cache of pictures may hold in all, estimated as width x height x 4 bytes each (a 4096 x 4096 picture is 64 MB). */
 export const TEXTURE_CACHE_BYTES = 512 * 1024 * 1024;
 
+/** The largest side for one more picture when the pictures already kept use `used` bytes. A scene's own pictures are never
+ *  dropped, so past the budget they are kept smaller instead: up to the budget at full size, up to twice it at 512 px, and
+ *  beyond that as one pixel (the picture's plain colour), so a model with thousands of big pictures cannot exhaust the page. */
+export function keptSide(used: number, max: number, budget = TEXTURE_CACHE_BYTES): number {
+  if (used < budget) return max;
+  if (used < 2 * budget) return Math.min(max, 512);
+  return 1;
+}
+
 /** The estimated memory of a w x h picture. */
 export const textureBytes = (w: number, h: number): number => (w > 0 && h > 0 ? Math.round(w) * Math.round(h) * 4 : 0);
 
