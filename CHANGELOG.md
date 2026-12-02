@@ -78,6 +78,27 @@ Previz, Arch and Layout tabs.
   it, and snaps no longer pull points off it. (#361)
 - Round corner's "which side is inside the face" test now works for L-shaped faces and faces with holes. (#26)
 
+### Security
+- **Hardening for 0.3.14.**
+  - Round corner on a model far from the origin no longer crashes the engine; it works near the edges it rounds.
+  - Round corner works out how big a job is before starting and refuses one that would use gigabytes of memory, in a
+    fraction of a second, with a message. Everyday rounds (boxes, L-shapes, cylinders) are unaffected.
+  - Railings and stairs with many posts and balusters build in a fraction of a second instead of several seconds,
+    and twisting a big sheet with Bend / Taper / Twist went from seconds to well under one.
+  - Paint in TextureCraft always writes a fresh model file: a link left at that name is replaced, never written
+    through.
+  - Locate Blender checks the program you pick with a time limit, and remembers it only when it really is Blender.
+    A "no Blender here" message shows a short, one-line path.
+  - Playing a flipbook adds no Undo steps, however long it plays, and Pause then Play right away is safe.
+  - Flipbook export hands each frame to the GIF or MP4 as it is rendered instead of holding them all, and keeps to
+    its time limit frame by frame.
+  - Pictures on faces are kept within the graphics card's limits and a memory budget: very large ones are drawn
+    smaller, and a model with a great many big pictures shows the extra ones smaller or in their plain colour instead
+    of running the page out of memory.
+  - Loft counts the triangles a bent face can become toward its size limit.
+  - Plugins can use Railing and Profile sweep with a list of points as the path; a path is still never a file for
+    any other plugin command.
+
 ## [0.3.13] - 2026-11-30
 
 The Modeler: mesh tools (select loops and rings, Insert Loop, Inset, Knife, merge and dissolve), Four Views,

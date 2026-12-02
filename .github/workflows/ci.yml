@@ -120,6 +120,8 @@ jobs:
         env:
           SKETCHCRAFT_TRACE_DIR: ${{ runner.temp }}/ui-traces
           SHOT_DIR: ${{ runner.temp }}/ui-shots
+          # the runner has 16 GB; the visual suite peaks just over the 3 GB default with traces on
+          SKETCHCRAFT_RSS_MB: 4096
         run: node tools/ui-tests/run.mjs --shard=${{ matrix.shard }}/3
       # what the visual suite saw, when this platform has no reference pictures yet (tools/ui-tests/visual.mjs)
       - name: Keep the visual candidates

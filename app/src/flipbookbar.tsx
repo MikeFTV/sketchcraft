@@ -1,6 +1,6 @@
 // The flipbook bar (#361) and File > Export > Flipbook. See flipbook.ts for how the frames are found in the model.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { exec, type Reply, type Scene } from "./engine";
+import { exec, type GroupInfo, type Reply, type Scene } from "./engine";
 import { pickSave } from "./files";
 import { Sheet, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
@@ -26,6 +26,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
   const onion = useRef<Record<string, string>>({});
   // every change of view waits for the one before it, and builds on the latest view (a quick double click is two steps)
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const opened = useRef("");
   const latest = useRef(view);
   const sceneTags = scene.tags;
   const framesRef = useRef(frames);
@@ -38,6 +39,8 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     if (!key) return;
     const fs = framesRef.current;
     tags.current = { ...sceneTags };
+    // another document: remembered ids of frames it doesn't have (or of groups that are not frame groups here) go
+    for (const [n] of made.current) if (!fs.some((f) => f.n === n)) made.current.delete(n);
     const v = { ...latest.current, cur: currentOf(fs, sceneTags), boards: boardsOn(fs, sceneTags) || !fs.some((f) => sceneTags[frameTag(f.n)] === false) };
     latest.current = v;
     setView(v);
@@ -48,7 +51,6 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
   // and with nothing else open, open this frame's tracing group as a step does, so the first line drawn on
   // frame 1 straight after the import is frame 1's (it used to land loose, in no frame). Not while a plugin is still
   // running: the import makes its boards one by one, and a group opened half way through took the rest of them in.
-  const opened = useRef("");
   useEffect(() => {
     if (!key || busy || opened.current === key) return;
     opened.current = key;
@@ -76,7 +78,22 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     await refresh();
   };
 
+  // frame number -> the group this bar made for it. Ids restart with every document, so a remembered id is only used while
+  // the model's own groups don't contradict it (see rememberedTrace), and it is dropped once the frames carry the group
+  const groupsRef = useRef(scene.groups);
+  groupsRef.current = scene.groups;
   const made = useRef(new Map<number, number>());
+  const rememberedTrace = (n: number, groups: GroupInfo[]) => {
+    const id = made.current.get(n);
+    if (id === undefined) return null;
+    const g = groups.find((x) => x.id === id);
+    if (g && g.tag !== frameTag(n)) {
+      // the model has a group of that id that is not this frame's: it is another document's id
+      made.current.delete(n);
+      return null;
+    }
+    return id;
+  };
   /** The frame's tracing group, made (and opened, so the next line goes into it) when there isn't one yet. */
   const openTrace = async (n: number) => {
     const fs = framesRef.current;
@@ -85,7 +102,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     await exec({ cmd: "close" });
     // the frames are a render behind: a group this bar made a moment ago may not be in them yet, so it is remembered
     // (two quick opens of one frame used to make two "Frame N" groups)
-    const known = f.trace ?? made.current.get(n) ?? null;
+    const known = f.trace ?? rememberedTrace(n, groupsRef.current);
     if (known !== null && (await exec({ cmd: "edit", id: known })).ok) {
       await refresh();
       return;
@@ -115,13 +132,31 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
 
   // Play: each frame for its own delay, the whole run in a loop; the model is only shown, nothing is opened.
   // The whole run is one batch (one undo step at most), so watching a flipbook never fills the history.
+  // A long Play renews its batch (see beginPlayback); the person's own edits meanwhile join it.
   const endPlay = useRef<null | (() => Promise<void>)>(null);
+  const previous = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!playing || !frames.length) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     let inflight: Promise<unknown> = Promise.resolve();
-    const begun = beginPlayback(exec);
+    // a quick Pause then Play: the new run waits for the old one to end, so there is never a batch begun on a batch
+    const begun = previous.current.then(async () => {
+      await queue.current;
+      const pb = await beginPlayback(exec);
+      start = { tags: { ...tags.current }, onion: { ...onion.current } };
+      return pb;
+    });
+    let start = { tags: { ...tags.current }, onion: { ...onion.current } };
+    // put the model back as Play found it (a renewed batch then ends with no change, and is no undo step)
+    const restore = async () => {
+      for (const [tag, visible] of changes(start.tags, tags.current)) await exec({ cmd: "tag_visible", tag, visible });
+      for (const x of new Set([...Object.keys(onion.current), ...Object.keys(start.onion)])) {
+        if ((onion.current[x] ?? "") !== (start.onion[x] ?? "")) await exec({ cmd: "tag_style", tag: x, color: start.onion[x] ?? "" });
+      }
+      tags.current = { ...start.tags };
+      onion.current = { ...start.onion };
+    };
     let ended: Promise<void> | null = null;
     const end = () => {
       stop = true;
@@ -130,12 +165,14 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
         await inflight;
         await (await begun)();
       })();
+      previous.current = ended;
       return ended;
     };
     endPlay.current = end;
     const tick = async (cur: number) => {
       if (stop) return;
       const v: FlipView = { ...latest.current, cur, before: 0, after: 0 };
+      await (await begun).renew(restore);
       await show(v, true);
       latest.current = { ...latest.current, cur };
       setView((o) => ({ ...o, cur }));
@@ -189,7 +226,8 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
         onClick={() => {
           if (playing) {
             setPlaying(false);
-            void (endPlay.current?.() ?? Promise.resolve()).then(() => go((v) => v));
+            // a Play started straight after waits for the end and for the frame to be shown (see the Play effect)
+            previous.current = (endPlay.current?.() ?? Promise.resolve()).then(() => go((v) => v)).then(() => undefined);
           } else setPlaying(true);
         }}
         data-testid="flip-play"

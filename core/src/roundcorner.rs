@@ -28,8 +28,11 @@ pub const MAX_EDGES: usize = 4000;
 pub const MAX_SEGMENTS: usize = 32;
 /// Most triangles all the cutters of one call may have (estimated before they are built): the person's, and an agent's or a
 /// plugin's. A call at the edge and segment caps would need over half a million and gigabytes.
-const MAX_CUTTER_TRIS: usize = 300_000;
-const MAX_CUTTER_TRIS_UNTRUSTED: usize = 80_000;
+const MAX_CUTTER_TRIS: usize = 50_000;
+const MAX_CUTTER_TRIS_UNTRUSTED: usize = 40_000;
+/// What the solid being cut adds to that estimate: each cutter is combined with it, and the cost of combining grows
+/// faster than its size, so a big solid counts as `triangles^2 / SOLID_WEIGHT` cutter triangles.
+const SOLID_WEIGHT: usize = 1500;
 /// A cutter's push past the ends of an edge, so it is not flush with what it cuts.
 const EXT: f64 = 1e-4;
 
@@ -272,8 +275,23 @@ impl Model {
         }
         // too many cutters for the caller: said before anything is looked at (the cost grows with edges x segments)
         let budget = if self.effective_deadline().is_some() { MAX_CUTTER_TRIS_UNTRUSTED } else { MAX_CUTTER_TRIS };
-        if mode != Mode::CornerOnly && picked.len().saturating_mul(4 * (segments + 2)) > budget {
-            bail!("that is {} edges at {segments} segments; the most for one call is about {} (round fewer edges at a time, or use fewer segments)", picked.len(), budget / (4 * (segments + 2)));
+        let solid_cost = {
+            let groups: BTreeSet<Option<Id>> = picked.iter().filter_map(|e| self.edges.get(e)).map(|e| e.group).collect();
+            let mut tris: HashMap<Option<Id>, usize> = HashMap::new();
+            for f in self.faces.values() {
+                if groups.contains(&f.group) {
+                    let t = (f.outer.len().saturating_sub(2)) + f.holes.iter().map(|h| h.len() + 2).sum::<usize>();
+                    *tris.entry(f.group).or_default() += t;
+                }
+            }
+            tris.values().map(|t| t.saturating_mul(*t) / SOLID_WEIGHT).max().unwrap_or(0)
+        };
+        if mode != Mode::CornerOnly && picked.len().saturating_mul(4 * (segments + 2)).saturating_add(solid_cost) > budget {
+            let room = budget.saturating_sub(solid_cost) / (4 * (segments + 2));
+            if room == 0 {
+                bail!("that is {} edges on a solid with a great many faces; the most for one call is what a simpler solid allows: round a simpler solid, or fewer edges at fewer segments", picked.len());
+            }
+            bail!("that is {} edges at {segments} segments; the most for one call is about {room} (round fewer edges at a time, or use fewer segments)", picked.len());
         }
         // the working origin: the rounding is built near it, so far from the world's origin it keeps its precision
         let origin = picked
@@ -497,6 +515,7 @@ impl Model {
         // gigabytes were spent finding out
         let prisms = if mode == Mode::CornerOnly { patches.len() * 3 } else { infos.len() };
         let tris = prisms.saturating_mul(4 * (segments + 2)).saturating_add(patches.len().saturating_mul(segments * segments + 3 * segments));
+        let tris = tris.saturating_add(solid_cost);
         if tris > budget {
             bail!("that would take about {tris} cutting triangles ({} edges, {segments} segments); the most for one call is {budget}: round fewer edges at a time, or use fewer segments", infos.len());
         }
