@@ -111,7 +111,7 @@ impl Slot {
 enum Obj {
     Vertex(DVec3),
     Edge { a: Slot, b: Slot, soft: bool },
-    Face { loops: Vec<Slot>, material: u32, layer: u32, normal: DVec3, tex: Option<Box<TexRec>> },
+    Face { loops: Vec<Slot>, material: u32, back: u32, layer: u32, normal: DVec3, tex: Option<Box<TexRec>> },
     Loop { uses: Vec<Slot> },
     EdgeUse { edge: Slot, reversed: bool, loop_ref: u32 },
     Curve,
@@ -476,8 +476,8 @@ impl<'a> Reader<'a> {
                 for _ in 0..n {
                     loops.push(self.obj()?);
                 }
-                self.u16()?; // back material
-                Obj::Face { loops, material, layer, normal, tex }
+                let back = self.u16()? as u32; // back material
+                Obj::Face { loops, material, back, layer, normal, tex }
             }
             Kind::Loop => {
                 self.head()?;
@@ -864,6 +864,9 @@ pub struct SkpFace {
     pub outer: Vec<DVec3>,
     pub holes: Vec<Vec<DVec3>>,
     pub material: u32,
+    /// the material of the face's back (0: none). SketchCraft's faces have one material, so a face painted only on its
+    /// back wears that (#345: the shed's glass, gravel and ivy)
+    pub back: u32,
     /// the face's front, as the file gives it
     pub normal: DVec3,
     /// where the picture sits on the front (the file's 2D mapping; None: SketchUp's default place). See `texture_map`.
@@ -884,6 +887,8 @@ pub struct SkpFile {
     pub textures: HashMap<u32, crate::skp_vff::Texture>,
     /// the materials that hold a picture (whether or not it could be read)
     pub textured: HashSet<u32>,
+    /// the opacity of materials SketchUp makes see-through (glass), by map index; the rest are opaque
+    pub alphas: HashMap<u32, f32>,
     /// the names of the file's tags (layers), where the reader finds them
     pub tags: Vec<String>,
     /// the tags drawing elements name, by map index: (name, hidden in SketchUp). Empty when the reader couldn't number
@@ -961,7 +966,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
             continue;
         }
         match r.objects.get(&idx) {
-            Some(Obj::Face { loops, material, layer, normal, tex }) => {
+            Some(Obj::Face { loops, material, back, layer, normal, tex }) => {
                 let mut rings = Vec::new();
                 for l in loops {
                     let Some(Obj::Loop { uses }) = r.kind(*l) else { continue };
@@ -989,7 +994,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                         m.copy_from_slice(&t.m[..9]);
                         m
                     });
-                    out.faces.push(SkpFace { outer, holes: rings, material: *material, layer: *layer, normal: *normal, map, tex: tex.clone() });
+                    out.faces.push(SkpFace { outer, holes: rings, material: *material, back: *back, layer: *layer, normal: *normal, map, tex: tex.clone() });
                 }
             }
             Some(Obj::Text { screen, text, anchor, path, leader }) => {
@@ -1273,14 +1278,15 @@ fn layer_names(d: &[u8], newf: bool) -> (Vec<String>, HashMap<u32, (String, bool
 /// is counted: from the CMaterial class's own index, one for each material, one for each attribute object a material
 /// carries, and one for a picture of its own. The class index comes from the tag the second material uses; a file with
 /// one material keeps it under `u32::MAX` (its index is the one the faces name).
-fn materials(d: &[u8], newf: bool) -> (HashMap<u32, (String, [f32; 3])>, HashMap<u32, RawTexture>, HashSet<u32>) {
+fn materials(d: &[u8], newf: bool) -> (HashMap<u32, (String, [f32; 3])>, HashMap<u32, RawTexture>, HashSet<u32>, HashMap<u32, f32>) {
     let mut out = HashMap::new();
     let mut textured: HashSet<u32> = HashSet::new();
     let mut pics: HashMap<u32, RawTexture> = HashMap::new();
+    let mut alphas: HashMap<u32, f32> = HashMap::new();
     let headers = class_headers(d);
-    let Some(&(hoff, _)) = headers.iter().find(|(_, n)| n == "CMaterial") else { return (out, pics, textured) };
-    // (index relative to the class declaration, name, color, picture of its own or shared)
-    let mut found: Vec<(u32, String, [f32; 3], Option<(RawTexture, bool)>, bool)> = Vec::new();
+    let Some(&(hoff, _)) = headers.iter().find(|(_, n)| n == "CMaterial") else { return (out, pics, textured, HashMap::new()) };
+    // (index relative to the class declaration, name, color, picture of its own or shared, textured, opacity)
+    let mut found: Vec<(u32, String, [f32; 3], Option<(RawTexture, bool)>, bool, Option<f32>)> = Vec::new();
     // the picture objects of materials seen, by relative index, for ones that share
     let mut images: HashMap<u32, RawTexture> = HashMap::new();
     let mut p = hoff + 6 + 9;
@@ -1318,7 +1324,22 @@ fn materials(d: &[u8], newf: bool) -> (HashMap<u32, (String, [f32; 3])>, HashMap
         if kind != 0 && matches!(pic, Some((_, true)) | None) {
             count += 1;
         }
-        found.push((rel, name, rgb, pic, kind != 0));
+        // opacity: a plain material keeps it 16 bytes after its color, a textured one after its picture's file name
+        let alpha = if kind == 0 {
+            material_alpha(d, r.p + 16)
+        } else {
+            let from = match pic {
+                Some((t, true)) => t.at + t.len + 16,
+                _ => r.p + 16,
+            };
+            (from..from.saturating_add(48).min(d.len().saturating_sub(4)))
+                .find(|&i| &d[i..i + 3] == b"\xff\xfe\xff")
+                .and_then(|i| match *d.get(i + 3)? as usize {
+                    0xFF => None,
+                    n => material_alpha(d, i + 4 + 2 * n + 21),
+                })
+        };
+        found.push((rel, name, rgb, pic, kind != 0, alpha));
         // the next material: skip forward (past the picture, whose bytes could look like anything) to its tag. Once a
         // second material has shown the tag every material uses, that tag followed by something that reads as a
         // material's start is the next one; until then, a tag followed by no attributes and a name.
@@ -1337,8 +1358,11 @@ fn materials(d: &[u8], newf: bool) -> (HashMap<u32, (String, [f32; 3])>, HashMap
     match tag {
         Some(t) => {
             let c = (t & 0x7FFF) as u32;
-            for (rel, name, rgb, pic, has_picture) in found {
+            for (rel, name, rgb, pic, has_picture, alpha) in found {
                 out.insert(c + rel, (name, rgb));
+                if let Some(a) = alpha {
+                    alphas.insert(c + rel, a);
+                }
                 if has_picture {
                     textured.insert(c + rel);
                 }
@@ -1349,8 +1373,11 @@ fn materials(d: &[u8], newf: bool) -> (HashMap<u32, (String, [f32; 3])>, HashMap
         }
         // one material: its index is learned from the faces
         None => {
-            if let Some((_, name, rgb, pic, has_picture)) = found.into_iter().next() {
+            if let Some((_, name, rgb, pic, has_picture, alpha)) = found.into_iter().next() {
                 out.insert(u32::MAX, (name, rgb));
+                if let Some(a) = alpha {
+                    alphas.insert(u32::MAX, a);
+                }
                 if has_picture {
                     textured.insert(u32::MAX);
                 }
@@ -1360,7 +1387,14 @@ fn materials(d: &[u8], newf: bool) -> (HashMap<u32, (String, [f32; 3])>, HashMap
             }
         }
     }
-    (out, pics, textured)
+    (out, pics, textured, alphas)
+}
+
+/// A material's opacity: a double (0 to 1) at `at`, used only when the byte after it says SketchUp uses it (otherwise
+/// the double is a leftover 0.5 or 1). Read from a 2016 file's glass (#345: 0.48) and a 2017 file's tinted glass (#347).
+fn material_alpha(d: &[u8], at: usize) -> Option<f32> {
+    let v = f64::from_le_bytes(d.get(at..at + 8)?.try_into().ok()?);
+    (*d.get(at + 8)? == 1 && v.is_finite() && (0.0..1.0).contains(&v)).then_some(v as f32)
 }
 
 /// Parse up to `n` list items with no skipping; returns how many parsed and
@@ -1537,8 +1571,9 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
     }
 
     let mut known = learn(d, newf);
-    let (mats, mut pics, textured) = materials(d, newf);
+    let (mats, mut pics, textured, alphas) = materials(d, newf);
     file.materials = mats;
+    file.alphas = alphas;
     file.textured = textured;
     (file.tags, file.layers) = layer_names(d, newf);
     let geometry_tag = |known: &HashMap<u32, Kind>, t: u16, i: usize| -> bool {
@@ -1779,8 +1814,12 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
         named.dedup();
         let tex = pics.remove(&u32::MAX);
         let was_textured = file.textured.remove(&u32::MAX);
+        let alpha = file.alphas.remove(&u32::MAX);
         if let [only] = named[..] {
             file.materials.insert(only, lone);
+            if let Some(a) = alpha {
+                file.alphas.insert(only, a);
+            }
             if was_textured {
                 file.textured.insert(only);
             }
@@ -2112,7 +2151,7 @@ impl Build<'_> {
         self.needs.insert(key, false); // a loop in a damaged file ends here
         let Some((_, e)) = self.file.definitions.get(&key) else { return false };
         let mats = &self.file.materials;
-        let mut n = e.faces.iter().any(|f| !mats.contains_key(&f.material));
+        let mut n = e.faces.iter().any(|f| !mats.contains_key(&f.material) && !mats.contains_key(&f.back));
         if !n && depth < MAX_NESTING {
             let kids: Vec<u32> = e.instances.iter().enumerate().filter(|(i, _)| !e.instance_materials.get(*i).is_some_and(|k| mats.contains_key(k))).map(|(_, (c, _))| *c).collect();
             n = kids.into_iter().any(|c| self.needs_paint(c, depth + 1));
@@ -2330,7 +2369,26 @@ fn geometry_size(m: &Model) -> usize {
 /// takes (the paint on the group or component it is in, SketchUp's way), laid out on SketchUp's default axes.
 fn fill(m: &mut Model, e: &Entities, file: &SkpFile, inherit: Option<u32>) -> usize {
     // the material each face shows, and whether it is the face's own (with the face's own texture mapping)
-    let shown = |f: &SkpFace| if file.materials.contains_key(&f.material) { (Some(f.material), true) } else { (inherit.filter(|k| file.materials.contains_key(k)), false) };
+    // SketchCraft's faces have one material; SketchUp's have a front and a back (siding outside, plywood inside is one
+    // wall painted both ways, #345). A face painted on one side wears that; one painted on both wears the side that
+    // faces away from the middle of the part it is in (the outside of a shed, a roof, a window's glass). The back's own
+    // mapping isn't read: it lies in SketchUp's default place.
+    let (sum, count) = e.faces.iter().flat_map(|f| f.outer.iter()).fold((DVec3::ZERO, 0usize), |(s, n), p| (s + *p, n + 1));
+    let middle = if count > 0 { sum / count as f64 } else { DVec3::ZERO };
+    let shown = |f: &SkpFace| {
+        let (front, back) = (file.materials.contains_key(&f.material), file.materials.contains_key(&f.back));
+        let outward = || {
+            let c = f.outer.iter().fold(DVec3::ZERO, |s, p| s + *p) / f.outer.len().max(1) as f64;
+            f.normal.dot(c - middle) >= 0.0
+        };
+        if front && (!back || f.material == f.back || outward()) {
+            (Some(f.material), true)
+        } else if back {
+            (Some(f.back), false)
+        } else {
+            (inherit.filter(|k| file.materials.contains_key(k)), false)
+        }
+    };
     let mut keys: HashMap<u32, String> = HashMap::new();
     for f in &e.faces {
         let Some(mat) = shown(f).0 else { continue };
@@ -2340,7 +2398,7 @@ fn fill(m: &mut Model, e: &Entities, file: &SkpFile, inherit: Option<u32>) -> us
         if let Some((name, rgb)) = file.materials.get(&mat) {
             let key = format!("skp:{name}");
             let texture = file.textures.get(&mat).map(|t| crate::model::Texture { data: t.data.clone(), width: t.tile, height: t.tile * t.aspect, project: None, origin: None });
-            m.materials.entry(key.clone()).or_insert(crate::model::Material { color: *rgb, texture, opacity: 1.0, ..Default::default() });
+            m.materials.entry(key.clone()).or_insert(crate::model::Material { color: *rgb, texture, opacity: file.alphas.get(&mat).copied().unwrap_or(1.0), ..Default::default() });
             keys.insert(mat, key);
         }
     }
@@ -2593,10 +2651,28 @@ mod tests {
     }
 
     #[test]
+    fn a_materials_opacity_counts_only_when_the_file_says_it_is_used() {
+        let mut d = vec![0u8; 4];
+        d.extend(0.4f64.to_le_bytes());
+        d.push(1);
+        assert_eq!(material_alpha(&d, 4), Some(0.4));
+        // the same double with the flag off is a leftover (0.5 sits there in every opaque material)
+        d[12] = 0;
+        assert_eq!(material_alpha(&d, 4), None);
+        // fully opaque, or out of range, or cut short: opaque
+        d[12] = 1;
+        d[4..12].copy_from_slice(&1.0f64.to_le_bytes());
+        assert_eq!(material_alpha(&d, 4), None);
+        d[4..12].copy_from_slice(&f64::NAN.to_le_bytes());
+        assert_eq!(material_alpha(&d, 4), None);
+        assert_eq!(material_alpha(&d, 8), None);
+    }
+
+    #[test]
     fn a_2017_material_table_gives_names_colors_pictures_and_sizes() {
         let pic = png();
         let d = table(&pic);
-        let (mats, pics, textured) = materials(&d, true);
+        let (mats, pics, textured, _) = materials(&d, true);
         // class 5: the first material is 6, its picture 7, the plain one 8, the one sharing a picture 9
         let mut keys: Vec<_> = mats.keys().copied().collect();
         keys.sort_unstable();
@@ -2630,12 +2706,12 @@ mod tests {
         let mut bad = d.clone();
         let at = bad.windows(4).position(|w| w == [0x89, b'P', b'N', b'G']).unwrap();
         bad[at - 4..at].copy_from_slice(&u32::MAX.to_le_bytes());
-        let (mats, pics, _) = materials(&bad, true);
+        let (mats, pics, ..) = materials(&bad, true);
         assert!(pics.is_empty() || mats.len() >= pics.len());
         let mut wild = d.clone();
         let w = wild.windows(8).position(|w| w == 12f64.to_le_bytes()).unwrap();
         wild[w..w + 8].copy_from_slice(&f64::NAN.to_le_bytes());
-        let (_, pics, _) = materials(&wild, true);
+        let (_, pics, ..) = materials(&wild, true);
         // a size that is not a number falls back to a metre, the picture still comes
         assert_eq!((pics[&6].width, pics[&6].height), (39.37, 39.37));
     }

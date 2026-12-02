@@ -6,6 +6,13 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **SketchUp import: glass, gravel and siding.** SketchUp paints a face on its front and on its back; the importer
+  read only the front. A face painted only on its back (the shed's gravel ground) now wears that, and one painted both
+  ways (siding outside, plywood inside) wears the side that faces away from the middle of its part, so walls no longer
+  swap their textures. Materials SketchUp makes see-through (window glass, tinted roof lights) keep their opacity.
+  (#345, #347)
+
 ## [0.3.14] - 2026-12-01
 
 No extension tax: what used to need a paid extension is built in. Round corners, bend and taper, thicken, loft,
