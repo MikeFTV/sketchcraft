@@ -7,7 +7,7 @@ export default {
   "menu.save": "保存",
   "menu.saveAs": "另存为…",
   "menu.restore": "从备份恢复…",
-  "menu.import": "导入 SketchUp、CAD 或 OBJ…",
+  "menu.import": "导入 SketchCraft、SketchUp、CAD 或 OBJ…",
   "menu.upload": "从浏览器上传导入…",
   "menu.export": "导出",
   "menu.plugins": "插件",

@@ -11,6 +11,7 @@ import { UpdateCard, checkForUpdatesNow } from "./updater";
 import { ask, AskHost } from "./ask";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { drainOpenRequests } from "./openrequest";
 import { exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
 import { clock, LiveLink, rememberLink, rememberedLink, type LinkConfig, type LinkStatus } from "./livelink";
@@ -502,7 +503,7 @@ function ModelingApp() {
   const pluginCommandDefs = livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, group: "Plugins" as const, key: "" })));
   useEffect(() => keymap.setExtra(pluginCommandDefs));
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
-  const { file, importFile, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport });
+  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport });
 
   // a .sketchcraft file double-clicked in Explorer or Finder (or "Open with", or a second launch): the backend queues
   // it and the page opens it like File > Open, so the title, currentFile and ⌘S all follow the loaded document (#377)
@@ -529,6 +530,42 @@ function ModelingApp() {
       off?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // a .sketchcraft model dropped on the window is imported into the open one (#443). The desktop webview takes file drops
+  // over and reports paths; a browser gives File objects, and must not navigate to a file it was handed.
+  const dropRef = useRef(dropFiles);
+  dropRef.current = dropFiles;
+  useEffect(() => {
+    if (inTauri) {
+      let off: (() => void) | undefined;
+      let gone = false;
+      void getCurrentWebview()
+        .onDragDropEvent((e) => {
+          if (e.payload.type === "drop" && e.payload.paths.length > 0) void dropRef.current(e.payload.paths);
+        })
+        .then((u) => (gone ? u() : (off = u)));
+      return () => {
+        gone = true;
+        off?.();
+      };
+    }
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e) || e.defaultPrevented) return;
+      e.preventDefault();
+      const files = Array.from(e.dataTransfer!.files);
+      if (files.length > 0) void dropRef.current(files);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
   }, []);
 
   // SubD: make one from a group or component (Subdivide…) or from a cube cage (SubD box); both end in SubD mode

@@ -7,6 +7,12 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Import a .sketchcraft model into the open one.** **File › Import…** now takes a .sketchcraft file, and so does
+  dropping one on the window (desktop and the browser build). The model comes in as one component named after the file,
+  with its groups, nested components, materials (textures too) and tags; a material with the same name as one already in
+  your model keeps your model's. It is placed at the origin, selected so Move works at once, and is one Undo. No more
+  exporting to OBJ first. Thanks to acitd for the request. (#443)
+
 - **Live link.** **File › Live link…** keeps an exported copy of the model (FBX or glTF) up to date for D5 Render,
   Twinmotion, Lumion or Blender: a moment after you stop changing the model it is exported again to the same file, written
   whole so the renderer never reads half of it. A badge shows when it last updated and turns it off. Big models wait

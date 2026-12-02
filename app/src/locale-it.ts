@@ -7,7 +7,7 @@ export default {
   "menu.save": "Salva",
   "menu.saveAs": "Salva con nome…",
   "menu.restore": "Ripristina da backup…",
-  "menu.import": "Importa SketchUp, CAD o OBJ…",
+  "menu.import": "Importa SketchCraft, SketchUp, CAD o OBJ…",
   "menu.upload": "Importa un file dal browser…",
   "menu.export": "Esporta",
   "menu.plugins": "Estensioni",
