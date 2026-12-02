@@ -143,6 +143,8 @@ export function grade(check, state, replies, replyScope = []) {
     const found = replies.some((x) => typeof x[r.key] === "number" && lerr(x[r.key], r.approx, r.tol ?? Math.max(0.05, Math.abs(r.approx) * 0.02)));
     if (!found) errs.push(`no reply with ${r.key} ~ ${r.approx}`);
   }
+  // reply_eq: [{key, value}] some command replied with key === value (booleans and strings; v6)
+  for (const r of check.reply_eq || []) if (!replies.some((x) => JSON.stringify(x[r.key]) === JSON.stringify(r.value))) errs.push(`no reply with ${r.key} = ${JSON.stringify(r.value)}`);
   if (check.plan) errs.push(...gradePlan(check.plan, replies));
   // room: "Name" -> some reply is room_info about that room
   if (check.room && !replies.some((x) => x.room === check.room && typeof x.area_m2 === "number" && (check.area_ft2 == null || Math.abs(x.area_ft2 - check.area_ft2) <= 1))) errs.push(`no room_info reply about "${check.room}"${check.area_ft2 != null ? ` with ${check.area_ft2} ft2` : ""}`);

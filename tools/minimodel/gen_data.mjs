@@ -115,12 +115,12 @@ async function verify(ex) {
     // as the app will run it: the whole answer is ONE undo step (begin_batch/end_batch). An answer that is itself an
     // undo is run as it is.
     const pre = await probePre(s, ex.check);
-    const wrap = !ex.commands.some((c) => c.cmd === "undo");
+    const wrap = !ex.commands.some((c) => c.cmd === "undo") && !ex.check.nowrap; // nowrap: lay_out_parts (a laid-out model refuses batches and undo)
     const ran = await s.run(wrap ? [{ cmd: "begin_batch" }, ...ex.commands, { cmd: "end_batch" }] : ex.commands);
     const r = wrap ? { ...ran, replies: ran.replies.slice(1, -1), failedAt: ran.failedAt == null ? null : ran.failedAt - 1 } : ran;
     if (!r.ok) return `engine: command ${r.failedAt} ${r.error || r.stopped}`;
     const after = await s.inspect();
-    const { inst_at, ...check } = ex.check; // check.probes is run below
+    const { inst_at, nowrap, ...check } = ex.check; // check.probes is run below
     const errs = grade(check, after, r.replies);
     if (inst_at) {
       const want = await instBounds(inst_at, before.info.bounds);
@@ -137,7 +137,7 @@ async function verify(ex) {
       // one Undo must take the whole answer back
       const u = await s.run([{ cmd: "undo" }]);
       if (!u.ok || sig(await s.inspect()) !== sig(before)) return "one-undo: a single undo did not restore the model";
-      if (docSig(s) !== docBefore) return "one-undo: a single undo did not restore the document (guides, texts, axes, edges or materials)";
+      if (docSig(s) !== docBefore) { await new Promise((res) => setTimeout(res, 300)); if (docSig(s) !== docBefore) return "one-undo: a single undo did not restore the document (guides, texts, axes, edges or materials)"; } // the engine writes the document a moment after the reply: re-read once before blaming the command
     }
     return null;
   } finally { s.close(); }

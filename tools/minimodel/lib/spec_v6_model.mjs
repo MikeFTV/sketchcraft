@@ -1,3 +1,37 @@
-// v6 command table: model. Same shape as lib/spec.mjs COMMANDS; READONLY lists this area's read-only commands.
-export const COMMANDS = [];
-export const READONLY = [];
+// v6 command table: the modeling and mesh-editing commands v5 did not teach (area "model"). Same shape as lib/spec.mjs
+// COMMANDS; READONLY lists this area's read-only commands. Every convention in the docs was read from the engine's replies.
+export const COMMANDS = [
+  ["polygons", { items: "a" }, "many flat polygons in one command: items = [[[x,y,z],..], ..] (each a list of corner points); replies with each face id"],
+  ["spline", { points: "pts", closed: "b?", segments: "i?", as: "s?" }, "a smooth curve THROUGH the points (edges, no face); closed:true joins the last point to the first and a flat loop gets a face; segments = pieces between two points"],
+  ["bezier", { points: "pts", closed: "b?", segments: "i?", as: "s?" }, "cubic Bezier curve: points are anchor, handle, handle, anchor (then handle, handle, anchor for each next piece: 4, 7, 10 points); the curve does NOT pass through the handles; closed:true when the last anchor is the first"],
+  ["make_faces", { ids: "ids?", open_holes: "b?" }, "close every closed loop of loose edges with a face; a loop inside another becomes a hole (and also gets its own face unless open_holes:true); ids = lines or groups to use (none: all loose edges)"],
+  ["flatten", { ids: "ids?", z: "n" }, "move the points of faces, lines or groups to the one height z (metres); a face's walls stay vertical, so flattening a box's top face lowers (or raises) its top"],
+  ["loft", { profiles: "a?", rails: "a?", segments: "i?", smooth: "b?", caps: "b?", closed: "b?", name: "s?", group: "id?", starts: "a?", refresh: "b?", force: "b?", as: "s?" }, "a surface through 2+ profiles, each a face id, a group id, [edge ids], or {points:[[x,y,z],..], closed:true}; give every closed profile the same number of points in the same order; closed profiles make a tube and caps (default true) close it into a solid; segments = steps between two profiles (default 8); smooth:false = straight; group:@loft with new settings rebuilds an existing loft"],
+  ["edit", { id: "id" }, "open a group or a component placement for editing; what you draw next goes inside it until close"],
+  ["close", {}, "finish editing the open group or component"],
+  ["components", {}, "READ-ONLY: the component library: name, faces, how many placed"],
+  ["lock", { ids: "ids", locked: "b" }, "lock (locked:true) or unlock groups: a locked group can't be moved, edited or deleted"],
+  ["select_loop", { edge: "id", face: "id?", toward: "v3?" }, "READ-ONLY: the edge loop through an edge (a box edge has none: you get the outline of the face beside it: the one facing `toward`, default up)"],
+  ["select_ring", { edge: "id" }, "READ-ONLY: the edge ring through an edge: the edges across from each other over a strip of quads"],
+  ["select_grow", { ids: "ids", shrink: "b?", steps: "i?" }, "READ-ONLY: grow (or shrink) a selection of faces, edges or points by steps (default 1) and list the result"],
+  ["connected", { id: "id", all: "b?" }, "READ-ONLY: a face's edges (an edge's faces); all:true = everything connected to it"],
+  ["same_as", { by: "e:material|tag", material: "s?", tag: "s?" }, "READ-ONLY: every loose face with this material (by:material), or every group and component with this tag (by:tag)"],
+  ["insert_loop", { edge: "id", t: "n?", count: "i?" }, "cut `count` evenly spaced edge loops across the strip of faces through an edge (default 1), or one at fraction t (0..1) along the edge; flat faces stay flat and a solid stays closed"],
+  ["inset", { faces: "ids", distance: "n", depth: "n?", individual: "b?" }, "Inset: a smaller copy of each face sits `distance` in from its outline, joined by a border of faces; depth also moves the inner face along its normal (+ out, - in); the inner face keeps its id"],
+  ["extrude_faces", { faces: "ids", distance: "n", mode: "e:region|individual?" }, "push/pull several faces at once (+ out, - in): region (default) moves touching faces as one block, individual moves each along its own normal with its own walls"],
+  ["thicken", { faces: "ids?", group: "id?", distance: "n", both_sides: "b?" }, "turn faces (or every face of a group) into a closed solid: the far layer is `distance` along the face normal (- the other way); both_sides splits it half each side"],
+  ["joint_pushpull", { faces: "ids", distance: "n" }, "Joint Push/Pull: faces move `distance` along joined normals (neighbouring faces stay joined), with new faces only along the selection's border"],
+  ["merge_vertices", { ids: "ids", at: "e:center|first|last?" }, "merge points into one: ids are points, or edges and faces for their corners; at = center (default), first or last; what collapses is removed"],
+  ["merge_by_distance", { ids: "ids?", distance: "n?" }, "merge every two points closer than distance (metres, default 0.0001, at most 1) among ids' points or everything: tidies near-duplicate points"],
+  ["collapse_edge", { edge: "id" }, "shrink an edge to a point at its middle"],
+  ["dissolve", { ids: "ids" }, "dissolve edges (the flat faces either side become one face) and points between two straight lines"],
+  ["knife", { points: "pts", through: "b?", direction: "v3?" }, "cut faces along a line of points lying on them: the end points must be on the face's border for a full cut (then the face splits); through:true also cuts faces behind"],
+  ["flip_edge", { edge: "id" }, "swap the diagonal between the two triangles that share an edge"],
+  ["round_corner", { edges: "ids?", faces: "ids?", radius: "n", segments: "i?", mode: "e:round|chamfer|corner_only?" }, "Round Corner on a solid group: fillet (round) or chamfer the given edges, or all edges of the given faces, by radius metres; segments = pieces around the rounding (1 = flat chamfer); the result replaces the group"],
+  ["subd", { points: "pts", faces: "a", creases: "a?", levels: "i?", name: "s?", editable: "b?", as: "s?" }, "a smooth subdivision surface (Catmull-Clark) from a cage: points [[x,y,z],..] and faces = lists of point indices (counter-clockwise from outside); creases = [[i,j],..] sharp edges; levels 1-5; editable:true keeps the cage for cage_edit; makes a group"],
+  ["cage_edit", { id: "id", moves: "a?", mirror: "b?", crease: "a?", uncrease: "a?", op: "o?", levels: "i?" }, "edit an editable subd object's cage: moves = [[pointIndex, x, y, z], ..] puts cage points at those places; crease / uncrease = [[i,j],..]; levels changes the smoothness"],
+  ["make_unique", { id: "id" }, "give one placement of a shared component its own copy of the definition, so editing it no longer changes the others"],
+  ["deform", { ids: "ids", kind: "e:bend|taper|twist", axis: "axis?", angle: "n?", factor: "n?", cross: "axis?", toward: "v3?", segments: "i?", origin: "v3?", allow_intersect: "b?" }, "deform groups/faces along an axis (default: the longest direction): bend = curve the axis into an arc of `angle` degrees toward `toward`; taper = scale the cross-section from 1 at the start to `factor` at the far end; twist = turn the cross-section by `angle` degrees over the length; segments cuts the length first so there are points to bend"],
+  ["orient_faces", { face: "id" }, "flip the faces of a connected surface so they all face the same way as `face`"],
+];
+export const READONLY = ["components", "select_loop", "select_ring", "select_grow", "connected", "same_as"];

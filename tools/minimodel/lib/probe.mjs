@@ -24,9 +24,19 @@ const approx = (a, b, tol) => (Array.isArray(b) ? Array.isArray(a) && a.length =
 
 const colorsOf = (v) => Object.values(v || {}).flatMap((x) => (Array.isArray(x) ? x : []));
 export function expectErr(reply, e, pre = null) {
+  if (e.op === "part_center") {
+    // (arch area) the middle of a placed part found by name in a `parts` reply: origin + u*s0/2 + w*s1/2 + n*s2/2. value {name, center:[x|null,y|null,z|null], tol?}.
+    // `parts` describes an oriented box whose axes depend on which side is longest, so a part's origin alone does not say where it is.
+    const p = (get(reply, e.path) || []).find((x) => typeof x.name === "string" && x.name.toLowerCase() === e.value.name.toLowerCase());
+    if (!p) return `no part ${e.value.name}`;
+    const c = [0, 1, 2].map((i) => p.origin[i] + (p.axes.u[i] * p.size[0] + p.axes.w[i] * p.size[1] + p.axes.n[i] * p.size[2]) / 2), tol = e.value.tol ?? 0.12;
+    const bad = e.value.center.findIndex((v, i) => v != null && Math.abs(c[i] - v) > tol);
+    return bad < 0 ? null : `${e.value.name} centre ${c.map((v) => +v.toFixed(2))}, want ${JSON.stringify(e.value.center)}`;
+  }
   let v = reply;
   if (e.find) {
-    const arr = get(reply, e.path);
+    let arr = get(reply, e.path);
+    if (Array.isArray(arr) && arr.some(Array.isArray)) arr = arr.flat(); // "sheets.*.items" fans out to a list of lists: search them all (v6)
     if (!Array.isArray(arr)) return `${e.path} is not a list`;
     const hit = arr.find((x) => Object.entries(e.find).every(([k, w]) => (typeof w === "string" && typeof x[k] === "string" ? x[k].toLowerCase() === w.toLowerCase() : x[k] === w)));
     if (!hit) return `no ${e.path} entry ${JSON.stringify(e.find)}`;
@@ -99,7 +109,22 @@ export function docState(path) {
     guides: (d.guides || []).map((g) => ({ p: g.p, dir: g.dir ?? null })),
     texts: (d.annotations || []).filter((a) => a.kind === "text").map((a) => ({ at: a.at, text: a.text, leader: a.leader ?? null })),
     axes: d.axes ?? null, edges: es.length, soft: es.filter((e) => e.soft).length,
+    locked: Object.values(d.groups || {}).filter((g) => g.locked).map((g) => g.name).sort(),
     curves: new Set(es.map((e) => e.curve).filter((c) => c != null)).size, materials,
+    // v6 (wood): components by name {cuts, face_me}, and the cut plan's stock settings
+    components: Object.fromEntries(Object.values(d.definitions || {}).map((x) => [x.name, { cuts: !!x.cuts, face_me: !!x.face_me }])), cut_stock: d.cut_stock ?? null,
+    // v6 (arch area): section planes (and which is cut), door swings, IFC classes, dynamic-component attributes on placements
+    sections: (d.sections || []).map((x) => ({ name: x.name, origin: x.origin, normal: x.normal })),
+    activeSection: (d.sections || []).find((x) => x.id === d.active_section)?.name ?? null,
+    swings: (d.annotations || []).filter((a) => a.kind === "swing").map((a) => ({ hinge: a.hinge, from: a.from, to: a.to })),
+    classList: Object.values(d.classes || {}).sort(),
+    attrs: Object.values(d.instances || {}).filter((i) => i.attrs).map((i) => i.attrs),
+    // v6 (scene area): tags and their colours, display units, environment, saved views, tag line styles, groups' tag and parent, edges' own drafting style
+    tags: d.tags ?? {}, tagColors: d.tag_colors ?? {}, units: d.units || "m", environment: d.environment ?? null,
+    views: (d.views || []).map((v) => ({ name: v.name, eye: v.eye, target: v.target, fov: v.fov, tags: v.tags ?? {}, hidden: (v.hidden || []).length, only: v.only ? v.only.length : null, cameraOnly: !!v.camera_only || v.tags === undefined })),
+    tagStyles: d.drafting?.tag_styles ?? {},
+    groupMeta: Object.fromEntries(Object.entries(d.groups || {}).map(([id, g]) => [g.name, { tag: g.tag ?? null, parent: g.parent != null ? (d.groups[g.parent]?.name ?? String(g.parent)) : null }])),
+    edgeDrafts: es.filter((e) => e.draft).map((e) => e.draft),
   };
 }
 /** what the one-undo check compares besides info/faces: the doc state minus nothing */

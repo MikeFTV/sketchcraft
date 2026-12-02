@@ -9,7 +9,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
-const AREAS = ["model", "arch", "scene", "wood", "layout", "ctx"];
+const AREAS = ["model", "arch", "scene", "wood", "layout", "extra", "ctx"];
 const cases = [];
 for (const a of AREAS) {
   const { CASES } = await import(`./v6/${a}.mjs`);

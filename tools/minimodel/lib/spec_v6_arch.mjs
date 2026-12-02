@@ -1,3 +1,35 @@
-// v6 command table: arch. Same shape as lib/spec.mjs COMMANDS; READONLY lists this area's read-only commands.
-export const COMMANDS = [];
-export const READONLY = [];
+// v6 command table: the architecture, parts and terrain area (openings, parts that remember their settings, railings and
+// trim, section planes, door swings, IFC classes, solid checks and repair, and the Sandbox terrain tools). Same shape as
+// lib/spec.mjs COMMANDS; READONLY lists this area's read-only commands (a question may use them).
+// Left out on purpose: `section` (its reply is the cut as thousands of numbers, only useful to a file or a sheet; the person's
+// Section plane tool is section_plane), `text_3d`/`text3d`, `uv_set`, `push_pull` (an alias) are other areas' or earlier choices.
+export const COMMANDS = [
+  ["opening", { kind: "e:door|window", host: "id", at: "v3", width: "n", height: "n", sill: "n?", as: "s?" }, "cut a door or window into a WALL face made by `wall` (host = that wall's outside or inside face, e.g. a face from `pick` at the wall's surface); `at` is its middle on that face (x, y on the wall's surface, z = sill + height/2 for a window, height/2 for a door); a window sits `sill` m above the wall's foot (default 0.9); a door always starts at the floor; returns the placed instance (remember it with as)"],
+  ["opening_info", { instance: "id" }, "READ-ONLY: a placed door's or window's width, height and sill, and whether it can be resized"],
+  ["opening_edit", { instance: "id", width: "n?", height: "n?", sill: "n?" }, "resize a placed door or window (it stays centred where it was) or move a window's sill; walls made by `wall` only"],
+  ["raise_walls", { group: "id", height: "n?", max_thickness: "n?", sill: "n?", head: "n?" }, "walls from an imported flat plan: the thin faces (up to max_thickness m, default 0.5) inside the group are pulled up `height` m (default 2.7); window gaps found on the plan get wall below `sill` and above `head`"],
+  ["rebuild", { group: "id", set: "o", force: "b?" }, "change the remembered settings of a wall (height, thickness), stairs (rise, steps, tread, width, railing none|left|right|both, rail_height, baluster_spacing), roof (style gable|hip|shed, pitch, overhang, thickness), column (size, height, round), railing or sweep and remake it in place; set = {setting: value}; openings in a wall ride along"],
+  ["part_info", { group: "id" }, "READ-ONLY: what a group was made as (wall, stairs, roof, column, railing, sweep) and the settings it remembers"],
+  ["railing", { path: "pts", closed: "b?", height: "n?", post_spacing: "n?", baluster_spacing: "n?", post_size: "n?", baluster_size: "n?", rail_profile: "s?", bottom_rail: "b?", as: "s?" }, "a railing along a path of points (a group of posts, balusters and rails; z of the points is the floor it stands on): defaults height 0.9, posts every 1.2, balusters every 0.12 (0 = none), posts 0.06 square, top rail round_handrail (or flat_handrail, square_rail, none); closed:true loops it"],
+  ["profile_sweep", { path: "pts", profile: "e:round_handrail|flat_handrail|square_rail|gutter_half_round|gutter_k_style|base_trim|crown_trim", scale: "n?", closed: "b?", as: "s?" }, "sweep a ready-made trim profile along a path of points (a group): handrails, gutters, baseboard (base_trim) and crown moulding (crown_trim); scale makes the profile bigger or smaller; closed:true loops the path"],
+  ["levels", {}, "READ-ONLY: the building's floor heights in m, found from its floors"],
+  ["section_plane", { name: "s?", origin: "v3", normal: "v3", as: "s?" }, "a named section plane through origin that KEEPS the side its normal points to (normal [0,0,-1] keeps everything below = a plan cut; [0,-1,0] keeps the south side) and makes it the active cut; its id is a number the model state may tell you"],
+  ["section_edit", { id: "id", name: "s?", origin: "v3?", normal: "v3?", active: "b?", delete: "b?" }, "change a section plane by its id: rename, move (origin), turn (normal), make it the active cut (active:true) or delete it (delete:true)"],
+  ["section_off", {}, "no section cut (the planes stay and can be switched back on with section_edit active:true)"],
+  ["door_swing", { hinge: "v3", strike: "v3", toward: "v3" }, "draw a door's swing arc for plans: the hinge point, the strike point across the opening (the arc has radius hinge-strike), and any point on the side it swings into"],
+  ["align_axes", { face: "id", id: "id?" }, "Axes tool: line the drawing axes up with a face (red along its longest outer edge, blue out of it); id = a group to align instead of the model"],
+  ["classify", { ids: "ids", class: "s" }, "mark groups or component placements as an IFC type (IfcWall, IfcSlab, IfcRoof, IfcColumn, IfcBeam, IfcDoor, IfcWindow, IfcStair, IfcRailing, IfcFurniture, IfcPlate, IfcMember, IfcCovering, IfcBuildingElementProxy: only these); an empty class clears it"],
+  ["set_attrs", { id: "id", attrs: "o" }, "Dynamic Component attributes on a placed component instance: {name: \"value\"} strings; an empty string removes one"],
+  ["assets", {}, "READ-ONLY: the built-in assets (door, window, garage_door, tree, palm, car, streetlight, bench, hydrant) with sizes"],
+  ["purge", {}, "remove components nothing places (after deleting their last instance)"],
+  ["check_solid", { ids: "ids?" }, "READ-ONLY: is this geometry a closed solid (all of it, or the groups/faces in ids), and where it is not: open edges, shared edges, reversed faces"],
+  ["print_check", { ids: "ids?", min_wall: "n?", overhang_angle: "n?", build: "v3?" }, "READ-ONLY 3D-printing check: solid, thin walls (min_wall in MILLIMETRES, default 0.8), overhangs (degrees, default 45), size in mm and whether it fits a printer volume `build` [x,y,z] in mm"],
+  ["fix_model", { ids: "ids?", dry_run: "b?", stray_edges: "b?" }, "repair geometry in one undo step (doubled and inside faces, fins, reversed faces, holes closed, stray lines) and list every change; dry_run:true only reports; ids limits it to groups or faces"],
+  ["terrain_grid", { at: "v3?", width: "n", depth: "n", spacing: "n?", as: "s?" }, "Sandbox From Scratch: a flat triangulated terrain grid (a group) with its corner at `at`, width along x, depth along y, a vertex every `spacing` m (default 1)"],
+  ["terrain_from_contours", { ids: "ids", spacing: "n?", as: "s?" }, "Sandbox From Contours: contour lines (draw each with `line` at its own height z and remember it with as) become a terrain group; spacing = grid size"],
+  ["smoove", { group: "id", at: "v3", radius: "n", height: "n", as: "s?" }, "Sandbox Smoove: raise (height +) or dig (height -) a soft round hill of that radius on a terrain group; the middle moves by `height` m when `at` is on a grid vertex"],
+  ["stamp", { group: "id", face: "id", offset: "n?" }, "Sandbox Stamp: flatten a pad in a terrain group under a footprint face (draw the footprint with rect/polygon at the pad's height), sloping out over `offset` m (default 1)"],
+  ["drape", { group: "id", ids: "ids" }, "Sandbox Drape: lay lines onto a terrain group, splitting its faces along them"],
+];
+// fix_model is here for its dry_run form (it reports and changes nothing; the harness still fails a question that changed the model)
+export const READONLY = ["levels", "assets", "part_info", "opening_info", "check_solid", "print_check", "fix_model"];
