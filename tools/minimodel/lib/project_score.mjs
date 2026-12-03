@@ -33,6 +33,8 @@
 //   room_on {match, level}             a room whose name matches is on that level (0 = the ground floor)
 //   doubled {of: rooms|stairs|exterior_doors}   before -> after the count exactly doubled (a mirrored copy: a duplex)
 //   has {match, min}                   rooms, groups, components and parts named so, together (a patio may be any of them)
+//   plan_kept {tol}                    before -> after: the same rooms and the total floor area within tol (fraction): a new elevation, the same plan
+//   mirrored {tol}                     before -> after: every door is where its reflection across the house's middle (x or y) would be: the plan flipped
 
 const inRange = (x, r) => typeof x === "number" && x >= r[0] && x <= r[1];
 const fmt = (x) => (typeof x === "number" ? +x.toFixed(2) : x);
@@ -113,6 +115,27 @@ function oneCheck(s, C, B, ctx) {
       const of = (X) => (s.of === "stairs" ? (X?.stairs || []).length : s.of === "exterior_doors" ? X?.rooms?.exterior_doors || 0 : X?.rooms?.count || 0);
       const [a, b] = [of(B), of(C)];
       return a === 0 ? `no ${s.of} before` : b === 2 * a ? null : `${s.of} went from ${a} to ${b}, want ${2 * a}`;
+    }
+    case "plan_kept": {
+      const a = B?.rooms, b = C.rooms;
+      if (!a?.count) return "no rooms before";
+      if ((b?.count || 0) !== a.count) return `${a.count} rooms before, ${b?.count || 0} after`;
+      const d = Math.abs((b.total_area_m2 || 0) - (a.total_area_m2 || 0)) / a.total_area_m2;
+      return d <= (s.tol ?? 0.05) ? null : `floor area ${fmt(a.total_area_m2)} -> ${fmt(b.total_area_m2)} m2 (${fmt(100 * d)}% change)`;
+    }
+    case "mirrored": {
+      const doors = (X) => (X?.rooms?.list || []).flatMap((r) => r.doors.map((d) => d.at));
+      const [a, b] = [doors(B), doors(C)];
+      if (!a.length || !B.bounds?.min || !C.bounds?.min) return "no doors to compare";
+      const mid = (X, i) => (X.bounds.min[i] + X.bounds.max[i]) / 2;
+      const tol = s.tol ?? 0.3;
+      const fits = (ax) => a.filter((p) => {
+        const q = [0, 1].map((i) => (i === ax ? mid(C, i) - (p[i] - mid(B, i)) : p[i] - mid(B, i) + mid(C, i)));
+        return b.some((d) => Math.hypot(d[0] - q[0], d[1] - q[1]) <= tol);
+      }).length / a.length;
+      const best = Math.max(fits(0), fits(1));
+      const same = a.filter((p) => b.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) <= tol)).length / a.length;
+      return best >= 0.8 && same < 0.99 ? null : `${Math.round(100 * best)}% of doors where a mirror puts them${same >= 0.99 ? " (nothing moved)" : ""}`;
     }
     case "has": {
       const re = new RegExp(s.match, "i");

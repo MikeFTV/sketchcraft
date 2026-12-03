@@ -291,333 +291,6 @@
    ]
   },
   {
-   "id": "style-modern-1600",
-   "family": "style-modern",
-   "ask_m2": 148.6,
-   "persona": "A modern house at 1600 sq ft: the same type at another size, asked a little differently.",
-   "turns": [
-    {
-     "say": "Modern two story house, 1600 sqft please.",
-     "score": [
-      {
-       "name": "two levels",
-       "kind": "levels",
-       "n": 2
-      },
-      {
-       "name": "stairs",
-       "kind": "stairs",
-       "min": 1
-      },
-      {
-       "name": "about 1600 sq ft (149 m2)",
-       "kind": "total_area",
-       "range": [
-        131,
-        166
-       ]
-      },
-      {
-       "name": "rooms",
-       "kind": "rooms",
-       "min": 5
-      },
-      {
-       "name": "reachable",
-       "kind": "reachable"
-      },
-      {
-       "name": "front door",
-       "kind": "exterior_door"
-      },
-      {
-       "name": "enclosed",
-       "kind": "enclosed"
-      },
-      {
-       "name": "roof",
-       "kind": "has",
-       "match": "roof",
-       "soft": true
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "id": "style-modern-2000",
-   "family": "style-modern",
-   "ask_m2": 185.8,
-   "persona": "A modern house at 2000 sq ft: the same type at another size, asked a little differently.",
-   "turns": [
-    {
-     "say": "I'd like a modern 2-storey home of roughly 2000 sq ft.",
-     "score": [
-      {
-       "name": "two levels",
-       "kind": "levels",
-       "n": 2
-      },
-      {
-       "name": "stairs",
-       "kind": "stairs",
-       "min": 1
-      },
-      {
-       "name": "about 2000 sq ft (186 m2)",
-       "kind": "total_area",
-       "range": [
-        164,
-        208
-       ]
-      },
-      {
-       "name": "rooms",
-       "kind": "rooms",
-       "min": 6
-      },
-      {
-       "name": "reachable",
-       "kind": "reachable"
-      },
-      {
-       "name": "front door",
-       "kind": "exterior_door"
-      },
-      {
-       "name": "enclosed",
-       "kind": "enclosed"
-      },
-      {
-       "name": "roof",
-       "kind": "has",
-       "match": "roof",
-       "soft": true
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "id": "style-modern-3000",
-   "family": "style-modern",
-   "ask_m2": 278.7,
-   "persona": "A modern house at 3000 sq ft: the same type at another size, asked a little differently.",
-   "turns": [
-    {
-     "say": "Design a modern two-storey house, about 3000 square feet.",
-     "score": [
-      {
-       "name": "two levels",
-       "kind": "levels",
-       "n": 2
-      },
-      {
-       "name": "stairs",
-       "kind": "stairs",
-       "min": 1
-      },
-      {
-       "name": "about 3000 sq ft (279 m2)",
-       "kind": "total_area",
-       "range": [
-        245,
-        312
-       ]
-      },
-      {
-       "name": "rooms",
-       "kind": "rooms",
-       "min": 7
-      },
-      {
-       "name": "reachable",
-       "kind": "reachable"
-      },
-      {
-       "name": "front door",
-       "kind": "exterior_door"
-      },
-      {
-       "name": "enclosed",
-       "kind": "enclosed"
-      },
-      {
-       "name": "roof",
-       "kind": "has",
-       "match": "roof",
-       "soft": true
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "id": "style-craftsman-1600",
-   "family": "style-craftsman",
-   "ask_m2": 148.6,
-   "persona": "A craftsman house at 1600 sq ft: the same type at another size, asked a little differently.",
-   "turns": [
-    {
-     "say": "Design a craftsman style one-storey house, 1600 sq ft.",
-     "score": [
-      {
-       "name": "one level",
-       "kind": "levels",
-       "n": 1
-      },
-      {
-       "name": "about 1600 sq ft (149 m2)",
-       "kind": "total_area",
-       "range": [
-        131,
-        166
-       ]
-      },
-      {
-       "name": "rooms",
-       "kind": "rooms",
-       "min": 5
-      },
-      {
-       "name": "reachable",
-       "kind": "reachable"
-      },
-      {
-       "name": "front door",
-       "kind": "exterior_door"
-      },
-      {
-       "name": "enclosed",
-       "kind": "enclosed"
-      },
-      {
-       "name": "roof",
-       "kind": "has",
-       "match": "roof",
-       "soft": true
-      },
-      {
-       "name": "front porch (craftsman)",
-       "kind": "has",
-       "match": "porch|veranda",
-       "soft": true
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "id": "style-craftsman-2000",
-   "family": "style-craftsman",
-   "ask_m2": 185.8,
-   "persona": "A craftsman house at 2000 sq ft: the same type at another size, asked a little differently.",
-   "turns": [
-    {
-     "say": "A single-storey craftsman bungalow around 2,000 square feet.",
-     "score": [
-      {
-       "name": "one level",
-       "kind": "levels",
-       "n": 1
-      },
-      {
-       "name": "about 2000 sq ft (186 m2)",
-       "kind": "total_area",
-       "range": [
-        164,
-        208
-       ]
-      },
-      {
-       "name": "rooms",
-       "kind": "rooms",
-       "min": 6
-      },
-      {
-       "name": "reachable",
-       "kind": "reachable"
-      },
-      {
-       "name": "front door",
-       "kind": "exterior_door"
-      },
-      {
-       "name": "enclosed",
-       "kind": "enclosed"
-      },
-      {
-       "name": "roof",
-       "kind": "has",
-       "match": "roof",
-       "soft": true
-      },
-      {
-       "name": "front porch (craftsman)",
-       "kind": "has",
-       "match": "porch|veranda",
-       "soft": true
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "id": "style-craftsman-3000",
-   "family": "style-craftsman",
-   "ask_m2": 278.7,
-   "persona": "A craftsman house at 3000 sq ft: the same type at another size, asked a little differently.",
-   "turns": [
-    {
-     "say": "Craftsman ranch, one level, 3000 sqft.",
-     "score": [
-      {
-       "name": "one level",
-       "kind": "levels",
-       "n": 1
-      },
-      {
-       "name": "about 3000 sq ft (279 m2)",
-       "kind": "total_area",
-       "range": [
-        245,
-        312
-       ]
-      },
-      {
-       "name": "rooms",
-       "kind": "rooms",
-       "min": 7
-      },
-      {
-       "name": "reachable",
-       "kind": "reachable"
-      },
-      {
-       "name": "front door",
-       "kind": "exterior_door"
-      },
-      {
-       "name": "enclosed",
-       "kind": "enclosed"
-      },
-      {
-       "name": "roof",
-       "kind": "has",
-       "match": "roof",
-       "soft": true
-      },
-      {
-       "name": "front porch (craftsman)",
-       "kind": "has",
-       "match": "porch|veranda",
-       "soft": true
-      }
-     ]
-    }
-   ]
-  },
-  {
    "id": "outbuilding-garage",
    "persona": "I need a detached garage next to the house.",
    "turns": [
@@ -701,11 +374,11 @@
        "kind": "bounds",
        "long": [
         1.6,
-        2.0
+        2
        ],
        "short": [
         0.8,
-        1.0
+        1
        ],
        "height": [
         0.7,
@@ -854,6 +527,1395 @@
        "name": "stairs",
        "kind": "stairs",
        "min": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-modern-1s-1600",
+   "family": "tract-modern-1s",
+   "ask_m2": 148.6,
+   "persona": "A tract-home buyer: modern, 1 storey, 1600 sq ft.",
+   "turns": [
+    {
+     "say": "Design a modern single-storey house, about 1600 square feet.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 1600 sq ft (149 m2)",
+       "kind": "total_area",
+       "range": [
+        131,
+        166
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 5
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Same floor plan, but with a craftsman elevation.",
+     "score": [
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.05
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-modern-1s-2000",
+   "family": "tract-modern-1s",
+   "ask_m2": 185.8,
+   "persona": "A tract-home buyer: modern, 1 storey, 2000 sq ft.",
+   "turns": [
+    {
+     "say": "I'd like a one-story contemporary modern home of roughly 2,000 sq ft.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 2000 sq ft (186 m2)",
+       "kind": "total_area",
+       "range": [
+        164,
+        208
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 6
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Add a bonus room of about 300 square feet.",
+     "score": [
+      {
+       "name": "one room added",
+       "kind": "rooms_added",
+       "n": 1
+      },
+      {
+       "name": "bonus room",
+       "kind": "has",
+       "match": "bonus|flex|den|office|family",
+       "soft": true
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-modern-1s-3000",
+   "family": "tract-modern-1s",
+   "ask_m2": 278.7,
+   "persona": "A tract-home buyer: modern, 1 storey, 3000 sq ft.",
+   "turns": [
+    {
+     "say": "Modern one level house, 3000 sqft please.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 3000 sq ft (279 m2)",
+       "kind": "total_area",
+       "range": [
+        245,
+        312
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 7
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Flip the plan left to right, like the mirrored version of this model.",
+     "score": [
+      {
+       "name": "flipped",
+       "kind": "mirrored"
+      },
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.03
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-modern-2s-1600",
+   "family": "tract-modern-2s",
+   "ask_m2": 148.6,
+   "persona": "A tract-home buyer: modern, 2 storeys, 1600 sq ft.",
+   "turns": [
+    {
+     "say": "Design a modern two-storey house, about 1600 square feet.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 1600 sq ft (149 m2)",
+       "kind": "total_area",
+       "range": [
+        131,
+        166
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 5
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Same floor plan, but with a craftsman elevation.",
+     "score": [
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.05
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-modern-2s-2000",
+   "family": "tract-modern-2s",
+   "ask_m2": 185.8,
+   "persona": "A tract-home buyer: modern, 2 storeys, 2000 sq ft.",
+   "turns": [
+    {
+     "say": "I'd like a 2-story contemporary modern home of roughly 2,000 sq ft.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2000 sq ft (186 m2)",
+       "kind": "total_area",
+       "range": [
+        164,
+        208
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 6
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Move the primary bedroom to the ground floor.",
+     "score": [
+      {
+       "name": "primary downstairs",
+       "kind": "room_on",
+       "match": "primary|master|owner|main bed",
+       "level": 0
+      },
+      {
+       "name": "same rooms",
+       "kind": "plan_kept",
+       "tol": 0.15
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-modern-2s-3000",
+   "family": "tract-modern-2s",
+   "ask_m2": 278.7,
+   "persona": "A tract-home buyer: modern, 2 storeys, 3000 sq ft.",
+   "turns": [
+    {
+     "say": "Modern two story house, 3000 sqft please.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 3000 sq ft (279 m2)",
+       "kind": "total_area",
+       "range": [
+        245,
+        312
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 7
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Flip the plan left to right, like the mirrored version of this model.",
+     "score": [
+      {
+       "name": "flipped",
+       "kind": "mirrored"
+      },
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.03
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-craftsman-1s-1600",
+   "family": "tract-craftsman-1s",
+   "ask_m2": 148.6,
+   "persona": "A tract-home buyer: craftsman, 1 storey, 1600 sq ft.",
+   "turns": [
+    {
+     "say": "Design a craftsman single-storey house, about 1600 square feet.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 1600 sq ft (149 m2)",
+       "kind": "total_area",
+       "range": [
+        131,
+        166
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 5
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (craftsman)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Same floor plan, but with a modern elevation.",
+     "score": [
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.05
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-craftsman-1s-2000",
+   "family": "tract-craftsman-1s",
+   "ask_m2": 185.8,
+   "persona": "A tract-home buyer: craftsman, 1 storey, 2000 sq ft.",
+   "turns": [
+    {
+     "say": "I'd like a one-story craftsman style home of roughly 2,000 sq ft.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 2000 sq ft (186 m2)",
+       "kind": "total_area",
+       "range": [
+        164,
+        208
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 6
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (craftsman)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Add a bonus room of about 300 square feet.",
+     "score": [
+      {
+       "name": "one room added",
+       "kind": "rooms_added",
+       "n": 1
+      },
+      {
+       "name": "bonus room",
+       "kind": "has",
+       "match": "bonus|flex|den|office|family",
+       "soft": true
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-craftsman-1s-3000",
+   "family": "tract-craftsman-1s",
+   "ask_m2": 278.7,
+   "persona": "A tract-home buyer: craftsman, 1 storey, 3000 sq ft.",
+   "turns": [
+    {
+     "say": "Craftsman bungalow-style one level house, 3000 sqft please.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 3000 sq ft (279 m2)",
+       "kind": "total_area",
+       "range": [
+        245,
+        312
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 7
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (craftsman)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Flip the plan left to right, like the mirrored version of this model.",
+     "score": [
+      {
+       "name": "flipped",
+       "kind": "mirrored"
+      },
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.03
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-craftsman-2s-1600",
+   "family": "tract-craftsman-2s",
+   "ask_m2": 148.6,
+   "persona": "A tract-home buyer: craftsman, 2 storeys, 1600 sq ft.",
+   "turns": [
+    {
+     "say": "Design a craftsman two-storey house, about 1600 square feet.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 1600 sq ft (149 m2)",
+       "kind": "total_area",
+       "range": [
+        131,
+        166
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 5
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (craftsman)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Same floor plan, but with a modern elevation.",
+     "score": [
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.05
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-craftsman-2s-2000",
+   "family": "tract-craftsman-2s",
+   "ask_m2": 185.8,
+   "persona": "A tract-home buyer: craftsman, 2 storeys, 2000 sq ft.",
+   "turns": [
+    {
+     "say": "I'd like a 2-story craftsman style home of roughly 2,000 sq ft.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2000 sq ft (186 m2)",
+       "kind": "total_area",
+       "range": [
+        164,
+        208
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 6
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (craftsman)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Move the primary bedroom to the ground floor.",
+     "score": [
+      {
+       "name": "primary downstairs",
+       "kind": "room_on",
+       "match": "primary|master|owner|main bed",
+       "level": 0
+      },
+      {
+       "name": "same rooms",
+       "kind": "plan_kept",
+       "tol": 0.15
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-craftsman-2s-3000",
+   "family": "tract-craftsman-2s",
+   "ask_m2": 278.7,
+   "persona": "A tract-home buyer: craftsman, 2 storeys, 3000 sq ft.",
+   "turns": [
+    {
+     "say": "Craftsman bungalow-style two story house, 3000 sqft please.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 3000 sq ft (279 m2)",
+       "kind": "total_area",
+       "range": [
+        245,
+        312
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 7
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (craftsman)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Flip the plan left to right, like the mirrored version of this model.",
+     "score": [
+      {
+       "name": "flipped",
+       "kind": "mirrored"
+      },
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.03
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-farmhouse-1s-1600",
+   "family": "tract-farmhouse-1s",
+   "ask_m2": 148.6,
+   "persona": "A tract-home buyer: farmhouse, 1 storey, 1600 sq ft.",
+   "turns": [
+    {
+     "say": "Design a modern farmhouse single-storey house, about 1600 square feet.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 1600 sq ft (149 m2)",
+       "kind": "total_area",
+       "range": [
+        131,
+        166
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 5
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (farmhouse)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Same floor plan, but with a modern elevation.",
+     "score": [
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.05
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-farmhouse-1s-2000",
+   "family": "tract-farmhouse-1s",
+   "ask_m2": 185.8,
+   "persona": "A tract-home buyer: farmhouse, 1 storey, 2000 sq ft.",
+   "turns": [
+    {
+     "say": "I'd like a one-story farmhouse style home of roughly 2,000 sq ft.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 2000 sq ft (186 m2)",
+       "kind": "total_area",
+       "range": [
+        164,
+        208
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 6
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (farmhouse)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Add a bonus room of about 300 square feet.",
+     "score": [
+      {
+       "name": "one room added",
+       "kind": "rooms_added",
+       "n": 1
+      },
+      {
+       "name": "bonus room",
+       "kind": "has",
+       "match": "bonus|flex|den|office|family",
+       "soft": true
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-farmhouse-1s-3000",
+   "family": "tract-farmhouse-1s",
+   "ask_m2": 278.7,
+   "persona": "A tract-home buyer: farmhouse, 1 storey, 3000 sq ft.",
+   "turns": [
+    {
+     "say": "Farmhouse one level house, 3000 sqft please.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 3000 sq ft (279 m2)",
+       "kind": "total_area",
+       "range": [
+        245,
+        312
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 7
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (farmhouse)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Flip the plan left to right, like the mirrored version of this model.",
+     "score": [
+      {
+       "name": "flipped",
+       "kind": "mirrored"
+      },
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.03
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-farmhouse-2s-1600",
+   "family": "tract-farmhouse-2s",
+   "ask_m2": 148.6,
+   "persona": "A tract-home buyer: farmhouse, 2 storeys, 1600 sq ft.",
+   "turns": [
+    {
+     "say": "Design a modern farmhouse two-storey house, about 1600 square feet.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 1600 sq ft (149 m2)",
+       "kind": "total_area",
+       "range": [
+        131,
+        166
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 5
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (farmhouse)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Same floor plan, but with a modern elevation.",
+     "score": [
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.05
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-farmhouse-2s-2000",
+   "family": "tract-farmhouse-2s",
+   "ask_m2": 185.8,
+   "persona": "A tract-home buyer: farmhouse, 2 storeys, 2000 sq ft.",
+   "turns": [
+    {
+     "say": "I'd like a 2-story farmhouse style home of roughly 2,000 sq ft.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2000 sq ft (186 m2)",
+       "kind": "total_area",
+       "range": [
+        164,
+        208
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 6
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (farmhouse)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Move the primary bedroom to the ground floor.",
+     "score": [
+      {
+       "name": "primary downstairs",
+       "kind": "room_on",
+       "match": "primary|master|owner|main bed",
+       "level": 0
+      },
+      {
+       "name": "same rooms",
+       "kind": "plan_kept",
+       "tol": 0.15
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tract-farmhouse-2s-3000",
+   "family": "tract-farmhouse-2s",
+   "ask_m2": 278.7,
+   "persona": "A tract-home buyer: farmhouse, 2 storeys, 3000 sq ft.",
+   "turns": [
+    {
+     "say": "Farmhouse two story house, 3000 sqft please.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 3000 sq ft (279 m2)",
+       "kind": "total_area",
+       "range": [
+        245,
+        312
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 7
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "front porch (farmhouse)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      }
+     ]
+    },
+    {
+     "say": "Flip the plan left to right, like the mirrored version of this model.",
+     "score": [
+      {
+       "name": "flipped",
+       "kind": "mirrored"
+      },
+      {
+       "name": "same plan",
+       "kind": "plan_kept",
+       "tol": 0.03
+      },
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
       }
      ]
     }
