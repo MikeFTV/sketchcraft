@@ -69,6 +69,12 @@ async function ask(text) {
   };
 }
 
+// a fresh install opens with help and lessons that could cover the box: off, as the UI tests have them
+if (await page.evaluate(() => localStorage.getItem('sketchcraft.help') !== 'off')) {
+  await page.evaluate(() => (localStorage.setItem('sketchcraft.help', 'off'), localStorage.setItem('sketchcraft.lessonsDone', '[]')));
+  await page.reload();
+  await page.waitForFunction(() => typeof window.__sketchcraftRun === 'function', null, { timeout: 60_000 });
+}
 await openBox();
 const results = [];
 for (const st of all) {
