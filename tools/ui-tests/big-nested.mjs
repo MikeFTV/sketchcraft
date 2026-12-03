@@ -68,7 +68,7 @@ try {
   const t0 = Date.now();
   let tris = 0;
   while (Date.now() - t0 < 60_000 && tris !== want) {
-    tris = await p.evaluate(() => window.__sketchcraftLive?.current?.tris ?? 0);
+    tris = await p.evaluate(() => window.__sketchcraftRender?.current?.tris ?? 0);
     await wait(100);
   }
   check(want > 100_000 && tris === want, `the model shows: ${tris} of ${want} triangles are in the view (after ${((Date.now() - t0) / 1000).toFixed(1)} s)`);

@@ -175,7 +175,7 @@ async function browserStage(expectTris) {
       } catch {}
       let drawn0 = null;
       const tick = () => {
-        const L = w.__sketchcraftLive?.current;
+        const L = w.__sketchcraftRender?.current;
         const F = w.__sketchcraftFrames;
         if (L && F && L.tris === w.__bench.want && L.tris > 0) {
           if (w.__bench.sceneAt == null) ((w.__bench.sceneAt = performance.now()), (drawn0 = F.drawn));
@@ -186,11 +186,20 @@ async function browserStage(expectTris) {
       requestAnimationFrame(tick);
     }, expectTris);
     const p = await ctx.newPage();
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(String(e.message).split('\n')[0]));
+    p.on('console', (m) => m.type() === 'error' && errors.push(m.text().split('\n')[0]));
     const t0 = performance.now();
     await p.goto(PG, { waitUntil: 'commit' });
-    await p.waitForFunction(() => window.__bench?.frameAt != null, null, { timeout: 240_000, polling: 250 });
+    try {
+      await p.waitForFunction(() => window.__bench?.frameAt != null, null, { timeout: Number(process.env.BENCH_PAGE_TIMEOUT_MS ?? 240_000), polling: 250 });
+    } catch (e) {
+      // say what the page saw, not only that it timed out
+      const seen = await p.evaluate(() => ({ want: window.__bench?.want, tris: window.__sketchcraftRender?.current?.tris ?? null, drawn: window.__sketchcraftFrames?.drawn ?? null, sceneAt: window.__bench?.sceneAt })).catch(() => ({}));
+      throw new Error(`the page never drew the model: ${JSON.stringify(seen)}${errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+    }
     const wall = Math.round(performance.now() - t0);
-    const m = await p.evaluate(() => ({ ...window.__bench, tris: window.__sketchcraftLive.current.tris }));
+    const m = await p.evaluate(() => ({ ...window.__bench, tris: window.__sketchcraftRender.current.tris }));
     // a click on a menu after the model is up: how long until it opens
     const t1 = performance.now();
     await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').click();
