@@ -30,6 +30,9 @@
 //   asked_room {room}                  some reply of the answer was room_info about that room
 //   reply {match, soft}                the answer's reply text matches
 //   short_reply {max, soft}            the answer has a reply of at most max characters
+//   room_on {match, level}             a room whose name matches is on that level (0 = the ground floor)
+//   doubled {of: rooms|stairs|exterior_doors}   before -> after the count exactly doubled (a mirrored copy: a duplex)
+//   has {match, min}                   rooms, groups, components and parts named so, together (a patio may be any of them)
 
 const inRange = (x, r) => typeof x === "number" && x >= r[0] && x <= r[1];
 const fmt = (x) => (typeof x === "number" ? +x.toFixed(2) : x);
@@ -101,6 +104,20 @@ function oneCheck(s, C, B, ctx) {
       if (s.rise && !st.some((x) => inRange(x.rise_m, s.rise))) return `rise ${st.map((x) => fmt(x.rise_m)).join(", ")} m, want ${s.rise[0]}-${s.rise[1]}`;
       if (s.step_rise && !st.some((x) => inRange(x.step_rise_m, s.step_rise))) return `step rise ${st.map((x) => fmt(x.step_rise_m)).join(", ")} m, want ${s.step_rise[0]}-${s.step_rise[1]}`;
       return null;
+    }
+    case "room_on": {
+      const on = rooms.list.filter((x) => new RegExp(s.match, "i").test(x.name));
+      return !on.length ? `no room /${s.match}/` : on.some((x) => x.level === s.level) ? null : `${on.map((x) => `${x.name} on level ${x.level}`).join(", ")}, want level ${s.level}`;
+    }
+    case "doubled": {
+      const of = (X) => (s.of === "stairs" ? (X?.stairs || []).length : s.of === "exterior_doors" ? X?.rooms?.exterior_doors || 0 : X?.rooms?.count || 0);
+      const [a, b] = [of(B), of(C)];
+      return a === 0 ? `no ${s.of} before` : b === 2 * a ? null : `${s.of} went from ${a} to ${b}, want ${2 * a}`;
+    }
+    case "has": {
+      const re = new RegExp(s.match, "i");
+      const k = rooms.list.filter((x) => re.test(x.name)).length + names(C).filter((x) => re.test(x)).length + (C.parts?.list || []).filter((p) => re.test(p.name)).length;
+      return n(k, { min: s.min ?? 1 });
     }
     case "levels": return rooms.levels === s.n ? null : `${rooms.levels} levels, want ${s.n}`;
     case "unchanged": return ctx.sigBefore === ctx.sigAfter ? null : "the model changed";

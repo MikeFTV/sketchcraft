@@ -1,81 +1,456 @@
 {
-  "about": "AI user stories: persona journeys like tools/ui-tests/feel-*.mjs, but each turn is a request typed into the real AI box of the desktop app, scored on the model it leaves (the engine's read-only `check`, graded by lib/project_score.mjs). Turns in a story build on each other, as a person's session does. Run: node tools/minimodel/stories/run_stories.mjs (see its header).",
-  "stories": [
+ "about": "AI user stories: persona journeys like tools/ui-tests/feel-*.mjs, but each turn is a request typed into the real AI box of the desktop app, scored on the model it leaves (the engine's read-only `check`, graded by lib/project_score.mjs). Turns in a story build on each other, as a person's session does. Run: node tools/minimodel/stories/run_stories.mjs (see its header).",
+ "stories": [
+  {
+   "id": "builder-cabin",
+   "persona": "I'm a home builder sketching a cabin for a client.",
+   "turns": [
     {
-      "id": "builder-cabin",
-      "persona": "I'm a home builder sketching a cabin for a client.",
-      "turns": [
-        { "say": "Design a small cabin with a living room and kitchen, one bedroom and a bathroom, with a front door.",
-          "score": [ { "name": "rooms", "kind": "rooms", "min": 3, "max": 6 }, { "name": "bedroom", "kind": "rooms_matching", "match": "bed", "min": 1, "max": 1 }, { "name": "bath", "kind": "rooms_matching", "match": "bath", "min": 1, "max": 2 }, { "name": "reachable", "kind": "reachable" }, { "name": "front door", "kind": "exterior_door" }, { "name": "area", "kind": "total_area", "range": [20, 90] } ] },
-        { "say": "Add a window on the north wall.",
-          "score": [ { "name": "north window", "kind": "window_on", "side": "north" }, { "name": "rooms kept", "kind": "rooms", "min": 3, "max": 6 } ] },
-        { "say": "Make the bedroom about 4 square metres bigger.",
-          "score": [ { "name": "bedroom grew", "kind": "room_wider", "match": "bed", "by": 4, "tol": 2.5 }, { "name": "still reachable", "kind": "reachable" } ] }
-      ]
+     "say": "Design a small cabin with a living room and kitchen, one bedroom and a bathroom, with a front door.",
+     "score": [
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 3,
+       "max": 6
+      },
+      {
+       "name": "bedroom",
+       "kind": "rooms_matching",
+       "match": "bed",
+       "min": 1,
+       "max": 1
+      },
+      {
+       "name": "bath",
+       "kind": "rooms_matching",
+       "match": "bath",
+       "min": 1,
+       "max": 2
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "area",
+       "kind": "total_area",
+       "range": [
+        20,
+        90
+       ]
+      }
+     ]
     },
     {
-      "id": "builder-two-storey",
-      "persona": "I'm a builder showing a family a two-storey house.",
-      "turns": [
-        { "say": "Design a two-storey family house: kitchen, living and dining downstairs, three bedrooms and a bathroom upstairs, with stairs.",
-          "score": [ { "name": "two levels", "kind": "levels", "n": 2 }, { "name": "stairs", "kind": "stairs", "min": 1 }, { "name": "bedrooms", "kind": "rooms_matching", "match": "bed", "min": 3, "max": 3 }, { "name": "reachable", "kind": "reachable" }, { "name": "front door", "kind": "exterior_door" } ] },
-        { "say": "How many rooms does it have?",
-          "score": [ { "name": "nothing changed", "kind": "unchanged" } ] }
-      ]
+     "say": "Add a window on the north wall.",
+     "score": [
+      {
+       "name": "north window",
+       "kind": "window_on",
+       "side": "north"
+      },
+      {
+       "name": "rooms kept",
+       "kind": "rooms",
+       "min": 3,
+       "max": 6
+      }
+     ]
     },
     {
-      "id": "outbuilding-garage",
-      "persona": "I need a detached garage next to the house.",
-      "turns": [
-        { "say": "Build a detached two-car garage with a wide door.",
-          "score": [ { "name": "size", "kind": "bounds", "long": [5.5, 9.5], "short": [5, 8.5] }, { "name": "wide door", "kind": "door_width", "min": 2.2 }, { "name": "not floating", "kind": "no_floating" } ] }
-      ]
-    },
-    {
-      "id": "outbuilding-shed",
-      "persona": "A garden shed for the back yard.",
-      "turns": [
-        { "say": "Make a garden shed about 3 by 2.4 metres with a door.",
-          "score": [ { "name": "size", "kind": "bounds", "long": [2.6, 3.4], "short": [2.1, 2.7], "height": [1.9, 3.5] }, { "name": "door", "kind": "exterior_door" } ] },
-        { "say": "Thanks, that looks good!",
-          "score": [ { "name": "nothing changed", "kind": "unchanged" } ] }
-      ]
-    },
-    {
-      "id": "interior-dining",
-      "persona": "I'm an interior designer furnishing a dining room.",
-      "turns": [
-        { "say": "Make a dining table about 1.8 metres long and 0.9 wide, 75 cm high.",
-          "score": [ { "name": "table size", "kind": "bounds", "long": [1.6, 2.0], "short": [0.8, 1.0], "height": [0.7, 0.8] }, { "name": "solid", "kind": "closed", "min_checked": 1 } ] },
-        { "say": "Put six chairs around the table.",
-          "score": [ { "name": "six chairs", "kind": "count", "of": "named", "match": "chair", "min": 6, "max": 6 }, { "name": "no overlaps", "kind": "no_overlaps" }, { "name": "not floating", "kind": "no_floating" } ] }
-      ]
-    },
-    {
-      "id": "woodworker-bookshelf",
-      "persona": "I'm a woodworker planning a bookshelf.",
-      "turns": [
-        { "say": "Build a bookshelf 1.8 m tall, 0.9 m wide and 30 cm deep with five shelves.",
-          "score": [ { "name": "size", "kind": "bounds", "height": [1.7, 1.9], "long": [0.85, 0.95], "short": [0.25, 0.35] }, { "name": "shelves", "kind": "parts_where", "dz": [0.01, 0.05], "min": 5 }, { "name": "solid parts", "kind": "closed", "min_checked": 5 }, { "name": "no overlaps", "kind": "no_overlaps", "soft": true } ] }
-      ]
-    },
-    {
-      "id": "landscape-fence",
-      "persona": "A fence along the side of the lot.",
-      "turns": [
-        { "say": "Build a fence 10 metres long with a post every 2 metres.",
-          "score": [ { "name": "length", "kind": "bounds", "long": [9.5, 10.5] }, { "name": "posts every 2 m", "kind": "spacing", "match": "post", "max_gap": 2.2, "min_count": 6, "min_span": 9.5 } ] }
-      ]
-    },
-    {
-      "id": "landscape-deck",
-      "persona": "A deck off the back door.",
-      "turns": [
-        { "say": "Build a wooden deck 4 by 3 metres, 40 cm off the ground, with a railing.",
-          "score": [ { "name": "size", "kind": "bounds", "long": [3.8, 4.4], "short": [2.8, 3.4] }, { "name": "railing posts", "kind": "count", "of": "named", "match": "post|rail", "min": 2 }, { "name": "not floating", "kind": "no_floating" } ] },
-        { "say": "Add stairs down to the garden.",
-          "score": [ { "name": "stairs", "kind": "stairs", "min": 1 } ] }
-      ]
+     "say": "Make the bedroom about 4 square metres bigger.",
+     "score": [
+      {
+       "name": "bedroom grew",
+       "kind": "room_wider",
+       "match": "bed",
+       "by": 4,
+       "tol": 2.5
+      },
+      {
+       "name": "still reachable",
+       "kind": "reachable"
+      }
+     ]
     }
-  ]
+   ]
+  },
+  {
+   "id": "builder-duplex",
+   "persona": "I'm a builder: a two-storey house, then mirrored into a duplex.",
+   "turns": [
+    {
+     "say": "Design a two-storey family house: kitchen, living and dining downstairs, three bedrooms and a bathroom upstairs, with stairs.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "bedrooms",
+       "kind": "rooms_matching",
+       "match": "bed",
+       "min": 3,
+       "max": 3
+      },
+      {
+       "name": "bedrooms upstairs",
+       "kind": "room_on",
+       "match": "bed",
+       "level": 1
+      },
+      {
+       "name": "kitchen downstairs",
+       "kind": "room_on",
+       "match": "kitchen",
+       "level": 0
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      }
+     ]
+    },
+    {
+     "say": "How many rooms does it have?",
+     "score": [
+      {
+       "name": "nothing changed",
+       "kind": "unchanged"
+      }
+     ]
+    },
+    {
+     "say": "Now mirror the house to make a duplex: a flipped copy right next to it, sharing the side wall.",
+     "score": [
+      {
+       "name": "rooms doubled",
+       "kind": "doubled",
+       "of": "rooms"
+      },
+      {
+       "name": "stairs doubled",
+       "kind": "doubled",
+       "of": "stairs"
+      },
+      {
+       "name": "front doors doubled",
+       "kind": "doubled",
+       "of": "exterior_doors"
+      },
+      {
+       "name": "still two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "copy beside, not on top",
+       "kind": "no_overlaps"
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "builder-patio-office",
+   "persona": "A two-storey house for someone who works from home.",
+   "turns": [
+    {
+     "say": "Design a two-storey house with a patio and an office downstairs.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "office downstairs",
+       "kind": "room_on",
+       "match": "office|study",
+       "level": 0
+      },
+      {
+       "name": "patio",
+       "kind": "has",
+       "match": "patio|terrace"
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "outbuilding-garage",
+   "persona": "I need a detached garage next to the house.",
+   "turns": [
+    {
+     "say": "Build a detached two-car garage with a wide door.",
+     "score": [
+      {
+       "name": "size",
+       "kind": "bounds",
+       "long": [
+        5.5,
+        9.5
+       ],
+       "short": [
+        5,
+        8.5
+       ]
+      },
+      {
+       "name": "wide door",
+       "kind": "door_width",
+       "min": 2.2
+      },
+      {
+       "name": "not floating",
+       "kind": "no_floating"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "outbuilding-shed",
+   "persona": "A garden shed for the back yard.",
+   "turns": [
+    {
+     "say": "Make a garden shed about 3 by 2.4 metres with a door.",
+     "score": [
+      {
+       "name": "size",
+       "kind": "bounds",
+       "long": [
+        2.6,
+        3.4
+       ],
+       "short": [
+        2.1,
+        2.7
+       ],
+       "height": [
+        1.9,
+        3.5
+       ]
+      },
+      {
+       "name": "door",
+       "kind": "exterior_door"
+      }
+     ]
+    },
+    {
+     "say": "Thanks, that looks good!",
+     "score": [
+      {
+       "name": "nothing changed",
+       "kind": "unchanged"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "interior-dining",
+   "persona": "I'm an interior designer furnishing a dining room.",
+   "turns": [
+    {
+     "say": "Make a dining table about 1.8 metres long and 0.9 wide, 75 cm high.",
+     "score": [
+      {
+       "name": "table size",
+       "kind": "bounds",
+       "long": [
+        1.6,
+        2.0
+       ],
+       "short": [
+        0.8,
+        1.0
+       ],
+       "height": [
+        0.7,
+        0.8
+       ]
+      },
+      {
+       "name": "solid",
+       "kind": "closed",
+       "min_checked": 1
+      }
+     ]
+    },
+    {
+     "say": "Put six chairs around the table.",
+     "score": [
+      {
+       "name": "six chairs",
+       "kind": "count",
+       "of": "named",
+       "match": "chair",
+       "min": 6,
+       "max": 6
+      },
+      {
+       "name": "no overlaps",
+       "kind": "no_overlaps"
+      },
+      {
+       "name": "not floating",
+       "kind": "no_floating"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "woodworker-bookshelf",
+   "persona": "I'm a woodworker planning a bookshelf.",
+   "turns": [
+    {
+     "say": "Build a bookshelf 1.8 m tall, 0.9 m wide and 30 cm deep with five shelves.",
+     "score": [
+      {
+       "name": "size",
+       "kind": "bounds",
+       "height": [
+        1.7,
+        1.9
+       ],
+       "long": [
+        0.85,
+        0.95
+       ],
+       "short": [
+        0.25,
+        0.35
+       ]
+      },
+      {
+       "name": "shelves",
+       "kind": "parts_where",
+       "dz": [
+        0.01,
+        0.05
+       ],
+       "min": 5
+      },
+      {
+       "name": "solid parts",
+       "kind": "closed",
+       "min_checked": 5
+      },
+      {
+       "name": "no overlaps",
+       "kind": "no_overlaps",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "landscape-fence",
+   "persona": "A fence along the side of the lot.",
+   "turns": [
+    {
+     "say": "Build a fence 10 metres long with a post every 2 metres.",
+     "score": [
+      {
+       "name": "length",
+       "kind": "bounds",
+       "long": [
+        9.5,
+        10.5
+       ]
+      },
+      {
+       "name": "posts every 2 m",
+       "kind": "spacing",
+       "match": "post",
+       "max_gap": 2.2,
+       "min_count": 6,
+       "min_span": 9.5
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "landscape-deck",
+   "persona": "A deck off the back door.",
+   "turns": [
+    {
+     "say": "Build a wooden deck 4 by 3 metres, 40 cm off the ground, with a railing.",
+     "score": [
+      {
+       "name": "size",
+       "kind": "bounds",
+       "long": [
+        3.8,
+        4.4
+       ],
+       "short": [
+        2.8,
+        3.4
+       ]
+      },
+      {
+       "name": "railing posts",
+       "kind": "count",
+       "of": "named",
+       "match": "post|rail",
+       "min": 2
+      },
+      {
+       "name": "not floating",
+       "kind": "no_floating"
+      }
+     ]
+    },
+    {
+     "say": "Add stairs down to the garden.",
+     "score": [
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      }
+     ]
+    }
+   ]
+  }
+ ]
 }
