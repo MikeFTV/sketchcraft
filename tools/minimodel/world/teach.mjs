@@ -171,7 +171,7 @@ export function layout(program, o, R) {
     let k = (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
     // never so small the garage door or a stair won't fit
     // a stair needs 1 m of width at least
-    k = Math.max(k, ...floors.flat().filter((x) => x.garage).map((x) => (2.6 * x.garage) / x.rect[2]), ...floors.flat().filter((x) => x.stairs).map((x) => 1.0 / Math.min(x.rect[2], x.rect[3])));
+    k = Math.max(k, ...floors.flat().filter((x) => x.garage).map((x) => (2.6 * x.garage) / x.rect[2]), ...floors.flat().filter((x) => x.stairs).map((x) => Math.max(1.0 / Math.min(x.rect[2], x.rect[3]), 3.3 / Math.max(x.rect[2], x.rect[3]))));
     for (const x of floors.flat()) x.rect = x.rect.map((v) => v * k);
     W *= k;
     D *= k;
@@ -288,9 +288,9 @@ export function parts(kind, a, at = [0, 0, 0], R) {
     const dh = H - 0.1 - 0.18 * drawers - t;
     for (let i = 1; i <= doors; i++) p(`Door ${i}`, t + ((W - 2 * t) * (i - 1)) / doors, -0.02, 0.09, (W - 2 * t) / doors - 0.003, 0.02, dh);
   } else if (kind === 'bed') {
-    p('Frame', 0, 0, 0.1, W, Dp, 0.2);
-    p('Mattress', 0.03, 0.03, 0.3, W - 0.06, Dp - 0.06, 0.22);
-    p('Headboard', 0, Dp, 0, W, 0.06, 1.0);
+    p('Frame', 0, 0, 0.1, W, Dp - 0.06, 0.2);
+    p('Mattress', 0.03, 0.03, 0.3, W - 0.06, Dp - 0.12, 0.22);
+    p('Headboard', 0, Dp - 0.06, 0, W, 0.06, H);
     for (const [i, [x, y]] of [[0, 0], [W - 0.06, 0], [0, Dp - 0.06], [W - 0.06, Dp - 0.06]].entries()) p(`Leg ${i + 1}`, x, y, 0, 0.06, 0.06, 0.1);
   } else if (kind === 'sofa') {
     p('Base', 0.15, 0, 0, W - 0.3, Dp, 0.42);

@@ -1,0 +1,28 @@
+{
+ "about": "Things made of parts. kind sets the teacher's builder and typical sizes (cm); a size said overrides them and is checked to 3%.",
+ "family": "parts",
+ "heldout": ["kind=nightstand", "material=walnut"],
+ "facets": {
+  "kind": { "values": {
+   "dining_table": { "say": ["dining table", "kitchen table"], "attrs": { "builder": "table", "w": [150, 220], "d": [85, 100], "h": [74, 76], "name": "Dining Table" }, "score": [{ "name": "4 legs", "kind": "count", "of": "named", "match": "^leg", "min": 4, "max": 4 }] },
+   "coffee_table": { "say": ["coffee table"], "attrs": { "builder": "table", "w": [90, 130], "d": [50, 70], "h": [40, 46], "name": "Coffee Table" }, "score": [{ "name": "4 legs", "kind": "count", "of": "named", "match": "^leg", "min": 4, "max": 4 }] },
+   "desk": { "say": ["desk", "writing desk", "office desk"], "attrs": { "builder": "desk", "w": [110, 160], "d": [55, 75], "h": [73, 76], "name": "Desk" } },
+   "cabinet": { "say": ["cabinet", "storage cabinet", "cupboard"], "attrs": { "builder": "cabinet", "w": [60, 100], "d": [35, 50], "h": [90, 200], "name": "Cabinet", "doors": 2 } },
+   "kitchen_cabinet": { "say": ["kitchen base cabinet", "base cabinet"], "attrs": { "builder": "cabinet", "w": [60, 90], "d": [58, 60], "h": [88, 90], "name": "Base Cabinet", "doors": 2, "drawers": 1 } },
+   "bookshelf": { "say": ["bookshelf", "bookcase", "shelving unit"], "attrs": { "builder": "bookshelf", "w": [70, 100], "d": [28, 35], "h": [150, 210], "name": "Bookshelf", "shelves": 4 }, "score": [{ "name": "shelves", "kind": "count", "of": "named", "match": "^shelf", "min": 2 }] },
+   "nightstand": { "say": ["nightstand", "bedside table"], "attrs": { "builder": "cabinet", "w": [40, 55], "d": [35, 45], "h": [50, 65], "name": "Nightstand", "drawers": 2 } },
+   "bed": { "say": ["queen bed", "bed frame"], "attrs": { "builder": "bed", "w": [152, 162], "d": [203, 213], "h": [95, 110], "name": "Bed" } },
+   "bench": { "say": ["bench", "entry bench"], "attrs": { "builder": "table", "w": [100, 150], "d": [30, 40], "h": [44, 48], "name": "Bench" }, "score": [{ "name": "4 legs", "kind": "count", "of": "named", "match": "^leg", "min": 4, "max": 4 }] }
+  } },
+  "size": { "values": {
+   "_none": null,
+   "said_cm": { "unit": "cm" }, "said_in": { "unit": "in" }, "said_ft": { "unit": "ft" }, "said_m": { "unit": "m" }
+  } },
+  "shelves": { "only_kinds": ["bookshelf", "cabinet"], "count": { "match": "^shelf", "word": "shelf", "words": "shelves" }, "values": { "_none": null, "2": { "n": 2 }, "3": { "n": 3 }, "5": { "n": 5 } } },
+  "doors": { "only_kinds": ["cabinet", "kitchen_cabinet"], "count": { "match": "^door", "word": "door" }, "values": { "_none": null, "1": { "n": 1 }, "2": { "n": 2 } } },
+  "drawers": { "only_kinds": ["desk", "kitchen_cabinet", "nightstand", "cabinet"], "count": { "match": "^drawer", "word": "drawer" }, "values": { "_none": null, "1": { "n": 1 }, "2": { "n": 2 }, "3": { "n": 3 } } },
+  "material": { "values": { "_none": null, "oak": { "say": ["oak"] }, "pine": { "say": ["pine"] }, "walnut": { "say": ["walnut"] }, "plywood": { "say": ["plywood"] } } }
+ },
+ "templates": ["{a} {material} {kind}{size_comma}{counts_with}", "Make me {a} {kind}, {size_raw}{counts_with}", "{kind} {size_raw}{counts_with}", "Build {a} {material} {kind}{counts_with}", "I want {a} {kind} {size_raw}"],
+ "always": [{ "name": "every part closed", "kind": "closed", "min_checked": 3 }, { "name": "standing", "kind": "no_floating" }]
+}

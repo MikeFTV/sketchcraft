@@ -88,7 +88,7 @@ fn decode_chunked(mut b: &[u8]) -> Vec<u8> {
 /// POST the chat to the model server; returns the model's text (untrusted).
 pub fn chat(url: &str, messages: &Value) -> Result<String, String> {
     let (host, port) = parse_url(url)?;
-    let body = json!({"model": "sketchcraft-ai", "messages": messages, "stream": false, "options": {"temperature": 0, "num_predict": 900}}).to_string();
+    let body = json!({"model": "sketchcraft-ai", "messages": messages, "stream": false, "options": {"temperature": 0, "num_predict": 3000, "num_ctx": 8192}}).to_string();
     let addr = (host.trim_matches(|c| c == '[' || c == ']'), port).to_socket_addrs().map_err(|e| format!("model address: {e}"))?.next().ok_or("model address: no address")?;
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| format!("can't reach the model at {url}: {e}"))?;
     s.set_read_timeout(Some(Duration::from_secs(180))).ok();

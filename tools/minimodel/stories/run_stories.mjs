@@ -103,7 +103,7 @@ async function appRun() {
       turns.push({ say: turn.say, ...shown, built: built(C), pass: g.pass, score: g.score, errs: g.errs });
       console.log(`  ${g.pass ? 'ok  ' : 'FAIL'} ${i + 1}. "${turn.say}" (${(shown.ms / 1000).toFixed(1)} s)${shown.error ? `\n       error: ${shown.error}` : ''}${g.errs.map((x) => `\n       ${x}`).join('')}`);
     }
-    results.push({ id: st.id, persona: st.persona, pass: turns.every((t) => t.pass), turns });
+    results.push({ id: st.id, persona: st.persona, split: st.split, domain: st.domain, pass: turns.every((t) => t.pass), turns });
   }
   await browser.close();
   return results;
@@ -136,7 +136,7 @@ async function engineRun() {
         try {
           const desc = await state(s);
           // what ai_chat sends (ai.rs `chat`)
-          const res = await fetch(`${URL_.replace(/\/$/, "")}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "sketchcraft-ai", messages: ai.chatMessages(desc.text, turn.say), stream: false, options: { temperature: 0, num_predict: 900 } }), signal: AbortSignal.timeout(TIMEOUT) });
+          const res = await fetch(`${URL_.replace(/\/$/, "")}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "sketchcraft-ai", messages: ai.chatMessages(desc.text, turn.say), stream: false, options: { temperature: 0, num_predict: 3000, num_ctx: 8192 } }), signal: AbortSignal.timeout(TIMEOUT) });
           const j = await res.json();
           if (j.error) throw new Error(`the model server said: ${j.error}`);
           const raw = j.message?.content ?? "";
@@ -159,7 +159,7 @@ async function engineRun() {
         turns.push({ say: turn.say, ...shown, built: built(C), pass: g.pass, score: g.score, errs: g.errs });
         console.log(`  ${g.pass ? "ok  " : "FAIL"} ${i + 1}. "${turn.say}" (${(shown.ms / 1000).toFixed(1)} s)${shown.error ? `\n       error: ${shown.error}` : ""}${g.errs.map((x) => `\n       ${x}`).join("")}`);
       }
-      results.push({ id: st.id, persona: st.persona, pass: turns.every((t) => t.pass), turns });
+      results.push({ id: st.id, persona: st.persona, split: st.split, domain: st.domain, pass: turns.every((t) => t.pass), turns });
     } finally {
       s.close();
     }
@@ -179,6 +179,9 @@ const summary = {
   seconds_per_turn: +(turnsAll.reduce((a, t) => a + (t.ms ?? 0), 0) / 1000 / Math.max(1, turnsAll.length)).toFixed(1),
   turns_passed: turnsAll.filter((t) => t.pass).length,
   mean_score: +(turnsAll.reduce((a, t) => a + t.score, 0) / Math.max(1, turnsAll.length)).toFixed(3),
+  // by split (gen_world.mjs: seen / merged / heldout) and by domain: what the next round should practise
+  by_split: Object.fromEntries([...new Set(results.map((r) => r.split ?? 'stories'))].map((k) => { const T = results.filter((r) => (r.split ?? 'stories') === k).flatMap((r) => r.turns); return [k, { turns: T.length, passed: T.filter((t) => t.pass).length, mean: +(T.reduce((a, t) => a + t.score, 0) / Math.max(1, T.length)).toFixed(3) }]; })),
+  by_domain: Object.fromEntries([...new Set(results.map((r) => r.domain ?? 'stories'))].map((k) => { const T = results.filter((r) => (r.domain ?? 'stories') === k).flatMap((r) => r.turns); return [k, { turns: T.length, passed: T.filter((t) => t.pass).length, mean: +(T.reduce((a, t) => a + t.score, 0) / Math.max(1, T.length)).toFixed(3) }]; })),
   mean_ms: Math.round(turnsAll.reduce((a, t) => a + t.ms, 0) / Math.max(1, turnsAll.length)),
 };
 // scale: the same type asked at several sizes (stories with a family and ask_m2): what was asked against what was built
@@ -194,4 +197,5 @@ for (const [f, rows] of Object.entries(families)) {
 }
 summary.scale = families;
 fs.writeFileSync(OUT, JSON.stringify({ summary: { ...summary, mode: args.includes("--engine") ? "engine" : "app" }, results }, null, 1));
+for (const [k, v] of Object.entries(summary.by_split)) console.log(`  ${k}: ${v.passed}/${v.turns} turns, mean ${(100 * v.mean).toFixed(1)}%`);
 console.log(`\n${summary.stories_passed}/${summary.stories} stories, ${summary.turns_passed}/${summary.turns} turns, mean score ${(100 * summary.mean_score).toFixed(1)}%, ${(summary.mean_ms / 1000).toFixed(1)} s a turn -> ${OUT}`);

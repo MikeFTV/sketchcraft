@@ -1,0 +1,28 @@
+{
+ "about": "Towers: the same floor stacked. floorplan_build takes 8 floors at a time; the teacher stacks the rest.",
+ "family": "plan",
+ "heldout": ["storeys=20", "use=hotel"],
+ "facets": {
+  "use": { "values": {
+   "apartments": { "say": ["apartment tower", "residential tower", "apartment building"], "attrs": { "use": "apartments" }, "score": [{ "name": "apartments", "kind": "rooms_matching", "match": "apartment", "min": 4 }] },
+   "offices": { "say": ["office tower", "office high-rise"], "attrs": { "use": "offices" }, "score": [{ "name": "office suites", "kind": "rooms_matching", "match": "suite", "min": 4 }] },
+   "hotel": { "say": ["hotel tower", "hotel"], "attrs": { "use": "apartments", "unit_area": 32 }, "score": [{ "name": "rooms", "kind": "rooms", "min": 8 }] }
+  } },
+  "storeys": { "values": {
+   "5": { "say": ["5-storey", "five-story"], "attrs": { "storeys": 5 }, "score": [{ "name": "5 levels", "kind": "levels", "n": 5 }] },
+   "8": { "say": ["8-storey", "eight-story"], "attrs": { "storeys": 8 }, "score": [{ "name": "8 levels", "kind": "levels", "n": 8 }] },
+   "10": { "say": ["10-storey", "ten-story"], "attrs": { "storeys": 10 }, "score": [{ "name": "10 levels", "kind": "levels", "n": 10 }] },
+   "12": { "say": ["12-storey", "twelve-story"], "attrs": { "storeys": 12 }, "score": [{ "name": "12 levels", "kind": "levels", "n": 12 }] },
+   "16": { "say": ["16-storey", "16-story"], "attrs": { "storeys": 16 }, "score": [{ "name": "16 levels", "kind": "levels", "n": 16 }] },
+   "20": { "say": ["20-storey", "twenty-story"], "attrs": { "storeys": 20 }, "score": [{ "name": "20 levels", "kind": "levels", "n": 20 }] }
+  } },
+  "per_floor": { "values": {
+   "_none": null,
+   "2": { "say": ["2 units per floor", "two units a floor"], "attrs": { "per_floor": 2 } },
+   "4": { "say": ["4 units per floor", "four units on each floor"], "attrs": { "per_floor": 4 } },
+   "6": { "say": ["6 units a floor", "six per floor"], "attrs": { "per_floor": 6 } }
+  } }
+ },
+ "templates": ["{a} {storeys} {use}{per_floor_comma}", "Build {a} {storeys} {use}", "{storeys} {use} with {per_floor}", "Make me {a} {use}, {storeys}"],
+ "always": [{ "name": "reachable", "kind": "reachable" }, { "name": "front door", "kind": "exterior_door" }, { "name": "stairs", "kind": "stairs", "min": 1 }]
+}
