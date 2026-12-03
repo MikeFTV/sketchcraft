@@ -1920,6 +1920,348 @@
      ]
     }
    ]
+  },
+  {
+   "id": "place-california-beach-1",
+   "family": "place-beach-and-mountain",
+   "ask_m2": 223,
+   "persona": "The same size and storeys in another place: california beach.",
+   "turns": [
+    {
+     "say": "Design a California beach house, two storeys, about 2400 sq ft.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2400 sq ft (223 m2)",
+       "kind": "total_area",
+       "range": [
+        196,
+        250
+       ]
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "at grade",
+       "kind": "raised",
+       "max": 1.2
+      },
+      {
+       "name": "windows to the view",
+       "kind": "windows",
+       "min": 8
+      },
+      {
+       "name": "deck or terrace",
+       "kind": "has",
+       "match": "deck|terrace|patio|balcony",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "place-california-beach-2",
+   "family": "place-beach-and-mountain",
+   "ask_m2": 223,
+   "persona": "The same size and storeys in another place: california beach.",
+   "turns": [
+    {
+     "say": "Make me a two-story beach home in Malibu, roughly 2,400 square feet.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2400 sq ft (223 m2)",
+       "kind": "total_area",
+       "range": [
+        196,
+        250
+       ]
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "at grade",
+       "kind": "raised",
+       "max": 1.2
+      },
+      {
+       "name": "windows to the view",
+       "kind": "windows",
+       "min": 8
+      },
+      {
+       "name": "deck or terrace",
+       "kind": "has",
+       "match": "deck|terrace|patio|balcony",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "place-florida-beach-1",
+   "family": "place-beach-and-mountain",
+   "ask_m2": 223,
+   "persona": "The same size and storeys in another place: florida beach.",
+   "turns": [
+    {
+     "say": "Design a Florida beach house, two storeys, about 2400 sq ft.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2400 sq ft (223 m2)",
+       "kind": "total_area",
+       "range": [
+        196,
+        250
+       ]
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "raised above flood level",
+       "kind": "raised",
+       "min": 2.4
+      },
+      {
+       "name": "on pilings, not floating",
+       "kind": "no_floating"
+      },
+      {
+       "name": "lanai or porch",
+       "kind": "has",
+       "match": "lanai|porch|veranda|deck",
+       "soft": true
+      },
+      {
+       "name": "hip roof (hurricane)",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "place-florida-beach-2",
+   "family": "place-beach-and-mountain",
+   "ask_m2": 223,
+   "persona": "The same size and storeys in another place: florida beach.",
+   "turns": [
+    {
+     "say": "Make me a two-story beach home on the Gulf coast of Florida, roughly 2,400 square feet.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2400 sq ft (223 m2)",
+       "kind": "total_area",
+       "range": [
+        196,
+        250
+       ]
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "raised above flood level",
+       "kind": "raised",
+       "min": 2.4
+      },
+      {
+       "name": "on pilings, not floating",
+       "kind": "no_floating"
+      },
+      {
+       "name": "lanai or porch",
+       "kind": "has",
+       "match": "lanai|porch|veranda|deck",
+       "soft": true
+      },
+      {
+       "name": "hip roof (hurricane)",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "place-colorado-mountain-1",
+   "family": "place-beach-and-mountain",
+   "ask_m2": 223,
+   "persona": "The same size and storeys in another place: colorado mountain.",
+   "turns": [
+    {
+     "say": "Design a Colorado mountain house, two storeys, about 2400 sq ft.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2400 sq ft (223 m2)",
+       "kind": "total_area",
+       "range": [
+        196,
+        250
+       ]
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "at grade",
+       "kind": "raised",
+       "max": 1.2
+      },
+      {
+       "name": "steep roof for snow",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "mudroom",
+       "kind": "has",
+       "match": "mud|entry|boot",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "place-colorado-mountain-2",
+   "family": "place-beach-and-mountain",
+   "ask_m2": 223,
+   "persona": "The same size and storeys in another place: colorado mountain.",
+   "turns": [
+    {
+     "say": "Make me a two-story mountain home near Breckenridge, roughly 2,400 square feet.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 2400 sq ft (223 m2)",
+       "kind": "total_area",
+       "range": [
+        196,
+        250
+       ]
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "at grade",
+       "kind": "raised",
+       "max": 1.2
+      },
+      {
+       "name": "steep roof for snow",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      },
+      {
+       "name": "mudroom",
+       "kind": "has",
+       "match": "mud|entry|boot",
+       "soft": true
+      }
+     ]
+    }
+   ]
   }
  ]
 }

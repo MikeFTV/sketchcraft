@@ -65,8 +65,27 @@ for (const [type, T] of Object.entries(TYPES)) {
     }
   }
 }
+// location: the same type, storeys and size in different places. Only the place changes, so the differences are the
+// place's: a Florida beach house stands on pilings above the flood level with a hurricane hip roof; a California one sits
+// at grade, open to the view with decks. Roof shapes are shown, not scored, until `check` reports roofs.
+const LOCATIONS = {
+  'california-beach': { say: ['Design a California beach house, two storeys, about 2400 sq ft.', 'Make me a two-story beach home in Malibu, roughly 2,400 square feet.'],
+    score: [{ name: 'at grade', kind: 'raised', max: 1.2 }, { name: 'windows to the view', kind: 'windows', min: 8 }, { name: 'deck or terrace', kind: 'has', match: 'deck|terrace|patio|balcony', soft: true }] },
+  'florida-beach': { say: ['Design a Florida beach house, two storeys, about 2400 sq ft.', 'Make me a two-story beach home on the Gulf coast of Florida, roughly 2,400 square feet.'],
+    score: [{ name: 'raised above flood level', kind: 'raised', min: 2.4 }, { name: 'on pilings, not floating', kind: 'no_floating' }, { name: 'lanai or porch', kind: 'has', match: 'lanai|porch|veranda|deck', soft: true }, { name: 'hip roof (hurricane)', kind: 'has', match: 'roof', soft: true }] },
+  'colorado-mountain': { say: ['Design a Colorado mountain house, two storeys, about 2400 sq ft.', 'Make me a two-story mountain home near Breckenridge, roughly 2,400 square feet.'],
+    score: [{ name: 'at grade', kind: 'raised', max: 1.2 }, { name: 'steep roof for snow', kind: 'has', match: 'roof', soft: true }, { name: 'mudroom', kind: 'has', match: 'mud|entry|boot', soft: true }] },
+};
+const LOC_FT = 2400, LOC_M2 = LOC_FT * SQFT;
+for (const [place, L] of Object.entries(LOCATIONS)) {
+  L.say.forEach((say, v) => {
+    const base = [lvl(2), { name: 'stairs', kind: 'stairs', min: 1 }, { name: `about ${LOC_FT} sq ft (${Math.round(LOC_M2)} m2)`, kind: 'total_area', range: [Math.round(LOC_M2 * 0.88), Math.round(LOC_M2 * 1.12)] }, { name: 'reachable', kind: 'reachable' }, { name: 'front door', kind: 'exterior_door' }];
+    stories.push({ id: `place-${place}-${v + 1}`, family: 'place-beach-and-mountain', ask_m2: +LOC_M2.toFixed(1), persona: `The same size and storeys in another place: ${place.replace('-', ' ')}.`, turns: [{ say, score: [...base, ...L.score] }] });
+  });
+}
+
 const d = JSON.parse(fs.readFileSync(file, 'utf8'));
-const keep = d.stories.filter((s) => !s.id.startsWith('tract-') && !s.id.startsWith('style-'));
+const keep = d.stories.filter((s) => !s.id.startsWith('tract-') && !s.id.startsWith('style-') && !s.id.startsWith('place-'));
 d.stories = [...keep, ...stories];
 fs.writeFileSync(file, JSON.stringify(d, null, 1) + '\n');
-console.log(`${stories.length} tract stories (${stories.reduce((a, s) => a + s.turns.length, 0)} turns); ${d.stories.length} stories in all, ${d.stories.reduce((a, s) => a + s.turns.length, 0)} turns`);
+console.log(`${stories.length} tract and place stories (${stories.reduce((a, s) => a + s.turns.length, 0)} turns); ${d.stories.length} stories in all, ${d.stories.reduce((a, s) => a + s.turns.length, 0)} turns`);

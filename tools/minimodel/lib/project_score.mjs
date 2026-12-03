@@ -35,6 +35,7 @@
 //   has {match, min}                   rooms, groups, components and parts named so, together (a patio may be any of them)
 //   plan_kept {tol}                    before -> after: the same rooms and the total floor area within tol (fraction): a new elevation, the same plan
 //   mirrored {tol}                     before -> after: every door is where its reflection across the house's middle (x or y) would be: the plan flipped
+//   raised {min, max}                  the lowest room's floor is between min and max m above the ground (on pilings in a flood zone; max: at grade)
 
 const inRange = (x, r) => typeof x === "number" && x >= r[0] && x <= r[1];
 const fmt = (x) => (typeof x === "number" ? +x.toFixed(2) : x);
@@ -136,6 +137,11 @@ function oneCheck(s, C, B, ctx) {
       const best = Math.max(fits(0), fits(1));
       const same = a.filter((p) => b.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) <= tol)).length / a.length;
       return best >= 0.8 && same < 0.99 ? null : `${Math.round(100 * best)}% of doors where a mirror puts them${same >= 0.99 ? " (nothing moved)" : ""}`;
+    }
+    case "raised": {
+      if (!rooms.count) return "no rooms";
+      const z = Math.min(...rooms.list.map((x) => x.z)); // above the ground (z = 0), not above the lowest geometry: a house raised with nothing under it is not at grade
+      return (s.min == null || z >= s.min) && (s.max == null || z <= s.max) ? null : `lowest floor ${fmt(z)} m above the ground, want ${s.min ?? 0}${s.max != null ? `-${s.max}` : "+"}`;
     }
     case "has": {
       const re = new RegExp(s.match, "i");

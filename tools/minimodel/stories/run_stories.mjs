@@ -31,7 +31,7 @@ const TIMEOUT = Number(flag('timeout', 300)) * 1000;
 const TAG = flag('tag', 'stories');
 const only = flag('only', '') ? new Set(flag('only').split(',')) : null;
 /** what a turn left, for the scale table: total floor area, levels, rooms */
-const built = (C) => ({ area_m2: C.rooms?.total_area_m2 ?? 0, levels: C.rooms?.levels ?? 0, rooms: C.rooms?.count ?? 0 });
+const built = (C) => ({ area_m2: C.rooms?.total_area_m2 ?? 0, levels: C.rooms?.levels ?? 0, rooms: C.rooms?.count ?? 0, floor_m: C.rooms?.list?.length ? +Math.min(...C.rooms.list.map((r) => r.z)).toFixed(2) : null });
 const all = JSON.parse(fs.readFileSync(flag('stories', path.join(here, 'stories.json')), 'utf8')).stories.filter((s) => !only || only.has(s.id));
 
 async function appRun() {
@@ -182,11 +182,11 @@ const families = {};
 for (const st of all.filter((x) => x.family)) {
   const r = results.find((x) => x.id === st.id);
   const b = r?.turns.at(-1)?.built;
-  (families[st.family] ??= []).push({ id: st.id, ask_m2: st.ask_m2, built_m2: b?.area_m2 ?? 0, ratio: b?.area_m2 ? +(b.area_m2 / st.ask_m2).toFixed(2) : 0, levels: b?.levels ?? 0, rooms: b?.rooms ?? 0, pass: !!r?.pass });
+  (families[st.family] ??= []).push({ id: st.id, ask_m2: st.ask_m2, built_m2: b?.area_m2 ?? 0, ratio: b?.area_m2 ? +(b.area_m2 / st.ask_m2).toFixed(2) : 0, floor_m: b?.floor_m ?? null, levels: b?.levels ?? 0, rooms: b?.rooms ?? 0, pass: !!r?.pass });
 }
 for (const [f, rows] of Object.entries(families)) {
   console.log(`\nscale, ${f}:`);
-  for (const x of rows) console.log(`  ${x.id.padEnd(24)} asked ${String(x.ask_m2).padStart(6)} m2  built ${String(+x.built_m2.toFixed(1)).padStart(6)} m2  (x${x.ratio})  ${x.levels} levels, ${x.rooms} rooms  ${x.pass ? "ok" : "FAIL"}`);
+  for (const x of rows) console.log(`  ${x.id.padEnd(24)} asked ${String(x.ask_m2).padStart(6)} m2  built ${String(+x.built_m2.toFixed(1)).padStart(6)} m2  (x${x.ratio})  floor at ${x.floor_m ?? '-'} m  ${x.levels} levels, ${x.rooms} rooms  ${x.pass ? "ok" : "FAIL"}`);
 }
 summary.scale = families;
 fs.writeFileSync(OUT, JSON.stringify({ summary: { ...summary, mode: args.includes("--engine") ? "engine" : "app" }, results }, null, 1));
