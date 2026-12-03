@@ -61,6 +61,8 @@ pub mod matchphoto;
 pub mod model;
 pub mod nesting;
 pub mod openings;
+pub mod decimate;
+pub mod shapecheck;
 pub mod fix;
 pub mod flatten;
 pub mod makefaces;

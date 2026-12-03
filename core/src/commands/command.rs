@@ -1647,6 +1647,21 @@ pub enum Command {
         #[serde(default = "yes")]
         stray_edges: bool,
     },
+    /// Simplify heavy meshes (imported furniture, scans, entourage) by quadric error metric edge collapse, keeping the shape:
+    /// borders, seams and sharp edges stay, nothing turns over, pictures (UVs) and materials follow, and flat neighbours are
+    /// joined back into polygons. `ids`: groups (with what is nested in them), faces, placed components or component
+    /// definitions (a definition is simplified once, so every placement gets it). Keep `ratio` of the triangles (0.05 = one
+    /// in twenty) or `triangles` in all. `dry_run`: only count. One undo step. See `decimate.rs`.
+    Decimate {
+        #[serde(default)]
+        ids: Vec<Id>,
+        #[serde(default)]
+        ratio: Option<f64>,
+        #[serde(default)]
+        triangles: Option<usize>,
+        #[serde(default)]
+        dry_run: bool,
+    },
     /// Read-only: is this geometry a solid, and where it isn't (open edges, shared edges, reversed faces, inward shells).
     CheckSolid {
         #[serde(default)]

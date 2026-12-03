@@ -29,7 +29,7 @@ export interface MenuItem {
   run: () => void;
 }
 
-export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) => void, fitSel: () => void, section?: { origin: number[]; normal: number[] } | null, onCage?: (id: number) => void, onToast?: (t: string) => void, subd?: { subdivide: () => void; subdBox: () => void; projectTexture?: () => void; positionTexture?: () => void }, actions?: Record<string, MenuAction>, tr: (id: string) => string = (id) => translate("en", id)): MenuItem[] {
+export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) => void, fitSel: () => void, section?: { origin: number[]; normal: number[] } | null, onCage?: (id: number) => void, onToast?: (t: string) => void, subd?: { subdivide: () => void; subdBox: () => void; projectTexture?: () => void; positionTexture?: () => void; simplify?: () => void }, actions?: Record<string, MenuAction>, tr: (id: string) => string = (id) => translate("en", id)): MenuItem[] {
   const ids = selIds(sel);
   const items: MenuItem[] = [];
   if (isEmpty(sel)) {
@@ -89,6 +89,8 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
     const def = scene.instances.find((i) => i.id === ids[0])?.component;
     if (def != null && scene.instances.filter((i) => i.component === def).length > 1) items.push({ label: "Make unique", labelId: "context.makeUnique", run: () => run({ cmd: "make_unique", id: ids[0] }) });
   }
+  // fewer triangles for a heavy import: the picked groups, components or faces (#32)
+  if (subd?.simplify && (sel.faces.length || sel.groups.length || sel.instances.length)) items.push({ label: "Simplify…", labelId: "context.simplify", run: () => subd.simplify?.() });
   // a picture laid on the selection by planar, box, cylinder or sphere projection
   if (subd?.projectTexture && (sel.faces.length || sel.groups.length || sel.instances.length)) items.push({ label: "Project texture…", labelId: "context.projectTexture", run: () => subd.projectTexture?.() });
   if (sel.faces.length === 1 && !sel.groups.length && !sel.instances.length) items.push({ label: "Orient faces (match this one)", labelId: "context.orientMatch", run: () => run({ cmd: "orient_faces", face: sel.faces[0] }) });

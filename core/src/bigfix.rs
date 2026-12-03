@@ -14,7 +14,7 @@ use glam::{DMat4, DQuat, DVec3};
 use std::sync::Arc;
 
 /// The models the benchmark knows by name, smallest first.
-pub const NAMES: [&str; 10] = ["nested-small", "nested-200k", "house", "flat-150k", "nested-1m", "nested-2m", "nested-8m", "flat-500k", "site-1k", "site-10k"];
+pub const NAMES: [&str; 14] = ["nested-small", "nested-200k", "house", "flat-150k", "nested-1m", "nested-2m", "nested-8m", "flat-500k", "site-1k", "site-10k", "scan-20k", "scan-2m", "sharp-20k", "sharp-2m"];
 
 /// A small seeded generator (splitmix64): the same seed gives the same numbers on every machine.
 pub struct Rng(u64);
@@ -168,6 +168,75 @@ pub fn flat(seed: u64, side: usize) -> Model {
     m
 }
 
+/// A scan: one closed, welded torus of `side` x `side` quads, each cut into two triangles, whose skin is bumpy at three
+/// scales and a little noisy, like a laser-scanned object (#32). `2 * side * side` triangles; the same seed, the same scan.
+pub fn scan(seed: u64, side: usize) -> Model {
+    use std::f64::consts::TAU;
+    let mut rng = Rng::new(seed);
+    let ph: Vec<f64> = (0..6).map(|_| rng.range(0.0, TAU)).collect();
+    let mut noise: Vec<f64> = Vec::with_capacity(side * side);
+    for _ in 0..side * side {
+        noise.push(rng.range(-1.0, 1.0));
+    }
+    let mut m = Model::default();
+    let g = m.begin_group("Scan".into());
+    {
+        let mut mesh = Mesh::new(&mut m, Some(g));
+        let point = |i: usize, j: usize| {
+            let (i, j) = (i % side, j % side);
+            let (u, v) = (i as f64 / side as f64 * TAU, j as f64 / side as f64 * TAU);
+            // tube radius: a big swell, a ridge, a fine ripple and noise a tenth of a millimetre deep
+            let r = 0.4 + 0.06 * (3.0 * u + ph[0]).sin() * (2.0 * v + ph[1]).cos() + 0.02 * (9.0 * u + 5.0 * v + ph[2]).sin() + 0.004 * (31.0 * u + ph[3]).sin() * (17.0 * v + ph[4]).cos() + 1e-4 * noise[j * side + i];
+            let rad = 1.0 + r * v.cos();
+            DVec3::new(rad * u.cos(), rad * u.sin(), r * v.sin())
+        };
+        for j in 0..side {
+            for i in 0..side {
+                let (a, b, c, d) = (point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1));
+                mesh.face(&[a, b, c], &[], None);
+                mesh.face(&[a, c, d], &[], None);
+            }
+        }
+    }
+    m.active_group = None;
+    m
+}
+
+/// A piece of furniture with sharp edges (#32): a table with a top, four legs and a shelf, every side of every box
+/// laid out in a `sub` x `sub` grid of flat triangles, like an export that triangulated and subdivided everything.
+/// `72 * sub * sub` triangles.
+pub fn sharp(seed: u64, sub: usize) -> Model {
+    let mut rng = Rng::new(seed);
+    let w = rng.range(1.2, 1.6);
+    let mut m = Model::default();
+    let g = m.begin_group("Table".into());
+    {
+        let mut mesh = Mesh::new(&mut m, Some(g));
+        let mut boxed = |lo: DVec3, hi: DVec3| {
+            let ext = hi - lo;
+            // the six sides: an origin and two edges each, counter-clockwise seen from outside
+            let (x, y, z) = (DVec3::new(ext.x, 0.0, 0.0), DVec3::new(0.0, ext.y, 0.0), DVec3::new(0.0, 0.0, ext.z));
+            for (o, u, v) in [(lo, y, x), (lo + z, x, y), (lo, x, z), (lo + y, z, x), (lo, z, y), (lo + x, y, z)] {
+                for j in 0..sub {
+                    for i in 0..sub {
+                        let p = |a: usize, b: usize| o + u * (a as f64 / sub as f64) + v * (b as f64 / sub as f64);
+                        let (p00, p10, p11, p01) = (p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1));
+                        mesh.face(&[p00, p10, p11], &[], None);
+                        mesh.face(&[p00, p11, p01], &[], None);
+                    }
+                }
+            }
+        };
+        boxed(DVec3::new(0.0, 0.0, 0.72), DVec3::new(w, 0.8, 0.76));
+        for (x, y) in [(0.03, 0.03), (w - 0.08, 0.03), (0.03, 0.72), (w - 0.08, 0.72)] {
+            boxed(DVec3::new(x, y, 0.0), DVec3::new(x + 0.05, y + 0.05, 0.72));
+        }
+        boxed(DVec3::new(0.08, 0.08, 0.2), DVec3::new(w - 0.08, 0.72, 0.23));
+    }
+    m.active_group = None;
+    m
+}
+
 /// A house-like building: `nx` x `ny` rooms on `storeys` floors, each room a group of walls, floor and ceiling;
 /// two windows per room (one component, placed many times); a table and chairs (a component of components); a roof.
 pub fn house(seed: u64, nx: usize, ny: usize, storeys: usize) -> Model {
@@ -284,6 +353,11 @@ pub fn by_name(name: &str, seed: u64) -> Option<Model> {
         // a ground and 1,000 / 10,000 placements of one tree (#33)
         "site-1k" => site(seed, 1_000),
         "site-10k" => site(seed, 10_000),
+        // a scanned torus and a faceted table (#32): 20,000 triangles for tests, 2 million for the benchmark
+        "scan-20k" => scan(seed, 100),
+        "scan-2m" => scan(seed, 1_000),
+        "sharp-20k" => sharp(seed, 16),
+        "sharp-2m" => sharp(seed, 167),
         _ => return None,
     })
 }

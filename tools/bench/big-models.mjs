@@ -7,6 +7,8 @@
 //   node tools/bench/big-models.mjs --json bench.json     where the JSON goes (default: bench-big-models.json)
 //   node tools/bench/big-models.mjs --models site-10k --no-instancing   the "before" of #33: the engine sends every copy as triangles
 //   node tools/bench/big-models.mjs --models site-10k --no-lod          instanced, but every copy in view draws in full
+//   node tools/bench/big-models.mjs --models scan-2m,sharp-2m --decimate 0.05   the Simplify of #32: 2 M triangles cut to 5%, time, error and scene size before and after (engine only)
+//                                                  add --no-scene for the memory of the cut alone (no scene or file measured)
 //   node tools/bench/big-models.mjs --list
 //
 // Needs a release build of the engine:   cargo build --release -p sketchcraft-core --example big_models --bin sketchcraft
@@ -27,7 +29,7 @@ const opt = (name, dflt) => {
   return i < 0 ? dflt : (args[i + 1] ?? dflt);
 };
 const has = (name) => args.includes(name);
-const ALL = ['nested-small', 'house', 'flat-150k', 'nested-1m', 'nested-2m', 'nested-8m', 'flat-500k', 'site-1k', 'site-10k'];
+const ALL = ['nested-small', 'house', 'flat-150k', 'nested-1m', 'nested-2m', 'nested-8m', 'flat-500k', 'site-1k', 'site-10k', 'scan-20k', 'scan-2m', 'sharp-20k', 'sharp-2m'];
 if (has('--list')) {
   console.log(ALL.join('\n'));
   process.exit(0);
@@ -36,7 +38,9 @@ const MODELS = opt('--models', 'house,flat-150k,nested-1m,nested-2m,nested-8m').
 const RUNS = Number(opt('--runs', 3));
 const SEED = Number(opt('--seed', 1));
 const JSON_OUT = opt('--json', 'bench-big-models.json');
-const BROWSER = !has('--no-browser');
+const BROWSER = !has('--no-browser') && !has('--decimate');
+// #32: --decimate 0.05 cuts each model's triangles to that share (the engine alone: no bridge, no page)
+const DECIMATE = has('--decimate') ? Number(opt('--decimate', 0.05)) : null;
 // #33: --no-instancing is the engine's own switch (children inherit it: the example, the bridge); --no-lod is the page's
 if (has('--no-instancing')) process.env.SKETCHCRAFT_NO_INSTANCING = '1';
 const ORBIT_STEPS = Number(opt('--orbit-steps', 24));
@@ -402,11 +406,18 @@ async function browserStage(expectTris) {
 const results = [];
 const machine = { cpu: os.cpus()[0]?.model, cores: os.cpus().length, memory_gb: Math.round(os.totalmem() / 2 ** 30), os: `${os.type()} ${os.release()} ${os.arch()}`, node: process.version, load_at_start: os.loadavg()[0].toFixed(2) };
 console.log(`machine: ${machine.cpu}, ${machine.cores} cores, ${machine.memory_gb} GB, load ${machine.load_at_start}\n`);
-if (BROWSER || true) await startServers();
+if (DECIMATE == null) await startServers();
 for (const name of MODELS) {
   if (!ALL.includes(name)) {
     console.error(`no model called ${name}; try --list`);
     process.exit(2);
+  }
+  if (DECIMATE != null) {
+    process.stdout.write(`${name} -> ${(DECIMATE * 100).toFixed(1)}%: `);
+    const r = await engineStage(name, ['--decimate', String(DECIMATE), ...(has('--no-scene') ? ['--no-scene'] : [])]);
+    results.push(r);
+    console.log(r.error ?? 'done');
+    continue;
   }
   process.stdout.write(`${name}: `);
   const runs = [];
@@ -433,6 +444,20 @@ for (const name of MODELS) {
 }
 
 // ---- the table
+if (DECIMATE != null) {
+  const mb = (v) => (v == null ? '-' : (v / 1048576).toFixed(1));
+  const rows = results.map((r) => [r.model, r.triangles_before, r.triangles_after, r.faces_after, r.decimate_ms == null ? '-' : (r.decimate_ms / 1000).toFixed(1) + ' s', (r.shape_error?.max_rel * 100).toFixed(3) + '%', (r.shape_error?.mean_rel * 100).toFixed(4) + '%', r.silhouette_iou_min?.toFixed(4), `${mb(r.before?.file_bytes)} -> ${mb(r.after?.file_bytes)}`, `${r.before?.load_ms ?? '-'} -> ${r.after?.load_ms ?? '-'}`, `${mb(r.before?.scene_bin_bytes)} -> ${mb(r.after?.scene_bin_bytes)}`, `${r.before?.scene_build_ms ?? '-'} -> ${r.after?.scene_build_ms ?? '-'}`, r.peak_mb].map(String));
+  const head = ['model', 'tris before', 'tris after', 'faces after', 'decimate', 'max dist / diag', 'mean dist / diag', 'silhouette IoU (min of 6)', 'file MB', 'load ms', 'scene bin MB', 'scene build ms', 'peak MB'];
+  const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  const ln = (c) => c.map((x, i) => (i === 0 ? x.padEnd(w[i]) : x.padStart(w[i]))).join('  ');
+  console.log('\n' + ln(head));
+  console.log(w.map((x) => '-'.repeat(x)).join('  '));
+  for (const r of rows) console.log(ln(r));
+  const bad = results.filter((r) => r.error || r.decimate_ok === false || !(r.silhouette_iou_min >= 0.98) || !(r.shape_error?.max_rel <= 0.01));
+  fs.writeFileSync(JSON_OUT, JSON.stringify({ when: new Date().toISOString(), seed: SEED, ratio: DECIMATE, machine, build: 'release', thresholds: { silhouette_iou_min: 0.98, max_dist_rel: 0.01 }, results }, null, 2) + '\n');
+  console.log(`\nwrote ${JSON_OUT}${bad.length ? `\nBELOW THE THRESHOLDS (IoU >= 0.98, max distance <= 1% of the diagonal): ${bad.map((r) => r.model).join(', ')}` : ''}`);
+  process.exit(bad.length ? 1 : 0);
+}
 const cols = [
   ['model', 'model', (v) => v],
   ['expanded', 'expanded', (v) => (v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v)],
