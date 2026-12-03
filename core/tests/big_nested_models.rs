@@ -170,8 +170,8 @@ fn triangles_are_counted_through_every_copy() {
     for k in 0..3 {
         ok(&mut e, json!({"cmd": "place", "component": leaf, "at": [k * 3, 0, 0]}));
     }
-    // a square is two triangles; three placements, and the rectangle itself is gone into the component
-    assert_eq!(e.model.expanded_triangles().unwrap(), 6, "{:?}", e.model.expanded_count());
+    // a square is two triangles; the rectangle became a placement of Leaf, so four placements in all
+    assert_eq!(e.model.expanded_triangles().unwrap(), 8, "{:?}", e.model.expanded_count());
 }
 
 /// The scene of a model that expands past what can be drawn is built without its geometry (and so quickly), says so,
@@ -196,9 +196,15 @@ fn a_model_too_heavy_to_draw_gives_an_empty_scene_with_a_clear_notice_and_stays_
     // the whole point: it does not cost what drawing it would (that is minutes and gigabytes)
     assert!(took.as_secs() < 20, "{took:?}");
     assert!(s.to_string().len() < 5_000_000, "{}", s.to_string().len());
-    // and the document works: a rectangle can still be drawn next to it
-    let r = live.exec_as(&sketchcraft::policy::Caller::Ui, &json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    // and the document works: it can be cut down (a placement deleted), and that shows...
+    let first = *live.engine.model.instances.keys().next().unwrap();
+    let r = live.exec_as(&sketchcraft::policy::Caller::Ui, &json!({"cmd": "delete", "ids": [first]}));
     assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(len(&live.scene(), "instances"), 4_099);
+    // ...but not made bigger while it is past the size limit (the guard of #296, unchanged)
+    let r = live.exec_as(&sketchcraft::policy::Caller::Ui, &json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("the model is as it was"), "{r}");
 }
 
 #[test]
