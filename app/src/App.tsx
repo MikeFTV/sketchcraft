@@ -504,7 +504,9 @@ function ModelingApp() {
   // every shortcut change re-renders the app (so tool tips and the ? sheet show the new keys); plugin commands can be given keys too
   useKeymap();
   const pluginCommandDefs = livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, group: "Plugins" as const, key: "" })));
-  useEffect(() => keymap.setExtra(pluginCommandDefs));
+  useEffect(() => {
+    keymap.setExtra(pluginCommandDefs);
+  });
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
   const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport });
 
@@ -1259,6 +1261,8 @@ function ModelingApp() {
   const showSide = !trayLeft && (ws.showLeft || (merged && ws.showRight));
   // the top-bar SketchCraft AI button: show the side panel on its AI tab
   const openAi = () => {
+    // the Classic tray takes the side panel's place: put it away, or the AI tab is picked in a panel that can't show
+    if (trayLeft) setTray(false);
     if (!showSide) editWs(merged ? { showLeft: true, showRight: true } : { showLeft: true });
     chooseTab("ai");
   };
