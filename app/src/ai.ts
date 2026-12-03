@@ -17,6 +17,10 @@ export const chatMessages = (state: string, request: string): Msg[] => [
   { role: "user", content: `Model state: ${state}\nRequest: ${request}` },
 ];
 
+/** The retry after the engine refused an answer that changed nothing: the request again with the engine's words (the
+ * model is trained on exactly this text: tools/minimodel/world/gen_world.mjs repair examples). */
+export const repairRequest = (request: string, error: string): string => `${request}\nYour last answer was refused by SketchCraft: ${error.slice(0, 240)}\nAnswer again with that fixed.`;
+
 type Cmd = Record<string, unknown>;
 
 /** the model's text -> a command list (run_eval.mjs parseFree), or null */

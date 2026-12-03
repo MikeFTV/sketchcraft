@@ -27,6 +27,7 @@ const flag = (k, d) => {
 const CDP = flag('cdp', 'http://127.0.0.1:9222');
 const URL_ = flag('url', '');
 const OUT = flag('out', 'stories-results.json');
+const NO_RETRY = args.includes("--no-retry");
 const TIMEOUT = Number(flag('timeout', 300)) * 1000;
 const TAG = flag('tag', 'stories');
 const only = flag('only', '') ? new Set(flag('only').split(',')) : null;
@@ -135,20 +136,29 @@ async function engineRun() {
         let shown = { error: null, notes: [], claim: null };
         try {
           const desc = await state(s);
-          // what ai_chat sends (ai.rs `chat`)
-          const res = await fetch(`${URL_.replace(/\/$/, "")}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "sketchcraft-ai", messages: ai.chatMessages(desc.text, turn.say), stream: false, options: { temperature: 0, num_predict: 3000, num_ctx: 8192 } }), signal: AbortSignal.timeout(TIMEOUT) });
-          const j = await res.json();
-          if (j.error) throw new Error(`the model server said: ${j.error}`);
-          const raw = j.message?.content ?? "";
-          // what it cost, as the server counts it (bench_claude.mjs records the same for Claude)
-          shown.tokens = { input: j.prompt_eval_count ?? 0, output: j.eval_count ?? 0 };
-          const parsed = ai.parseAnswer(raw);
-          if (!parsed) shown.error = `not commands: ${raw.slice(0, 200)}`;
-          else {
+          // what the AI box does (aibox.tsx): one retry with the engine's words when it refused and nothing changed
+          for (let attempt = 0, say = turn.say; attempt < 2; attempt++) {
+            // what ai_chat sends (ai.rs `chat`)
+            const res = await fetch(`${URL_.replace(/\/$/, "")}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "sketchcraft-ai", messages: ai.chatMessages(desc.text, say), stream: false, options: { temperature: 0, num_predict: 3000, num_ctx: 8192 } }), signal: AbortSignal.timeout(TIMEOUT) });
+            const j = await res.json();
+            if (j.error) throw new Error(`the model server said: ${j.error}`);
+            const raw = j.message?.content ?? "";
+            // what it cost, as the server counts it (bench_claude.mjs records the same for Claude)
+            shown.tokens = { input: (shown.tokens?.input ?? 0) + (j.prompt_eval_count ?? 0), output: (shown.tokens?.output ?? 0) + (j.eval_count ?? 0) };
+            const parsed = ai.parseAnswer(raw);
+            if (!parsed) {
+              shown.error = `not commands: ${raw.slice(0, 200)}`;
+              break;
+            }
             const sent = ai.repair(parsed, ai.knownNames(desc.text));
             const done = await apply(s, sent, desc.names, allow, made);
-            const v = ai.verdict(done.rows, done.rows.some((r) => r.status === "ok"));
+            const changed = done.rows.some((r) => r.status === "ok");
+            const v = ai.verdict(done.rows, changed);
             shown = { ...shown, error: done.ok ? null : done.error, notes: done.notes, claim: JSON.stringify(v).slice(0, 200), sent };
+            const refusal = done.rows.find((r) => r.status === "error")?.error;
+            if (changed || !refusal || attempt > 0 || NO_RETRY) break;
+            shown.retried = refusal.slice(0, 200);
+            say = ai.repairRequest(turn.say, refusal);
           }
         } catch (e) {
           shown.error = `no answer: ${String(e.message).split("\n")[0]}`;
@@ -178,6 +188,8 @@ const summary = {
   tokens: { input: turnsAll.reduce((a, t) => a + (t.tokens?.input ?? 0), 0), output: turnsAll.reduce((a, t) => a + (t.tokens?.output ?? 0), 0) },
   seconds_per_turn: +(turnsAll.reduce((a, t) => a + (t.ms ?? 0), 0) / 1000 / Math.max(1, turnsAll.length)).toFixed(1),
   turns_passed: turnsAll.filter((t) => t.pass).length,
+  retried: turnsAll.filter((t) => t.retried).length,
+  retried_passed: turnsAll.filter((t) => t.retried && t.pass).length,
   mean_score: +(turnsAll.reduce((a, t) => a + t.score, 0) / Math.max(1, turnsAll.length)).toFixed(3),
   // by split (gen_world.mjs: seen / merged / heldout) and by domain: what the next round should practise
   by_split: Object.fromEntries([...new Set(results.map((r) => r.split ?? 'stories'))].map((k) => { const T = results.filter((r) => (r.split ?? 'stories') === k).flatMap((r) => r.turns); return [k, { turns: T.length, passed: T.filter((t) => t.pass).length, mean: +(T.reduce((a, t) => a + t.score, 0) / Math.max(1, T.length)).toFixed(3) }]; })),

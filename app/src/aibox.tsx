@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri, type Reply, type Scene } from "./engine";
 import { prepareImage } from "./textures";
-import { chatMessages, knownNames, parseAnswer, repair, verdict } from "./ai";
+import { chatMessages, knownNames, parseAnswer, repair, repairRequest, verdict } from "./ai";
 import { useLocale } from "./locale";
 
 type Row = { cmd: string; command: unknown; status: "ok" | "refused" | "error" | "skipped" | "pending"; error?: string; reply?: Record<string, unknown> };
@@ -92,18 +92,27 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
     let state = "", sent: unknown = null, endpoint = "";
     try {
       state = await invoke<string>("ai_state");
-      const got = await invoke<{ text: string; url: string }>("ai_chat", { messages: chatMessages(state, request), url: url.trim() || null });
-      raw = got.text;
-      endpoint = got.url;
-      const parsed = parseAnswer(got.text);
-      if (!parsed) error = t("aibox.notCommands");
-      else {
+      // one retry: when the engine refused the answer and nothing changed, ask again with the engine's words
+      for (let attempt = 0, say = request; attempt < 2; attempt++) {
+        const got = await invoke<{ text: string; url: string }>("ai_chat", { messages: chatMessages(state, say), url: url.trim() || null });
+        raw = got.text;
+        endpoint = got.url;
+        const parsed = parseAnswer(got.text);
+        error = undefined;
+        if (!parsed) {
+          error = t("aibox.notCommands");
+          break;
+        }
         sent = repair(parsed, knownNames(state));
         const done = await invoke<{ ok: boolean; error?: string; rows: Row[]; changed?: boolean; notes?: string[] }>("ai_apply", { commands: sent });
         notes = done.notes ?? [];
         rows = done.rows;
         changed = !!done.changed;
         if (!done.ok) error = done.error;
+        const refusal = rows.find((r) => r.status === "error")?.error;
+        if (changed || !refusal || attempt > 0) break;
+        notes = [...notes, t("aibox.retried")];
+        say = repairRequest(request, refusal);
       }
     } catch (e) {
       error = String(e);

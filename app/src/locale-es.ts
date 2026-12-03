@@ -1060,6 +1060,7 @@ export default {
   "aibox.intro": "Pide un cambio o haz una pregunta sobre el modelo. Un solo Deshacer revierte una respuesta completa. La IA aún no puede leer planos en imagen.",
   "aibox.desktopOnly": "SketchCraft AI funciona en la aplicación de escritorio.",
   "aibox.notCommands": "La respuesta del modelo no era una lista de comandos.",
+  "aibox.retried": "SketchCraft rechazó la primera respuesta, así que la IA lo intentó una vez más.",
   "aibox.addedPicture": "Se añadió el material de imagen \"{name}\". Puedes pedirle a la IA que lo use por su nombre. Nunca ve el archivo, solo el nombre. La IA aún no puede leer planos en imagen; para calcar una imagen usa una imagen de referencia.",
   "aibox.imported": "{name} importado de la forma normal. La siguiente petición a la IA sabrá qué hay ahora en el modelo.",
   "aibox.cantImport": "{name}: SketchCraft no puede importar este tipo de archivo aquí.",

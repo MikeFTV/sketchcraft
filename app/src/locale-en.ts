@@ -1059,6 +1059,7 @@ export default {
   "aibox.intro": "Ask for a change or a question about the model. One Undo takes back a whole answer. The AI can't read picture plans yet.",
   "aibox.desktopOnly": "SketchCraft AI runs in the desktop app.",
   "aibox.notCommands": "The model's answer was not a command list.",
+  "aibox.retried": "SketchCraft refused the first answer, so the AI tried once more.",
   "aibox.addedPicture": "Added picture material \"{name}\". You can ask the AI to use it by name. It never sees the file, only the name. The AI can't read picture plans yet; to trace over a picture use a reference image.",
   "aibox.imported": "Imported {name} the normal way. The AI's next request is told what is in the model now.",
   "aibox.cantImport": "{name}: SketchCraft can't import that kind of file here.",

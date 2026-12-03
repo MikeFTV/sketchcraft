@@ -1060,6 +1060,7 @@ export default {
   "aibox.intro": "Chiedi una modifica o fai una domanda sul modello. Un solo Annulla ripristina un'intera risposta. L'IA non sa ancora leggere le piante in formato immagine.",
   "aibox.desktopOnly": "SketchCraft AI funziona nell'app desktop.",
   "aibox.notCommands": "La risposta del modello non era un elenco di comandi.",
+  "aibox.retried": "SketchCraft ha rifiutato la prima risposta, quindi l'IA ha riprovato una volta.",
   "aibox.addedPicture": "Aggiunto il materiale immagine \"{name}\". Puoi chiedere all'IA di usarlo per nome. Non vede mai il file, solo il nome. L'IA non sa ancora leggere le piante in formato immagine; per ricalcare un'immagine usa un'immagine di riferimento.",
   "aibox.imported": "{name} importato nel modo normale. Alla prossima richiesta l'IA saprà cosa c'è ora nel modello.",
   "aibox.cantImport": "{name}: SketchCraft non può importare questo tipo di file qui.",

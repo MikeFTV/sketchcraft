@@ -1060,6 +1060,7 @@ export default {
   "aibox.intro": "可以请求修改，或询问有关模型的问题。一次“撤销”即可撤回整个回答。AI 目前还无法读取图片形式的平面图。",
   "aibox.desktopOnly": "SketchCraft AI 仅在桌面应用中运行。",
   "aibox.notCommands": "模型的回答不是命令列表。",
+  "aibox.retried": "SketchCraft 拒绝了第一个回答，因此 AI 又试了一次。",
   "aibox.addedPicture": "已添加图片材质“{name}”。您可以让 AI 按名称使用它。AI 永远看不到文件，只知道名称。AI 目前还无法读取图片形式的平面图；如需描摹图片，请使用参考图像。",
   "aibox.imported": "已按常规方式导入 {name}。AI 的下一次请求会获知模型中当前的内容。",
   "aibox.cantImport": "{name}：SketchCraft 无法在此导入这种类型的文件。",

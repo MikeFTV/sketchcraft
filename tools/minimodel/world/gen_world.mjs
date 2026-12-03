@@ -14,7 +14,7 @@ import { rng, homeProgram, officeProgram, towerProgram, layout, planCommands, pi
 import { scoreProject } from '../lib/project_score.mjs';
 import { Session } from '../lib/engine.mjs';
 import { state } from '../stories/engine_box.mjs';
-import { chatMessages } from '../../../app/src/ai.ts';
+import { chatMessages, repairRequest } from '../../../app/src/ai.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -338,6 +338,58 @@ function example(split) {
   return { domain: dom, split, facets: c, turns };
 }
 
+// Repair examples: the request, then the engine's refusal of a wrong answer, then the right one. The wrong answer is
+// the teacher's own plan with one mistake people's models make (round 1: a duplicate room name, overlapping rooms, a
+// door to "outside" on an inside room, a stair in too small a room, an opening to a room that isn't there); only a
+// mistake the engine really refuses is used, with the engine's own words. The AI box sends the same text on a retry.
+const REPAIR = Number(flag('repair', 0));
+function breakPlan(cmds) {
+  const cs = JSON.parse(JSON.stringify(cmds));
+  const fp = cs.find((c) => c.cmd === 'floorplan_build');
+  if (!fp) return null;
+  const fl = R.pick(fp.floors);
+  const rooms = fl.rooms ?? [];
+  if (rooms.length < 3) return null;
+  const kind = R.pick(['dup', 'overlap', 'door', 'stairs', 'ghost']);
+  const [a, b] = [R.pick(rooms), R.pick(rooms)];
+  if (kind === 'dup') {
+    if (a === b) return null;
+    b.name = a.name;
+  } else if (kind === 'overlap') {
+    if (a === b) return null;
+    const [x, y, w, d] = a.rect;
+    b.rect = [r2(x + w * 0.4), r2(y + d * 0.3), b.rect[2], b.rect[3]];
+  } else if (kind === 'door') {
+    const o = (fl.openings ?? []).find((o) => o.between?.includes('outside'));
+    const inside = rooms.find((r) => /hall|corridor|bath|closet|wc|lobby/i.test(r.name));
+    if (!o || !inside) return null;
+    o.between = [inside.name, 'outside'];
+    delete o.at;
+  } else if (kind === 'stairs') {
+    const small = rooms.filter((r) => r.rect[2] * r.rect[3] < 6);
+    if (!small.length) return null;
+    fl.stairs = [{ room: R.pick(small).name }];
+  } else {
+    const o = R.pick(fl.openings ?? [null]);
+    if (!o?.between) return null;
+    o.between = [R.pick(['Den 2', 'Office 9', 'Bedroom 7', 'Storage Room']), o.between[1]];
+    delete o.at;
+  }
+  return cs;
+}
+async function repairOf(t) {
+  const bad = breakPlan(t.commands);
+  if (!bad) return null;
+  const s = await new Session().init();
+  try {
+    const r = await s.run(bad);
+    if (r.ok) return null;
+    return { ...t, say: repairRequest(t.say, String(r.error)) };
+  } finally {
+    s.close();
+  }
+}
+
 const fits = (ex) => ex.turns.every((t) => t.commands.length <= MAX_CMDS && tokensOf(JSON.stringify({ commands: t.commands })) <= MAX_TOKENS);
 
 async function make(n, splitOf) {
@@ -352,15 +404,23 @@ async function make(n, splitOf) {
     const v = await verify(ex.turns);
     if (!v.ok) { const k = `${ex.domain}: ${v.why.slice(0, 70)}`; why[k] = (why[k] ?? 0) + 1; continue; }
     kept.push({ ...ex, turns: v.turns });
+    // a repair twin of the first turn (an empty model: the box's first answer), counted in n
+    if (REPAIR && splitOf === trainSplit && v.turns[0].state === 'empty model' && R.chance(REPAIR)) {
+      const t = await repairOf(v.turns[0]);
+      if (t) kept.push({ ...ex, domain: `${ex.domain}+repair`, turns: [t] });
+    }
     if (kept.length % 100 === 0) console.log(`  ${kept.length}/${n} kept (${tried} tried)`);
   }
   return { kept, tried, why };
 }
 
+function trainSplit() {
+  return R.chance(WEIGHTS.merged / Object.values(WEIGHTS).reduce((a, b) => a + b, 0)) ? 'merged' : 'seen';
+}
 fs.mkdirSync(OUT, { recursive: true });
 const t0 = Date.now();
 if (NTRAIN) {
-  const { kept, tried, why } = await make(NTRAIN, (i) => (R.chance(WEIGHTS.merged / Object.values(WEIGHTS).reduce((a, b) => a + b, 0)) ? 'merged' : 'seen'));
+  const { kept, tried, why } = await make(NTRAIN, trainSplit);
   const lines = kept.flatMap((ex, i) => ex.turns.map((t, j) => JSON.stringify({ id: `w${SEED}-${i}-${j}`, domain: ex.domain, messages: [...chatMessages(t.state, t.say), { role: 'assistant', content: JSON.stringify({ commands: t.commands }) }] })));
   fs.writeFileSync(path.join(OUT, 'train.chat.jsonl'), lines.join('\n') + '\n');
   const byDom = {};

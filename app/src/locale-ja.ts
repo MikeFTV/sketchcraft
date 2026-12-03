@@ -1060,6 +1060,7 @@ export default {
   "aibox.intro": "モデルの変更や質問を入力してください。取り消しは 1 回で回答全体を元に戻せます。AI は画像の図面をまだ読めません。",
   "aibox.desktopOnly": "SketchCraft AI はデスクトップアプリで動作します。",
   "aibox.notCommands": "モデルの回答はコマンドの一覧ではありませんでした。",
+  "aibox.retried": "SketchCraft が最初の回答を拒否したため、AI がもう一度試しました。",
   "aibox.addedPicture": "画像マテリアル「{name}」を追加しました。名前を指定して AI に使わせることができます。AI はファイルを見ることはなく、名前だけを知ります。AI は画像の図面をまだ読めません。画像をなぞるには参照画像を使ってください。",
   "aibox.imported": "{name} を通常の方法で読み込みました。次に AI へ依頼するとき、モデルの現在の内容が伝わります。",
   "aibox.cantImport": "{name}：この種類のファイルはここでは読み込めません。",
