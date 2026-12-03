@@ -318,11 +318,23 @@ struct Segs {
 type Figures = std::collections::BTreeMap<u32, (glam::DVec3, f64)>;
 type FigTris = std::collections::BTreeMap<u32, (Vec<f32>, Vec<f32>, Vec<f32>)>;
 
-/// Turn world faces into triangles (what `build_parts` always did), noting which chunk each run of triangles is.
-fn add_faces(root: &Model, faces: Vec<crate::components::WFace>, figs: &Figures, fig_tris: &mut FigTris, a: &mut Tris) {
+/// One chunk of world faces, turned into triangles on its own (see `add_faces`): the same arrays as `Tris`, with the
+/// textures named in the chunk's own order, then merged in chunk order.
+#[derive(Default)]
+struct FaceChunk {
+    t: Tris,
+    names: Vec<String>,
+    figs: FigTris,
+    /// per face with triangles: its chunk key and how many
+    runs: Vec<(Key, usize)>,
+}
+
+fn faces_chunk(root: &Model, faces: &[crate::components::WFace], figs: &Figures) -> FaceChunk {
+    let mut c = FaceChunk::default();
+    let mut index: std::collections::HashMap<&str, i32> = Default::default();
     for f in faces {
         if let Some((pivot, _)) = figs.get(&f.owner) {
-            let e = fig_tris.entry(f.owner).or_default();
+            let e = c.figs.entry(f.owner).or_default();
             let color = f.color.unwrap_or(DEFAULT_COLOR);
             for t in geom::triangulate(&f.outer, &f.holes, f.normal) {
                 e.1.extend(color);
@@ -333,28 +345,26 @@ fn add_faces(root: &Model, faces: Vec<crate::components::WFace>, figs: &Figures,
             }
             continue;
         }
+        let a = &mut c.t;
         let n0 = a.tri_face.len();
-        let tex = f.material.as_ref().and_then(|name| root.find_material(name).and_then(|m| m.texture.as_ref()).map(|t| (name.clone(), t)));
+        let tex = f.material.as_ref().and_then(|name| root.find_material(name).and_then(|m| m.texture.as_ref()).map(|t| (name.as_str(), t)));
         let ti = match &tex {
-            Some((name, t)) => {
-                let Tris { tex_index, textures, .. } = a;
-                *tex_index.entry(name.clone()).or_insert_with(|| {
-                    let _ = t;
-                    textures.push(json!(name));
-                    textures.len() as i32 - 1
-                })
-            }
+            Some((name, _)) => *index.entry(name).or_insert_with(|| {
+                c.names.push(name.to_string());
+                c.names.len() as i32 - 1
+            }),
             None => -1,
         };
+        let a = &mut c.t;
         // tile axes: along the face, or along the projection direction
-        let map = tex.as_ref().map(|(_, t)| crate::texmap::FaceMap::of(t, &f));
+        let map = tex.as_ref().map(|(_, t)| crate::texmap::FaceMap::of(t, f));
         let color = f.color.unwrap_or(DEFAULT_COLOR);
         let (rough, metal) = f.material.as_ref().and_then(|n| root.find_material(n).map(|m| m.pbr(n))).unwrap_or((0.7, 0.0));
         // painted faces show paint on both sides; bare backs are blue
         let back = f.color.map(|c| [c[0] * 0.85, c[1] * 0.85, c[2] * 0.85]).unwrap_or(BACK_COLOR);
-        let vc = crate::vertex_paint::CornerColors::of(&f);
+        let vc = crate::vertex_paint::CornerColors::of(f);
         a.any_vcol |= vc.any();
-        let own = crate::texmap::Lightmap::own(&f);
+        let own = crate::texmap::Lightmap::own(f);
         a.any_own_uv |= own.any();
         for t in geom::triangulate(&f.outer, &f.holes, f.normal) {
             // one color per triangle (the app spreads it to the corners)
@@ -378,6 +388,50 @@ fn add_faces(root: &Model, faces: Vec<crate::components::WFace>, figs: &Figures,
         let key = if f.face.is_some() { Key::Faces(f.owner / BLOCK) } else { Key::Inst(f.owner) };
         let n = a.tri_face.len() - n0;
         if n > 0 {
+            c.runs.push((key, n));
+        }
+    }
+    c
+}
+
+/// Faces per chunk of triangulation work: fixed, so the chunks (and so the result) never depend on the thread count.
+const FACE_CHUNK: usize = 512;
+
+/// Turn world faces into triangles (what `build_parts` always did), noting which chunk each run of triangles is. The
+/// faces are triangulated in chunks, on every core, and merged here in order: the arrays, the texture numbers and the
+/// runs come out exactly as when one thread did it all.
+fn add_faces(root: &Model, faces: Vec<crate::components::WFace>, figs: &Figures, fig_tris: &mut FigTris, a: &mut Tris) {
+    for c in crate::par::map_chunks(&faces, FACE_CHUNK, |_, fs| faces_chunk(root, fs, figs)) {
+        let FaceChunk { t, names, figs: cf, runs } = c;
+        for (owner, (p, col, ed)) in cf {
+            let e = fig_tris.entry(owner).or_default();
+            e.0.extend(p);
+            e.1.extend(col);
+            e.2.extend(ed);
+        }
+        // the chunk's texture numbers become the scene's, in order of first use
+        let global: Vec<i32> = names
+            .into_iter()
+            .map(|name| {
+                let Tris { tex_index, textures, .. } = &mut *a;
+                *tex_index.entry(name.clone()).or_insert_with(|| {
+                    textures.push(json!(name));
+                    textures.len() as i32 - 1
+                })
+            })
+            .collect();
+        a.positions.extend(t.positions);
+        a.colors.extend(t.colors);
+        a.back_colors.extend(t.back_colors);
+        a.tri_face.extend(t.tri_face);
+        a.uvs.extend(t.uvs);
+        a.vcolors.extend(t.vcolors);
+        a.any_vcol |= t.any_vcol;
+        a.tri_tex.extend(t.tri_tex.into_iter().map(|i| if i < 0 { -1 } else { global[i as usize] }));
+        a.tri_uv.extend(t.tri_uv);
+        a.any_own_uv |= t.any_own_uv;
+        a.pbr.extend(t.pbr);
+        for (key, n) in runs {
             match a.runs.last_mut() {
                 Some(r) if r.0 == key => r.1 += n,
                 _ => a.runs.push((key, n)),
@@ -510,7 +564,9 @@ pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Va
         None => (root, glam::DMat4::IDENTITY),
     };
     let mirrored = t.determinant() < 0.0;
-    let faces: Vec<FaceRow> = m.faces.iter().map(|(&id, f)| face_row(m, id, f, t, mirrored)).collect();
+    // the rows of the face and edge lists are worked out on every core, in the order of the ids (#31)
+    let face_refs: Vec<(&u32, &crate::model::Face)> = m.faces.iter().collect();
+    let faces: Vec<FaceRow> = crate::par::map(&face_refs, 1024, |&(&id, f)| face_row(m, id, f, t, mirrored));
     // when editing a component, its own faces are pickable one by one
     let (mut edit_pos, mut edit_tri) = (Vec::<f32>::new(), Vec::<u32>::new());
     if ctx.is_some() {
@@ -526,7 +582,8 @@ pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Va
             }
         }
     }
-    let edge_list: Vec<EdgeRow> = m.edges.iter().map(|(&id, e)| edge_row(m, id, e, t)).collect();
+    let edge_refs: Vec<(&u32, &crate::model::Edge)> = m.edges.iter().collect();
+    let edge_list: Vec<EdgeRow> = crate::par::map(&edge_refs, 4096, |&(&id, e)| edge_row(m, id, e, t));
     let mut out = rest_of_scene(root, ctx, m, t, &tris.textures, &fig_tris, &figs, &segs.style_table, too_heavy);
     if !groups.is_empty() {
         out["instanced"] = json!(groups.iter().map(|g| json!({"def": g.def, "count": g.ids.len(), "tris": g.tris.tri_face.len(), "edges": g.segs.edges.len() / 6, "soft": g.segs.soft_edges.len() / 6})).collect::<Vec<_>>());

@@ -9,6 +9,7 @@
 //   node tools/bench/big-models.mjs --models site-10k --no-lod          instanced, but every copy in view draws in full
 //   node tools/bench/big-models.mjs --models scan-2m,sharp-2m --decimate 0.05   the Simplify of #32: 2 M triangles cut to 5%, time, error and scene size before and after (engine only)
 //                                                  add --no-scene for the memory of the cut alone (no scene or file measured)
+//   node tools/bench/big-models.mjs --scaling --models flat-150k,boolean --threads 1,2,4,8   the thread scaling of #31 (see below, and docs/dev/big-models-benchmark.md)
 //   node tools/bench/big-models.mjs --list
 //
 // Needs a release build of the engine:   cargo build --release -p sketchcraft-core --example big_models --bin sketchcraft
@@ -33,6 +34,43 @@ const ALL = ['nested-small', 'house', 'flat-150k', 'nested-1m', 'nested-2m', 'ne
 if (has('--list')) {
   console.log(ALL.join('\n'));
   process.exit(0);
+}
+// #31: --scaling times each heavy operation at 1, 2, 4 ... threads (the engine alone, core/examples/par_bench.rs), the median of
+// --runs runs, and checks the result is the same at every thread count
+//   node tools/bench/big-models.mjs --scaling --models flat-150k,nested-1m,site-10k,scan-2m,sharp-2m,boolean --threads 1,2,4,8 --runs 3
+//   (build first:  cargo build --release -p sketchcraft-core --example par_bench)
+if (has('--scaling')) {
+  const dir = process.env.CARGO_TARGET_DIR ?? path.join(ROOT, 'target');
+  const exe = process.env.BENCH_PAR_EXAMPLE ?? path.join(dir, 'release/examples/par_bench' + (process.platform === 'win32' ? '.exe' : ''));
+  if (!fs.existsSync(exe)) {
+    console.error(`missing ${exe}\nbuild it:  cargo build --release -p sketchcraft-core --example par_bench`);
+    process.exit(2);
+  }
+  const models = opt('--models', 'flat-150k,nested-1m,nested-2m,site-10k,scan-2m,sharp-2m,boolean').split(',');
+  const threads = opt('--threads', '1,2,4,8');
+  const runs = opt('--runs', '3');
+  const ops = has('--ops') ? ['--ops', opt('--ops', '')] : [];
+  const out = [];
+  for (const m of models) {
+    process.stdout.write(`${m} ... `);
+    const r = JSON.parse(execFileSync(exe, [m, '--threads', threads, '--runs', runs, '--seed', String(opt('--seed', 1)), ...ops], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'] }).trim().split('\n').pop());
+    out.push(r);
+    console.log('done');
+  }
+  const ts = threads.split(',');
+  const pad = (x, n) => String(x).padStart(n);
+  console.log(`\n${os.cpus()[0]?.model}, ${os.cpus().length} cores; median of ${runs} runs, ms (speed-up over 1 thread)\n`);
+  console.log(`${'model'.padEnd(12)}${'operation'.padEnd(12)}${ts.map((t) => pad(t + ' thr', 16)).join('')}  same`);
+  for (const r of out) {
+    for (const [op, row] of Object.entries(r.ops)) {
+      const base = row[ts[0]];
+      console.log(`${r.model.padEnd(12)}${op.padEnd(12)}${ts.map((t) => pad(`${row[t]} (${(base / row[t]).toFixed(2)}x)`, 16)).join('')}  ${row.same ? 'yes' : 'NO'}`);
+    }
+  }
+  const file = opt('--json', 'bench-scaling.json');
+  fs.writeFileSync(file, JSON.stringify({ when: new Date().toISOString(), machine: { cpu: os.cpus()[0]?.model, cores: os.cpus().length, os: `${os.type()} ${os.release()} ${os.arch()}` }, threads: ts.map(Number), runs: Number(runs), results: out }, null, 2) + '\n');
+  console.log(`\n${file} written`);
+  process.exit(out.every((r) => Object.values(r.ops).every((o) => o.same)) ? 0 : 1);
 }
 const MODELS = opt('--models', 'house,flat-150k,nested-1m,nested-2m,nested-8m').split(',');
 const RUNS = Number(opt('--runs', 3));

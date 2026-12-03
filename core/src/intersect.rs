@@ -186,73 +186,88 @@ impl Model {
         // within the selection each pair is done once: where a face sits in the selection
         let rank: std::collections::HashMap<usize, usize> = mine.iter().enumerate().map(|(r, &i)| (i, r)).collect();
         let grid = Grid::new(&boxes, &others);
-        let mut stamp = vec![usize::MAX; others.len()];
-        // (face to draw into, its context, segment)
-        let mut lines: Vec<(Option<Id>, (DVec3, DVec3))> = Vec::new();
-        let mut cand: Vec<u32> = Vec::new();
-        for (r, &ai) in mine.iter().enumerate() {
-            let a = &all[ai];
-            // the candidates: what shares a grid cell with this face's box (and the big ones), by box overlap
-            cand.clear();
-            let mut take = |k: u32, cand: &mut Vec<u32>| {
-                if stamp[k as usize] != r {
-                    stamp[k as usize] = r;
-                    if boxes_meet(&boxes[ai], &boxes[others[k as usize]]) {
-                        cand.push(k);
+        // Each picked face is tested against the faces near it (the grid) on any core, in chunks of the selection; every chunk
+        // returns its lines in the order a single thread would find them, and they are joined in chunk order (#31). Nothing
+        // here changes the model: the lines are drawn below, one after another.
+        let this = &*self;
+        let chunks: Vec<Vec<(Option<Id>, (DVec3, DVec3))>> = crate::par::map_chunks(&mine, 64, |first, picked_here| {
+            let mut stamp = vec![usize::MAX; others.len()];
+            let mut lines: Vec<(Option<Id>, (DVec3, DVec3))> = Vec::new();
+            let mut cand: Vec<u32> = Vec::new();
+            for (off, &ai) in picked_here.iter().enumerate() {
+                let r = first + off;
+                let a = &all[ai];
+                // the candidates: what shares a grid cell with this face's box (and the big ones), by box overlap
+                cand.clear();
+                let mut take = |k: u32, cand: &mut Vec<u32>| {
+                    if stamp[k as usize] != r {
+                        stamp[k as usize] = r;
+                        if boxes_meet(&boxes[ai], &boxes[others[k as usize]]) {
+                            cand.push(k);
+                        }
                     }
-                }
-            };
-            match grid.range(&boxes[ai]) {
-                Some((lo, hi)) => {
-                    for x in lo.0..=hi.0 {
-                        for y in lo.1..=hi.1 {
-                            for z in lo.2..=hi.2 {
-                                if let Some(c) = grid.cells.get(&(x, y, z)) {
-                                    for &k in c {
-                                        take(k, &mut cand);
+                };
+                match grid.range(&boxes[ai]) {
+                    Some((lo, hi)) => {
+                        for x in lo.0..=hi.0 {
+                            for y in lo.1..=hi.1 {
+                                for z in lo.2..=hi.2 {
+                                    if let Some(c) = grid.cells.get(&(x, y, z)) {
+                                        for &k in c {
+                                            take(k, &mut cand);
+                                        }
                                     }
                                 }
                             }
                         }
+                        for &k in &grid.big {
+                            take(k, &mut cand);
+                        }
                     }
-                    for &k in &grid.big {
-                        take(k, &mut cand);
-                    }
-                }
-                None => {
-                    for k in 0..others.len() as u32 {
-                        take(k, &mut cand);
-                    }
-                }
-            }
-            cand.sort_unstable();
-            for &k in &cand {
-                crate::deadline::poll();
-                self.check_deadline()?;
-                let bi = others[k as usize];
-                let b = &all[bi];
-                if ai == bi || (a.owner == b.owner && a.face.is_none() && b.face.is_none()) {
-                    continue; // same face, or both inside the same component
-                }
-                if !with_model && rank.get(&bi).is_some_and(|&j| j < r) {
-                    continue;
-                }
-                let segs = face_crossing(a, b);
-                if segs.is_empty() {
-                    continue;
-                }
-                for f in [a, b] {
-                    // only geometry we can edit: loose faces and faces in groups
-                    if let Some(fid) = f.face {
-                        let ctx = self.faces.get(&fid).and_then(|x| x.group);
-                        for s in &segs {
-                            lines.push((ctx, *s));
+                    None => {
+                        for k in 0..others.len() as u32 {
+                            take(k, &mut cand);
                         }
                     }
                 }
-                if lines.len() > MAX_LINES {
-                    bail!("those faces cross in more than {MAX_LINES} places, which is too many to draw at once: pick fewer faces");
+                cand.sort_unstable();
+                for &k in &cand {
+                    crate::deadline::poll();
+                    let bi = others[k as usize];
+                    let b = &all[bi];
+                    if ai == bi || (a.owner == b.owner && a.face.is_none() && b.face.is_none()) {
+                        continue; // same face, or both inside the same component
+                    }
+                    if !with_model && rank.get(&bi).is_some_and(|&j| j < r) {
+                        continue;
+                    }
+                    let segs = face_crossing(a, b);
+                    if segs.is_empty() {
+                        continue;
+                    }
+                    for f in [a, b] {
+                        // only geometry we can edit: loose faces and faces in groups
+                        if let Some(fid) = f.face {
+                            let ctx = this.faces.get(&fid).and_then(|x| x.group);
+                            for s in &segs {
+                                lines.push((ctx, *s));
+                            }
+                        }
+                    }
+                    if lines.len() > MAX_LINES {
+                        // this chunk alone is too many, so the whole is: the join below says so
+                        return lines;
+                    }
                 }
+            }
+            lines
+        });
+        self.check_deadline()?;
+        let mut lines: Vec<(Option<Id>, (DVec3, DVec3))> = Vec::new();
+        for c in chunks {
+            lines.extend(c);
+            if lines.len() > MAX_LINES {
+                bail!("those faces cross in more than {MAX_LINES} places, which is too many to draw at once: pick fewer faces");
             }
         }
         let prev = self.active_group;
