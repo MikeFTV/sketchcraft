@@ -146,6 +146,14 @@ fn scene(state: tauri::State<App>) -> Value {
     guarded(|| live.scene(), |_| serde_json::json!({"ok": false}))
 }
 
+/// The scene for the viewport as bytes (arrives in the page as an ArrayBuffer): the big arrays as binary numbers
+/// instead of JSON text, which is much faster to build, send and read (#332). `scene` above stays for the JSON.
+#[tauri::command(async)]
+fn scene_bin(state: tauri::State<App>) -> tauri::ipc::Response {
+    let live = engine(&state);
+    tauri::ipc::Response::new(guarded(|| live.scene_binary(), |_| sketchcraft::scene::Bulk::default().encode(serde_json::json!({"ok": false}))))
+}
+
 #[tauri::command(async)]
 fn sync(state: tauri::State<App>) -> bool {
     let mut live = engine(&state);
@@ -498,7 +506,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, export_uri::export_stage, export_uri::export_discard, export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, export_uri::export_stage, export_uri::export_discard, export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {

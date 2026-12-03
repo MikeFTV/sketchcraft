@@ -27,6 +27,7 @@ export class WasmEngine {
     sc_free: (p: number, n: number) => void;
     sc_exec: (p: number, n: number) => bigint;
     sc_scene: () => bigint;
+    sc_scene_bin: () => bigint;
     sc_version: () => bigint;
     _initialize?: () => void;
   };
@@ -109,6 +110,24 @@ export class WasmEngine {
       return this.read(this.x.sc_scene());
     } catch {
       return { faces: [], edges: [], error: "SketchCraft couldn't draw this model." };
+    }
+  }
+
+  /** what the view draws, as bytes (see `decodeScene` in engine.ts); copied out of the module's memory so it can be handed to the page */
+  sceneBytes(): ArrayBuffer {
+    try {
+      const v = BigInt.asUintN(64, this.x.sc_scene_bin());
+      const p = Number(v >> 32n), n = Number(v & 0xffffffffn);
+      const out = new Uint8Array(this.x.memory.buffer, p, n).slice().buffer;
+      this.x.sc_free(p, n);
+      return out;
+    } catch {
+      const enc = new TextEncoder().encode(JSON.stringify({ scene: { faces: [], edges: [], error: "SketchCraft couldn't draw this model." }, arrays: [] }));
+      const out = new Uint8Array(8 + enc.length);
+      out.set([0x53, 0x43, 0x4e, 0x31]);
+      new DataView(out.buffer).setUint32(4, enc.length, true);
+      out.set(enc, 8);
+      return out.buffer;
     }
   }
 

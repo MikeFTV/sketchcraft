@@ -156,6 +156,13 @@ async function bridgeStage(name, file) {
   r.node_parse_ms = Math.round(performance.now() - t);
   r.too_heavy = scene.tooHeavy ?? null;
   r.scene_triangles = (scene.positions?.length ?? 0) / 9;
+  // the same scene the way the page asks for it now (#332): /scene.bin, the big arrays as binary numbers
+  t = performance.now();
+  const bres = await fetch(BR + '/scene.bin', { headers: HDR });
+  r.bridge_bin_first_byte_ms = Math.round(performance.now() - t);
+  const bbuf = await bres.arrayBuffer();
+  r.bridge_bin_download_ms = Math.round(performance.now() - t) - r.bridge_bin_first_byte_ms;
+  r.bridge_bin_bytes = bbuf.byteLength;
   return r;
 }
 
@@ -189,6 +196,13 @@ async function browserStage(expectTris) {
     const errors = [];
     p.on('pageerror', (e) => errors.push(String(e.message).split('\n')[0]));
     p.on('console', (m) => m.type() === 'error' && errors.push(m.text().split('\n')[0]));
+    // how many times the page asks for the scene, and how many commands it sends (a busy bridge answers one thing at a time)
+    const asked = { scene: 0, exec: 0, log: [] };
+    p.on('request', (rq) => {
+      const u = rq.url();
+      if (/\/scene(\.bin)?$/.test(u)) (asked.scene++, asked.log.push(['scene', Math.round(performance.now() - t0)]));
+      else if (/\/exec/.test(u)) (asked.exec++, asked.log.push(['exec', Math.round(performance.now() - t0), rq.postData()?.slice(0, 40)]));
+    });
     const t0 = performance.now();
     await p.goto(PG, { waitUntil: 'commit' });
     try {
@@ -205,7 +219,8 @@ async function browserStage(expectTris) {
     await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').click();
     await p.getByRole('menu', { name: 'File', exact: true }).waitFor({ timeout: 60_000 });
     const menu = Math.round(performance.now() - t1);
-    return { browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
+    if (process.env.BENCH_DEBUG) console.log(JSON.stringify(asked));
+    return { browser_scene_requests: asked.scene, browser_exec_requests: asked.exec, browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
   } finally {
     await b.close();
   }
@@ -260,6 +275,11 @@ const cols = [
   ['bridge 1st byte ms', 'bridge_scene_first_byte_ms', (v) => v],
   ['bridge download ms', 'bridge_scene_download_ms', (v) => v],
   ['page parse ms', 'node_parse_ms', (v) => v],
+  ['bin build ms', 'scene_bin_ms', (v) => v],
+  ['bin MB', 'scene_bin_bytes', (v) => (v / 1048576).toFixed(1)],
+  ['bridge bin 1st byte ms', 'bridge_bin_first_byte_ms', (v) => v],
+  ['bridge bin download ms', 'bridge_bin_download_ms', (v) => v],
+  ['scene ready ms', 'browser_scene_ready_ms', (v) => v],
   ['1st frame ms', 'browser_first_frame_ms', (v) => v],
   ['longest stall ms', 'browser_longest_stall_ms', (v) => v],
   ['menu ms', 'browser_menu_ms', (v) => v],

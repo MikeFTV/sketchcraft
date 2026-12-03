@@ -1,5 +1,5 @@
 // The worker that holds SketchCraft's WebAssembly engine on the /try page (wasmengine.ts), so long commands (a render,
-// a big import) don't freeze the page. Messages: {id, op: "exec" | "scene" | "version", cmd?, as?, plugin?} in,
+// a big import) don't freeze the page. Messages: {id, op: "exec" | "scene" | "scene_bin" | "version", cmd?, as?, plugin?} in,
 // {id, result} or {id, error} out; files a save or an export wrote ride along with an exec's result.
 import { WasmEngine } from "./wasmengine.ts";
 
@@ -20,13 +20,17 @@ const load = () =>
     return WasmEngine.create(module, (line) => console.debug("[engine]", line));
   })());
 
-self.onmessage = async (ev: MessageEvent<{ id: number; op: "exec" | "scene" | "version"; cmd?: Record<string, unknown>; as?: "ui" | "plugin"; plugin?: string | null }>) => {
+self.onmessage = async (ev: MessageEvent<{ id: number; op: "exec" | "scene" | "scene_bin" | "version"; cmd?: Record<string, unknown>; as?: "ui" | "plugin"; plugin?: string | null }>) => {
   const { id, op } = ev.data;
   try {
     const e = await load();
     if (op === "exec") {
       const r = await e.exec(ev.data.cmd ?? {}, ev.data.as ?? "ui", ev.data.plugin ?? null);
       self.postMessage({ id, result: r }, (r.files ?? []).map((f) => f.data.buffer as ArrayBuffer));
+    } else if (op === "scene_bin") {
+      // handed over, not copied
+      const bytes = e.sceneBytes();
+      self.postMessage({ id, result: bytes }, [bytes]);
     } else if (op === "scene") self.postMessage({ id, result: e.scene() });
     else self.postMessage({ id, result: e.version() });
   } catch (err) {

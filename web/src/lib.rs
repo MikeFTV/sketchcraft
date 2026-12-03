@@ -85,6 +85,17 @@ pub extern "C" fn sc_scene() -> u64 {
     answer(&with_live(|l| l.scene()))
 }
 
+/// What the view draws, as bytes: the big arrays as binary numbers (`sketchcraft::scene::Bulk::encode`), read and freed
+/// like an answer (the page copies it out of the module's memory).
+#[no_mangle]
+pub extern "C" fn sc_scene_bin() -> u64 {
+    let mut b = with_live(|l| l.scene_binary());
+    b.shrink_to_fit();
+    let (p, n) = (b.as_mut_ptr() as u64, b.len() as u64);
+    std::mem::forget(b);
+    (p << 32) | n
+}
+
 /// The version of the engine.
 #[no_mangle]
 pub extern "C" fn sc_version() -> u64 {

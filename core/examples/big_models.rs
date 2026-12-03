@@ -97,6 +97,12 @@ fn main() {
     let text = scene.to_string();
     out["scene_json_ms"] = json!(ms(t));
     out["scene_json_bytes"] = json!(text.len());
+    // the same scene as the page now gets it (#332): the big arrays as binary numbers, no JSON for them
+    let t = Instant::now();
+    let bin = live.scene_binary();
+    out["scene_bin_ms"] = json!(ms(t));
+    out["scene_bin_bytes"] = json!(bin.len());
+    drop(bin);
     // what the browser does with it first
     let t = Instant::now();
     let back: Value = serde_json::from_str(&text).unwrap();

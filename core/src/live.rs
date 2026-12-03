@@ -1473,15 +1473,29 @@ impl Live {
         ));
     }
 
+    /// The scene as one JSON value (tests, MCP, the `/scene` route).
     pub fn scene(&self) -> Value {
+        let (mut s, bulk) = self.scene_parts();
+        bulk.into_json(&mut s);
+        s
+    }
+
+    /// The scene for the viewport as bytes: the big arrays as binary numbers, not JSON (`scene::Bulk::encode`, #332).
+    pub fn scene_binary(&self) -> Vec<u8> {
+        let (s, bulk) = self.scene_parts();
+        bulk.encode(s)
+    }
+
+    /// The scene without its big arrays, and the arrays.
+    fn scene_parts(&self) -> (Value, crate::scene::Bulk) {
         // a model that is damaged in some way nobody thought of must not take the bridge or the app down on every poll
         // laid out, the view draws the laid-out copy of the model as it is now, and says which parts it shows
         let laid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.engine.laid_out_view())).ok().flatten();
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &laid {
-            Some(v) => crate::scene::build(&v.model, None),
-            None => crate::scene::build(&self.engine.model, self.engine.ctx),
+            Some(v) => crate::scene::build_parts(&v.model, None),
+            None => crate::scene::build_parts(&self.engine.model, self.engine.ctx),
         }));
-        let mut s = built.unwrap_or_else(|_| json!({"faces": [], "edges": [], "error": "SketchCraft couldn't draw this model (it holds something inconsistent). Restore from a backup (File > Restore from backup...) or open another file."}));
+        let (mut s, bulk) = built.unwrap_or_else(|_| (json!({"faces": [], "edges": [], "error": "SketchCraft couldn't draw this model (it holds something inconsistent). Restore from a backup (File > Restore from backup...) or open another file."}), Default::default()));
         s["doc"] = json!(self.doc);
         s["laid_out"] = laid.as_ref().map_or(Value::Null, crate::parts_layout::summary);
         s["read_only"] = json!(self.engine.read_only.as_ref().map(|r| r.reasons.clone()));
@@ -1500,7 +1514,7 @@ impl Live {
                 }
             }
         }
-        s
+        (s, bulk)
     }
 
     // ---- Restore from backup -------------------------------------------------------------

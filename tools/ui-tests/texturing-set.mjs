@@ -106,13 +106,13 @@ await section.scrollIntoViewIfNeeded();
 await wait(2500); // thumbnails arrive one at a time
 check((await section.locator('img.thumb').count()) === 6, 'every tile has a thumbnail picture');
 
-await p.locator('.lib-search').fill('ball');
+await p.locator('.lib-search[placeholder="Search components"]').fill('ball');
 await wait(300);
 check((await section.locator('.tile.comp').count()) === 1, 'searching "ball" leaves one tile');
-await p.locator('.lib-search').fill('texturing');
+await p.locator('.lib-search[placeholder="Search components"]').fill('texturing');
 await wait(300);
 check((await section.locator('.tile.comp').count()) === 6, 'searching the collection name shows all six');
-await p.locator('.lib-search').fill('');
+await p.locator('.lib-search[placeholder="Search components"]').fill('');
 await wait(300);
 
 // ---- place each one -----------------------------------------------------------------------------------------------

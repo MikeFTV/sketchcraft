@@ -6,11 +6,21 @@ import { selectMarquee } from "../src/viewport/marquee";
 const rect = { left: -0.2, right: 0.2, bottom: -0.2, top: 0.2 };
 const ortho = new Matrix4();
 type MarqueeScene = Parameters<typeof selectMarquee>[0];
-const scene = (geometry: Partial<MarqueeScene>): MarqueeScene => ({
-  groups: [], instances: [], faces: [], edgeList: [], edges: [], edgeIds: [],
-  positions: [], triFace: [], editPositions: [], editTriFace: [], editing: null, activeGroup: null, tags: {},
-  ...geometry,
-});
+// the scene's big lists are typed arrays (they come as bytes); the tests write them as plain lists
+const F32 = ["edges", "positions", "editPositions"] as const;
+const U32 = ["edgeIds", "triFace", "editTriFace"] as const;
+type Lists = (typeof F32)[number] | (typeof U32)[number];
+const scene = (geometry: Partial<Omit<MarqueeScene, Lists>> & Partial<Record<Lists, number[]>>): MarqueeScene => {
+  const out: Record<string, unknown> = {
+    groups: [], instances: [], faces: [], edgeList: [], edges: new Float32Array(), edgeIds: new Uint32Array(),
+    positions: new Float32Array(), triFace: new Uint32Array(), editPositions: new Float32Array(), editTriFace: new Uint32Array(),
+    editing: null, activeGroup: null, tags: {},
+    ...geometry,
+  };
+  for (const k of F32) if (Array.isArray(out[k])) out[k] = new Float32Array(out[k] as number[]);
+  for (const k of U32) if (Array.isArray(out[k])) out[k] = new Uint32Array(out[k] as number[]);
+  return out as unknown as MarqueeScene;
+};
 const face = (id: number, group: number | null = null): FaceInfo => ({
   id, group, hidden: false, normal: [0, 0, 1], outer: [], area: 1, material: null,
 });
