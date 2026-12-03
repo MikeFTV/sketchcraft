@@ -35,6 +35,7 @@ const RUNS = Number(opt('--runs', 3));
 const SEED = Number(opt('--seed', 1));
 const JSON_OUT = opt('--json', 'bench-big-models.json');
 const BROWSER = !has('--no-browser');
+// --no-delta: the page asks for the whole scene after every edit (what it did before #34)
 const RSS_CAP_MB = Number(opt('--rss-mb', process.env.BENCH_RSS_MB ?? 5000));
 const BRIDGE_PORT = Number(process.env.BENCH_BRIDGE_PORT ?? 5185);
 const PAGE_PORT = Number(process.env.BENCH_PAGE_PORT ?? 8092);
@@ -163,7 +164,52 @@ async function bridgeStage(name, file) {
   const bbuf = await bres.arrayBuffer();
   r.bridge_bin_download_ms = Math.round(performance.now() - t) - r.bridge_bin_first_byte_ms;
   r.bridge_bin_bytes = bbuf.byteLength;
+  // a small edit, and the scene after it as a delta (#34): the engine's own time for the command, then for the delta's
+  // first byte and download (no page, so no software GL or React in these)
+  const head = (b) => JSON.parse(Buffer.from(b, 8, new DataView(b).getUint32(4, true)).toString('utf8')).scene;
+  let seq = head(bbuf).srev;
+  const list = JSON.parse(Buffer.from(await (await fetch(BR + '/scene', { headers: HDR })).arrayBuffer()).toString('utf8'));
+  for (const [name, cmd] of [
+    ['move', list.instances.length ? { cmd: 'move', ids: [list.instances[0].id], by: [0.05, 0, 0] } : { cmd: 'move', ids: [list.faces[0].id], by: [0, 0, 0.05] }],
+    ['rect', { cmd: 'rect', from: [5000, 5000, 0], to: [5001, 5001, 0] }],
+  ]) {
+    const exec = [];
+    const first = [];
+    const down = [];
+    let bytes = 0;
+    let isDelta = true;
+    for (let i = 0; i < 3; i++) {
+      t = performance.now();
+      await post(i === 0 ? cmd : { ...cmd, ...(cmd.cmd === 'rect' ? { from: [5000 + i * 3, 5000, 0], to: [5001 + i * 3, 5001, 0] } : {}) });
+      exec.push(performance.now() - t);
+      t = performance.now();
+      const res = await fetch(BR + `/scene.bin?since=${seq}`, { headers: HDR });
+      first.push(performance.now() - t);
+      const buf = await res.arrayBuffer();
+      down.push(performance.now() - t - first.at(-1));
+      bytes = buf.byteLength;
+      const sc = head(buf);
+      isDelta &&= !!sc.delta;
+      seq = sc.srev;
+    }
+    r[`bridge_edit_${name}_exec_ms`] = Math.round(best(exec));
+    r[`bridge_edit_${name}_delta_first_byte_ms`] = Math.round(best(first));
+    r[`bridge_edit_${name}_delta_download_ms`] = Math.round(best(down));
+    r[`bridge_edit_${name}_delta_bytes`] = bytes;
+    r[`bridge_edit_${name}_is_delta`] = isDelta;
+  }
+  // the page then starts from the model as it was
+  await post({ cmd: 'open', path: file });
   return r;
+}
+
+/** a click on the File menu after the edits: does the app still answer (#457) */
+async function menuAfter(p) {
+  await p.keyboard.press('Escape').catch(() => {});
+  const t = performance.now();
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').click();
+  await p.getByRole('menu', { name: 'File', exact: true }).waitFor({ timeout: 60_000 }).catch(() => {});
+  return { browser_menu_after_edit_ms: Math.round(performance.now() - t) };
 }
 
 /** The page: load it on the model, and time the first frame that draws all of it, the longest stall of the page's thread, and a menu click after. */
@@ -172,9 +218,10 @@ async function browserStage(expectTris) {
   const b = await launch();
   try {
     const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1500, height: 950 } });
-    await ctx.addInitScript((want) => {
+    await ctx.addInitScript(([want, nd]) => {
       localStorage.setItem('sketchcraft.help', 'off');
       localStorage.setItem('sketchcraft.lessonsDone', '[]');
+      if (nd) localStorage.setItem('sketchcraft.noDelta', '1');
       const w = window;
       w.__bench = { longest: 0, sum: 0, sceneAt: null, frameAt: null, want };
       try {
@@ -191,7 +238,7 @@ async function browserStage(expectTris) {
         if (w.__bench.frameAt == null) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
-    }, expectTris);
+    }, [expectTris, has('--no-delta')]);
     const p = await ctx.newPage();
     const errors = [];
     p.on('pageerror', (e) => errors.push(String(e.message).split('\n')[0]));
@@ -220,7 +267,71 @@ async function browserStage(expectTris) {
     await p.getByRole('menu', { name: 'File', exact: true }).waitFor({ timeout: 60_000 });
     const menu = Math.round(performance.now() - t1);
     if (process.env.BENCH_DEBUG) console.log(JSON.stringify(asked));
-    return { browser_scene_requests: asked.scene, browser_exec_requests: asked.exec, browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
+    // one small edit, from the command to the first frame that shows it (#34): a placement (or, in a model with none, a face)
+    // moved, and a new rect drawn; three of each, the best. `bytes`: what the page was sent for the scene after the edit.
+    const edits = {};
+    const stages = {};
+    for (const [name, make] of [
+      ['move', (sc, i) => (sc.instances.length ? { cmd: 'move', ids: [sc.instances[i % sc.instances.length].id], by: [0.05, 0, 0] } : { cmd: 'move', ids: [sc.faces[i].id], by: [0, 0, 0.05] })],
+      ['rect', (_sc, i) => ({ cmd: 'rect', from: [5000 + i * 3, 5000, 0], to: [5001 + i * 3, 5001, 0] })],
+    ]) {
+      const times = [];
+      let bytes = null;
+      let delta = null;
+      for (let i = 0; i < 3; i++) {
+        const prof = process.env.BENCH_PROFILE && name === 'move' && i === 1 ? await p.context().newCDPSession(p) : null;
+        if (prof) (await prof.send('Profiler.enable'), await prof.send('Profiler.setSamplingInterval', { interval: 1000 }), await prof.send('Profiler.start'));
+        const r = await p.evaluate(async ([maker, n]) => {
+          const raf = () => new Promise((res) => requestAnimationFrame(res));
+          const L = window.__sketchcraftLive;
+          const F = window.__sketchcraftFrames;
+          const sc0 = L.current.scene;
+          const cmd = new Function('sc', 'i', 'return (' + maker + ')(sc, i)')(sc0, n);
+          const srev0 = sc0.srev;
+          const t0 = performance.now();
+          await window.__sketchcraftRun(cmd);
+          const tCmd = performance.now() - t0;
+          const limit = performance.now() + 60000;
+          while (L.current.scene.srev === srev0 && performance.now() < limit) await raf();
+          const tSeen = performance.now() - t0;
+          const patched = !!L.current.scene.patch;
+          const d0 = F.drawn;
+          while (F.drawn <= d0 && performance.now() < limit) await raf();
+          // (the edit's own stages, and one frame drawn by hand: software GL has no GPU, so a frame of a big model is seconds here)
+          const T = window.__sketchcraftView.current;
+          const g = T.renderer.getContext();
+          const tf = performance.now();
+          T.renderer.render(T.world, T.camera);
+          g.finish();
+          return { ms: performance.now() - t0, cmd: tCmd, seen: tSeen, patched, exec: window.__execMs, ...window.__sceneTimes, view: window.__viewTimes, frameMs: performance.now() - tf };
+        }, [make.toString(), i]);
+        if (prof) {
+          const { profile } = await prof.send('Profiler.stop');
+          const self = new Map();
+          const dt = profile.timeDeltas;
+          const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+          profile.samples.forEach((id, k) => {
+            const f = byId.get(id).callFrame;
+            const key = `${f.functionName || '(anon)'} ${f.url.split('/').slice(-2).join('/')}:${f.lineNumber}`;
+            self.set(key, (self.get(key) ?? 0) + (dt[k] ?? 0) / 1000);
+          });
+          console.log([...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${Math.round(v)} ms  ${k}`).join('\n'));
+        }
+        if (process.env.BENCH_DEBUG) console.log(name, JSON.stringify(r));
+        times.push(r.ms);
+        (stages[name] ??= []).push(r);
+        delta = r.patched;
+        await wait(300);
+      }
+      edits[name] = Math.round(best(times));
+      edits[name + '_delta'] = delta;
+    }
+    // the stages without the frame: the engine's command, the scene's fetch and read, the viewport's patch or build
+    const stage = (n) => {
+      const r = stages[n].slice(1).sort((a, b) => a.exec + a.fetchMs + a.decodeMs + a.view.ms - (b.exec + b.fetchMs + b.decodeMs + b.view.ms))[0];
+      return Math.round(r.exec + r.fetchMs + r.decodeMs + r.view.ms);
+    };
+    return { browser_edit_move_noframe_ms: stage('move'), browser_edit_rect_noframe_ms: stage('rect'), browser_frame_ms: Math.round(best(stages.move.map((r) => r.frameMs))), browser_edit_stages: { move: stages.move.at(-1), rect: stages.rect.at(-1) }, browser_edit_move_ms: edits.move, browser_edit_rect_ms: edits.rect, browser_edit_delta: edits.move_delta && edits.rect_delta, ...(await menuAfter(p)), browser_scene_requests: asked.scene, browser_exec_requests: asked.exec, browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
   } finally {
     await b.close();
   }
@@ -279,10 +390,22 @@ const cols = [
   ['bin MB', 'scene_bin_bytes', (v) => (v / 1048576).toFixed(1)],
   ['bridge bin 1st byte ms', 'bridge_bin_first_byte_ms', (v) => v],
   ['bridge bin download ms', 'bridge_bin_download_ms', (v) => v],
+  ['edit exec ms', 'bridge_edit_move_exec_ms', (v) => v],
+  ['move delta 1st byte ms', 'bridge_edit_move_delta_first_byte_ms', (v) => v],
+  ['move delta KB', 'bridge_edit_move_delta_bytes', (v) => Math.round(v / 1024)],
+  ['rect exec ms', 'bridge_edit_rect_exec_ms', (v) => v],
+  ['rect delta 1st byte ms', 'bridge_edit_rect_delta_first_byte_ms', (v) => v],
   ['scene ready ms', 'browser_scene_ready_ms', (v) => v],
   ['1st frame ms', 'browser_first_frame_ms', (v) => v],
   ['longest stall ms', 'browser_longest_stall_ms', (v) => v],
   ['menu ms', 'browser_menu_ms', (v) => v],
+  ['edit move ms', 'browser_edit_move_ms', (v) => v],
+  ['edit rect ms', 'browser_edit_rect_ms', (v) => v],
+  ['move no frame ms', 'browser_edit_move_noframe_ms', (v) => v],
+  ['rect no frame ms', 'browser_edit_rect_noframe_ms', (v) => v],
+  ['frame ms', 'browser_frame_ms', (v) => v],
+  ['edit as delta', 'browser_edit_delta', (v) => (v ? 'yes' : 'no')],
+  ['menu after edit ms', 'browser_menu_after_edit_ms', (v) => v],
 ];
 const rows = results.map((r) => cols.map(([, k, f]) => (r[k] == null ? (k === 'model' ? r.model : '-') : String(f(r[k])))));
 const widths = cols.map(([h], i) => Math.max(h.length, ...rows.map((r) => r[i].length)));

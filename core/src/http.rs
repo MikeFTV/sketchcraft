@@ -202,7 +202,8 @@ pub fn serve_with(mut live: Live, opts: Options) -> anyhow::Result<()> {
             // reads are guarded like commands: a bug on a damaged model answers with an error, not a dead bridge
             (Method::Get, "/scene") => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| live.scene())).unwrap_or_else(|_| json!({"ok": false, "error": "SketchCraft couldn't draw this model."})),
             (Method::Get, "/scene.bin") => {
-                binary = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| live.scene_binary())).unwrap_or_else(|_| crate::scene::Bulk::default().encode(json!({"ok": false, "error": "SketchCraft couldn't draw this model."}))));
+                let since: Option<u64> = query.split('&').find_map(|q| q.strip_prefix("since=")).and_then(|v| v.parse().ok());
+                binary = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| live.scene_binary_since(since))).unwrap_or_else(|_| crate::scene::Bulk::default().encode(json!({"ok": false, "error": "SketchCraft couldn't draw this model."}))));
                 Value::Null
             }
             (Method::Get, "/sync") => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| live.sync())).map(|b| json!(b)).unwrap_or_else(|_| json!(false)),

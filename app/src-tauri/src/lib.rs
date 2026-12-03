@@ -149,9 +149,9 @@ fn scene(state: tauri::State<App>) -> Value {
 /// The scene for the viewport as bytes (arrives in the page as an ArrayBuffer): the big arrays as binary numbers
 /// instead of JSON text, which is much faster to build, send and read (#332). `scene` above stays for the JSON.
 #[tauri::command(async)]
-fn scene_bin(state: tauri::State<App>) -> tauri::ipc::Response {
+fn scene_bin(state: tauri::State<App>, since: Option<u64>) -> tauri::ipc::Response {
     let live = engine(&state);
-    tauri::ipc::Response::new(guarded(|| live.scene_binary(), |_| sketchcraft::scene::Bulk::default().encode(serde_json::json!({"ok": false}))))
+    tauri::ipc::Response::new(guarded(|| live.scene_binary_since(since), |_| sketchcraft::scene::Bulk::default().encode(serde_json::json!({"ok": false}))))
 }
 
 #[tauri::command(async)]

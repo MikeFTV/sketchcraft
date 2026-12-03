@@ -20,7 +20,7 @@ const load = () =>
     return WasmEngine.create(module, (line) => console.debug("[engine]", line));
   })());
 
-self.onmessage = async (ev: MessageEvent<{ id: number; op: "exec" | "scene" | "scene_bin" | "version"; cmd?: Record<string, unknown>; as?: "ui" | "plugin"; plugin?: string | null }>) => {
+self.onmessage = async (ev: MessageEvent<{ id: number; op: "exec" | "scene" | "scene_bin" | "version"; since?: number; cmd?: Record<string, unknown>; as?: "ui" | "plugin"; plugin?: string | null }>) => {
   const { id, op } = ev.data;
   try {
     const e = await load();
@@ -29,7 +29,7 @@ self.onmessage = async (ev: MessageEvent<{ id: number; op: "exec" | "scene" | "s
       self.postMessage({ id, result: r }, (r.files ?? []).map((f) => f.data.buffer as ArrayBuffer));
     } else if (op === "scene_bin") {
       // handed over, not copied
-      const bytes = e.sceneBytes();
+      const bytes = e.sceneBytes(ev.data.since ?? 0);
       self.postMessage({ id, result: bytes }, [bytes]);
     } else if (op === "scene") self.postMessage({ id, result: e.scene() });
     else self.postMessage({ id, result: e.version() });

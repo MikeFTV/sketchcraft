@@ -3,6 +3,7 @@
 //
 // Inside the desktop app this calls Tauri; in a plain browser it talks to
 // `sketchcraft bridge` on 127.0.0.1:5175.
+import { spliceList, type Ops } from "./scenedelta";
 import { invoke } from "@tauri-apps/api/core";
 import type { HatchUseInfo } from "./hatchswatch";
 import { settleSaves } from "./androidsave";
@@ -169,7 +170,26 @@ export interface LaidOut {
   loose_faces: number;
 }
 
+/**
+ * How a scene differs from the one the page held before it (#34): what the engine sent as a delta, already put into
+ * the scene's lists. The viewport can change its own copy of the geometry in the same places instead of building it all
+ * again. Every op is `[at, remove, insert]` in triangles (or segments), done in order on the list as the ops before it left it.
+ */
+export interface ScenePatch {
+  /** `srev` of the scene this one follows */
+  baseRev: number;
+  tris: [number, number, number][];
+  edges: [number, number, number][];
+  soft: [number, number, number][];
+  /** the data the ops put in, the same lists as the scene's (triangles and segments of every insert, in order) */
+  added: { positions: Float32Array; colors: Float32Array; backColors: Float32Array; pbr: Float32Array; triFace: Uint32Array; edges: Float32Array; softEdges: Float32Array };
+}
+
 export interface Scene {
+  /** which scene this is, for the engine to send only what changed since (see `loadScene`) */
+  srev?: number;
+  /** set when this scene came as a delta from the one before it */
+  patch?: ScenePatch;
   /** the parts are laid out flat to look at; null or absent: the model as it is */
   laid_out?: LaidOut | null;
   /** who made the step Undo would take back / Redo would do again: "you", "plugin “X”", "an agent" */
@@ -376,7 +396,7 @@ export const execPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
  * over the same buffer: no copying, and no parsing of millions of numbers as text. The model's faces and edges
  * (`faces`, `edgeList`) come as columns (see `Bulk::encode`) and are made into the same lists of objects the JSON holds.
  */
-export function decodeScene(buf: ArrayBuffer): Scene {
+export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   const dv = new DataView(buf);
   if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x53434e31) throw new Error("the engine's scene is not in a form this page knows");
   const hlen = dv.getUint32(4, true);
@@ -414,21 +434,86 @@ export function decodeScene(buf: ArrayBuffer): Scene {
   }
   for (const [i, d] of head.drafts) edgeList[i].draft = d;
   scene.edgeList = edgeList;
+  if (scene.delta) return applyDelta(prev, scene);
   return scene as unknown as Scene;
 }
-/** the scene as bytes, from the desktop app, the dev bridge or the engine in the page's worker (the JSON `scene` stays for tests, MCP and the command line) */
-async function sceneBytes(): Promise<ArrayBuffer> {
-  if (inTauri) return inOrder(() => invoke<ArrayBuffer>("scene_bin"));
-  if (inWasm) return ask<ArrayBuffer>({ op: "scene_bin" });
+
+type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array;
+/** the faces or edges of `prev` less the ones with ids in `remove`, with `rows` (sorted by id) put in where they belong */
+function mergeRows<T extends { id: number }>(prev: T[], remove: Set<number>, rows: T[]): T[] {
+  if (!remove.size && !rows.length) return prev;
+  const out: T[] = [];
+  let r = 0;
+  for (const x of prev) {
+    if (remove.has(x.id)) continue;
+    while (r < rows.length && rows[r].id < x.id) out.push(rows[r++]);
+    out.push(x);
+  }
+  while (r < rows.length) out.push(rows[r++]);
+  return out;
+}
+
+/** The scene after a delta (core/src/scene.rs `delta`, #34): `d` is what was decoded (the small rest of the scene whole, the inserted data in the lists' own names, the changed faces and edges), `prev` the scene it follows. */
+function applyDelta(prev: Scene | undefined, d: Record<string, unknown>): Scene {
+  const delta = d.delta as { base: number; tris: Ops; edges: Ops; soft: Ops; removeFaces: number[]; removeEdges: number[] };
+  if (!prev || prev.srev !== delta.base) throw new Error("the scene this follows is not the one held");
+  const added = { positions: d.positions, colors: d.colors, backColors: d.backColors, pbr: d.pbr, triFace: d.triFace, triTex: d.triTex, edges: d.edges, edgeIds: d.edgeIds, softEdges: d.softEdges } as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const own = new Set(["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "delta", "faces", "edgeList"]);
+  const out: Record<string, unknown> = { ...(prev as unknown as Record<string, unknown>) };
+  for (const [k, v] of Object.entries(d)) if (!own.has(k)) out[k] = v;
+  const tri = (name: keyof Scene, stride: number, a: Typed) => spliceList(prev[name] as Typed, stride, delta.tris, a);
+  out.positions = tri("positions", 9, added.positions);
+  out.colors = tri("colors", 3, added.colors);
+  out.backColors = tri("backColors", 3, added.backColors);
+  out.pbr = tri("pbr", 2, added.pbr);
+  out.triFace = tri("triFace", 1, added.triFace);
+  out.triTex = tri("triTex", 1, added.triTex);
+  out.edges = spliceList(prev.edges, 6, delta.edges, added.edges as Float32Array);
+  out.edgeIds = spliceList(prev.edgeIds, 1, delta.edges, added.edgeIds as Uint32Array);
+  out.softEdges = spliceList(prev.softEdges, 6, delta.soft, added.softEdges as Float32Array);
+  out.faces = mergeRows(prev.faces, new Set(delta.removeFaces), d.faces as FaceInfo[]);
+  out.edgeList = mergeRows(prev.edgeList, new Set(delta.removeEdges), d.edgeList as EdgeInfo[]);
+  out.patch = { baseRev: delta.base, tris: delta.tris, edges: delta.edges, soft: delta.soft, added: { positions: added.positions, colors: added.colors, backColors: added.backColors, pbr: added.pbr, triFace: added.triFace, edges: added.edges, softEdges: added.softEdges } } satisfies ScenePatch;
+  return out as unknown as Scene;
+}
+/** the scene as bytes, from the desktop app, the dev bridge or the engine in the page's worker (the JSON `scene` stays for tests, MCP and the command line); `since`: the `srev` of the scene held, for only what changed */
+async function sceneBytes(since?: number): Promise<ArrayBuffer> {
+  if (inTauri) return inOrder(() => invoke<ArrayBuffer>("scene_bin", { since: since ?? null }));
+  if (inWasm) return ask<ArrayBuffer>({ op: "scene_bin", since: since ?? 0 });
   const token = (await readToken()).trim();
-  let r = await fetch(BRIDGE + "/scene.bin", { headers: { "X-Sketchcraft-Token": token } });
+  const url = BRIDGE + "/scene.bin" + (since ? `?since=${since}` : "");
+  let r = await fetch(url, { headers: { "X-Sketchcraft-Token": token } });
   if (r.status === 403) {
     bridgeToken = null; // restarted bridge: new token
-    r = await fetch(BRIDGE + "/scene.bin", { headers: { "X-Sketchcraft-Token": (await readToken()).trim() } });
+    r = await fetch(url, { headers: { "X-Sketchcraft-Token": (await readToken()).trim() } });
   }
   return r.arrayBuffer();
 }
-export const loadScene = () => sceneBytes().then(decodeScene);
+/** the scene the page holds, which the next one is asked as a change from (#34) */
+let held: Scene | null = null;
+/**
+ * The engine's scene. After the first, only what changed is asked for and sent when it can be (a move, a new shape: the
+ * scene then has a `patch`); the engine sends the whole scene when it can't follow, and so does this when what it sent doesn't fit.
+ */
+export async function loadScene(): Promise<Scene> {
+  // (localStorage "sketchcraft.noDelta" = "1": always the whole scene, for the benchmark's "before")
+  const since = localStorage.getItem("sketchcraft.noDelta") === "1" ? undefined : held?.srev;
+  let sc: Scene;
+  try {
+    const t0 = performance.now();
+    const bytes = await sceneBytes(since);
+    const t1 = performance.now();
+    sc = decodeScene(bytes, held ?? undefined);
+    // (dev builds: the benchmark reads how long each part took)
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__sceneTimes = { fetchMs: t1 - t0, decodeMs: performance.now() - t1, bytes: bytes.byteLength, delta: !!sc.patch };
+  } catch (e) {
+    if (since == null) throw e;
+    held = null;
+    sc = decodeScene(await sceneBytes());
+  }
+  held = sc;
+  return sc;
+}
 /** whether another program changed the model; in a browser tab nothing else can */
 export const sync = () => (inTauri ? inOrder(() => invoke<boolean>("sync")) : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
 

@@ -29,6 +29,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { edgePens, PX_PER_MM } from "./viewport/linepens";
 import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
 import { cleanLabel } from "./pluginclean";
+import { spliceList } from "./scenedelta";
 import { modelRevision, exec, type Annotation, type FaceInfo, type Reply, type Scene, type Vec3 } from "./engine";
 import { CageEditor, type CageData, type CageUi } from "./cage";
 import { CageBar } from "./cagebar";
@@ -208,6 +209,8 @@ export default function Viewport(props: Props) {
     zoomY: number | null;
     space: boolean;
     spaceUsed: boolean;
+    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`) */
+    built: { rev: number; key: string; geo: THREE.BufferGeometry; bgeo: THREE.BufferGeometry; outline: THREE.BufferGeometry | null; edge: THREE.BufferGeometry | null; pick: THREE.Mesh; core: number } | null;
     fitted: boolean;
     fitNext: boolean;
     section: THREE.Plane | null;
@@ -227,7 +230,7 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, built: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -1088,10 +1091,8 @@ export default function Viewport(props: Props) {
     }
   }
 
-  function buildModel() {
-    const T = t.current;
-    const s = live.current.scene;
-    if (!T || !s) return;
+  /** what a model's build or patch settles besides its meshes: clouds, the drawing axes, the section the scene cuts with */
+  function modelHead(s: Scene) {
     syncClouds();
     // the drawing axes: the open group's or component's own, else the model's (the engine says which)
     {
@@ -1112,6 +1113,13 @@ export default function Viewport(props: Props) {
         live.current.onSection(!!act);
       }
     }
+  }
+
+  function buildModel() {
+    const T = t.current;
+    const s = live.current.scene;
+    if (!T || !s) return;
+    modelHead(s);
     T.model.children.forEach((c) => (c as THREE.Mesh).geometry?.dispose());
     if (T.pickMesh && T.pickMesh.parent !== T.model) T.pickMesh.geometry.dispose(); // the undrawn pick copy
     T.model.clear();
@@ -1299,8 +1307,11 @@ export default function Viewport(props: Props) {
     // profiles: an outline around every shape
     const box = new THREE.Box3().setFromBufferAttribute(geo.getAttribute("position") as THREE.BufferAttribute);
     const size = box.isEmpty() ? 10 : box.getSize(new THREE.Vector3()).length();
+    let outlineGeo: THREE.BufferGeometry | null = null;
+    let edgeGeo: THREE.BufferGeometry | null = null;
     if (sty.profiles && !xray && faceStyle !== "wireframe" && s.positions.length) {
       const pg = new THREE.BufferGeometry();
+      outlineGeo = pg;
       // no profile around a see-through picture, as before it became pickable
       let op = positions;
       if (ghost.size) {
@@ -1381,6 +1392,7 @@ export default function Viewport(props: Props) {
 
     if (sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline") {
       const eg = new THREE.BufferGeometry();
+      edgeGeo = eg;
       const segs = sty.sketchy || sty.extensions ? styledEdges(edgeSegs, size, !!sty.extensions || !!sty.sketchy, !!sty.sketchy) : edgeSegs;
       // line weights: segments with their own pen are drawn below, one thick line object per pen
       const pens = sty.lineWeights !== false && shaping == null ? edgePens(s) : null;
@@ -1522,6 +1534,14 @@ export default function Viewport(props: Props) {
       ghost.raycast = () => {};
       T.model.add(ghost);
     }
+    // what a delta (`s.patch`) can change in place instead of building it all again (#34): the plain look, one mesh pair, no pictures
+    const simple = shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && !pictures && glassCount === 0 && ghost.size === 0 && shown === geo && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !s.triTex.some((i) => i >= 0) && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.ghostEdges?.length && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
+    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length } : null;
+    modelTail(T, s, pick, clip);
+  }
+
+  /** what is added to the model's meshes every time: guides, annotation lines, labels, figures, the edit mesh */
+  function modelTail(T: NonNullable<typeof t.current>, s: Scene, pick: THREE.Mesh, clip: THREE.Plane[]) {
     addGuides(T, s);
     addAnnotationLines(T, s);
     st.current.labels = [...annotationSpecs(), ...roomSpecs()];
@@ -1538,6 +1558,81 @@ export default function Viewport(props: Props) {
     settleGround(T, s);
   }
 
+  /**
+   * A scene that came as a delta (`scene.patch`): put the changes into the meshes that are there, in the same places, and
+   * leave the rest (#34). Only when the last build was a plain one of the scene this follows; false: build it all.
+   * The shading of a changed triangle is worked out among the changed ones (a smooth join with an untouched
+   * neighbour is not re-smoothed until the next full build).
+   */
+  function patchModel(s: Scene): boolean {
+    const T = t.current;
+    const b = st.current.built;
+    const p = s.patch;
+    if (!T || !b || !p || b.rev !== p.baseRev || b.key !== JSON.stringify(live.current.styles) || st.current.section || st.current.cutaway || s.srev == null) return false;
+    // (a style that needs more than the plain meshes, or something that was not in the first build, builds it all)
+    if (s.edgeStyle?.length || s.seams?.length || s.ghostEdges?.length || s.vcolors?.length || s.triTex.some((i) => i >= 0) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return false;
+    if (b.core > T.model.children.length) return false;
+    modelHead(s);
+    // the arrays of each mesh, changed as the scene's were
+    const put = (g: THREE.BufferGeometry, name: string, ops: [number, number, number][], stride: number, add: Float32Array) => {
+      const at = g.getAttribute(name) as THREE.BufferAttribute;
+      const was = at.array as Float32Array;
+      const now = spliceList(was, stride, ops, add);
+      if (now === was) {
+        at.clearUpdateRanges();
+        let k = 0;
+        for (const [pos, , n] of ops) {
+          if (n) at.addUpdateRange(pos * stride, n * stride);
+          k += n;
+        }
+        at.needsUpdate = true;
+        return false;
+      }
+      g.setAttribute(name, new THREE.BufferAttribute(now, at.itemSize));
+      return true;
+    };
+    const corners = (c: Float32Array) => {
+      const out = new Float32Array(c.length * 3);
+      for (let t = 0; t < c.length / 3; t++) for (let k = 0; k < 3; k++) out.set([c[t * 3], c[t * 3 + 1], c[t * 3 + 2]], t * 9 + k * 3);
+      return out;
+    };
+    const a = p.added;
+    const shade = smoothNormals(a.positions);
+    const grew = [
+      put(b.geo, "position", p.tris, 9, a.positions),
+      put(b.geo, "color", p.tris, 9, corners(a.colors)),
+      put(b.geo, "normal", p.tris, 9, shade),
+      put(b.bgeo, "position", p.tris, 9, a.positions),
+      put(b.bgeo, "color", p.tris, 9, corners(a.backColors)),
+      put(b.bgeo, "normal", p.tris, 9, shade),
+    ];
+    const reshaped = [b.geo, b.bgeo];
+    if (b.outline) {
+      grew.push(put(b.outline, "position", p.tris, 9, a.positions), put(b.outline, "normal", p.tris, 9, averagedNormals(a.positions)));
+      reshaped.push(b.outline);
+    }
+    if (b.edge) {
+      grew.push(put(b.edge, "position", p.edges, 6, a.edges));
+      reshaped.push(b.edge);
+    }
+    for (const g of reshaped) {
+      g.boundingBox = null;
+      g.boundingSphere = null;
+    }
+    // (a list that changed size is a new buffer on the card: the old one goes)
+    if (grew.some(Boolean)) for (const g of reshaped) g.dispose();
+    // the extras are made again: they come after the meshes
+    while (T.model.children.length > b.core) {
+      const c = T.model.children[T.model.children.length - 1] as THREE.Mesh;
+      c.geometry?.dispose();
+      T.model.remove(c);
+    }
+    liveRef.current.tris = s.triFace.length;
+    b.rev = s.srev;
+    modelTail(T, s, b.pick, []);
+    return true;
+  }
+
   useEffect(() => {
     if (!t.current || !scene) return;
     units = scene.units || "m";
@@ -1547,7 +1642,10 @@ export default function Viewport(props: Props) {
       if (d) ed.setData(d);
       else exitCage();
     }
-    buildModel();
+    const tView = performance.now();
+    const patched = !!scene.patch && patchModel(scene);
+    if (!patched) buildModel();
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__viewTimes = { kind: patched ? "patch" : "build", ms: performance.now() - tView };
     if (!st.current.fitted || st.current.fitNext) {
       st.current.fitted = true;
       st.current.fitNext = false;

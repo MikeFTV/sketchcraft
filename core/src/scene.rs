@@ -4,6 +4,7 @@
 //! desktop app and the browser bridge.
 
 use crate::geom;
+use crate::components::Only;
 use crate::model::Model;
 use serde_json::{json, Value};
 
@@ -61,6 +62,8 @@ pub struct Bulk {
     pub arrays: Vec<(&'static str, Arr)>,
     pub faces: Vec<FaceRow>,
     pub edges: Vec<EdgeRow>,
+    /// where the chunks of the scene sit, when a delta can follow it (see `delta`)
+    pub layout: Option<Layout>,
 }
 
 fn rounded(x: f32, step: f64) -> f64 {
@@ -233,39 +236,76 @@ impl Bulk {
     }
 }
 
-/// `ctx`: a component definition being edited. Its geometry is then listed
-/// in `faces` (editable), placed at the first instance's transform.
-pub fn build(root: &Model, ctx: Option<u32>) -> Value {
-    let (mut out, bulk) = build_parts(root, ctx);
-    bulk.into_json(&mut out);
-    out
+
+/// How many ids of the model's own faces or edges make one chunk of a scene (#34).
+pub const BLOCK: u32 = 2048;
+
+/// One chunk of a scene: the triangles of a block of the model's own faces, the edges of a block of its own edges, or
+/// everything one placement draws (its triangles and its edges). Order in a scene: the model's own, then placements.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+pub enum Key {
+    Faces(u32),
+    Edges(u32),
+    Inst(u32),
 }
 
-/// The scene without its big arrays, and the arrays (see `Bulk`).
-pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
-    let mut positions: Vec<f32> = Vec::new();
-    let mut colors: Vec<f32> = Vec::new();
-    let mut back_colors: Vec<f32> = Vec::new();
-    let mut tri_face: Vec<u32> = Vec::new();
+/// Where each chunk's triangles, edges and soft edges sit in a scene's lists, in the order they are in.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Layout {
+    pub tris: Vec<(Key, usize)>,
+    /// chunk, edges, soft edges
+    pub edges: Vec<(Key, usize, usize)>,
+}
+
+/// The triangle lists of a scene (or of one chunk of it).
+#[derive(Default)]
+struct Tris {
+    positions: Vec<f32>,
+    colors: Vec<f32>,
+    back_colors: Vec<f32>,
+    tri_face: Vec<u32>,
     // image materials: texture coordinates per vertex, a texture index per triangle
-    let mut uvs: Vec<f32> = Vec::new();
+    uvs: Vec<f32>,
     // vertex colours (a tint per corner), only when something is painted
-    let mut vcolors: Vec<f32> = Vec::new();
-    let mut any_vcol = false;
-    let mut tri_tex: Vec<i32> = Vec::new();
+    vcolors: Vec<f32>,
+    any_vcol: bool,
+    tri_tex: Vec<i32>,
     // faces with their own texture coordinates (an unwrap): 1 per triangle; the viewport's checker uses them
-    let mut tri_uv: Vec<u8> = Vec::new();
-    let mut any_own_uv = false;
+    tri_uv: Vec<u8>,
+    any_own_uv: bool,
     // roughness and metalness per triangle, for the physically based style
-    let mut pbr: Vec<f32> = Vec::new();
-    let mut textures: Vec<Value> = Vec::new();
-    let mut tex_index: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
-    // too heavy to draw: the model stays open and its own list entries are still sent, but none of its expanded geometry
-    let too_heavy = root.expanded_triangles().ok().filter(|&n| n > MAX_SCENE_TRIANGLES);
-    // face-me figures are drawn on their own (the viewer turns them to the camera)
-    let figs: std::collections::BTreeMap<u32, (glam::DVec3, f64)> = root.face_me_placements().into_iter().map(|(id, p, a)| (id, (p, a))).collect();
-    let mut fig_tris: std::collections::BTreeMap<u32, (Vec<f32>, Vec<f32>, Vec<f32>)> = Default::default();
-    for f in if too_heavy.is_some() { Vec::new() } else { root.world_faces() } {
+    pbr: Vec<f32>,
+    textures: Vec<Value>,
+    tex_index: std::collections::HashMap<String, i32>,
+    runs: Vec<(Key, usize)>,
+}
+
+impl Tris {
+    /// nothing a delta can't carry: no pictures, vertex colours or unwrapped faces
+    fn plain(&self) -> bool {
+        self.textures.is_empty() && !self.any_vcol && !self.any_own_uv && !self.tri_tex.iter().any(|t| *t >= 0)
+    }
+}
+
+/// The line lists of a scene (or of one chunk of it).
+#[derive(Default)]
+struct Segs {
+    edges: Vec<f32>,
+    edge_ids: Vec<u32>,
+    soft_edges: Vec<f32>,
+    // line weights and styles (tag and edge): one entry per segment in `edges`, 0 for the default line; the table
+    // lists each distinct pen once. Weights are paper millimetres; the viewer turns them into pixels.
+    edge_style: Vec<u16>,
+    style_table: Vec<crate::draft::ir::Pen>,
+    runs: Vec<(Key, usize, usize)>,
+}
+
+type Figures = std::collections::BTreeMap<u32, (glam::DVec3, f64)>;
+type FigTris = std::collections::BTreeMap<u32, (Vec<f32>, Vec<f32>, Vec<f32>)>;
+
+/// Turn world faces into triangles (what `build_parts` always did), noting which chunk each run of triangles is.
+fn add_faces(root: &Model, faces: Vec<crate::components::WFace>, figs: &Figures, fig_tris: &mut FigTris, a: &mut Tris) {
+    for f in faces {
         if let Some((pivot, _)) = figs.get(&f.owner) {
             let e = fig_tris.entry(f.owner).or_default();
             let color = f.color.unwrap_or(DEFAULT_COLOR);
@@ -278,13 +318,17 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
             }
             continue;
         }
+        let n0 = a.tri_face.len();
         let tex = f.material.as_ref().and_then(|name| root.find_material(name).and_then(|m| m.texture.as_ref()).map(|t| (name.clone(), t)));
         let ti = match &tex {
-            Some((name, t)) => *tex_index.entry(name.clone()).or_insert_with(|| {
-                let _ = t;
-                textures.push(json!(name));
-                textures.len() as i32 - 1
-            }),
+            Some((name, t)) => {
+                let Tris { tex_index, textures, .. } = a;
+                *tex_index.entry(name.clone()).or_insert_with(|| {
+                    let _ = t;
+                    textures.push(json!(name));
+                    textures.len() as i32 - 1
+                })
+            }
             None => -1,
         };
         // tile axes: along the face, or along the projection direction
@@ -294,60 +338,74 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
         // painted faces show paint on both sides; bare backs are blue
         let back = f.color.map(|c| [c[0] * 0.85, c[1] * 0.85, c[2] * 0.85]).unwrap_or(BACK_COLOR);
         let vc = crate::vertex_paint::CornerColors::of(&f);
-        any_vcol |= vc.any();
+        a.any_vcol |= vc.any();
         let own = crate::texmap::Lightmap::own(&f);
-        any_own_uv |= own.any();
+        a.any_own_uv |= own.any();
         for t in geom::triangulate(&f.outer, &f.holes, f.normal) {
             // one color per triangle (the app spreads it to the corners)
-            colors.extend(color);
-            back_colors.extend(back);
-            pbr.extend([rough, metal]);
+            a.colors.extend(color);
+            a.back_colors.extend(back);
+            a.pbr.extend([rough, metal]);
             for p in t {
-                positions.extend([p.x as f32, p.y as f32, p.z as f32]);
+                a.positions.extend([p.x as f32, p.y as f32, p.z as f32]);
                 if own.any() && map.is_none() {
-                    uvs.extend(own.at(p));
+                    a.uvs.extend(own.at(p));
                 } else {
                     let uv = map.as_ref().map(|mp| mp.uv(p)).unwrap_or([p.x, p.y]);
-                    uvs.extend([uv[0] as f32, uv[1] as f32]);
+                    a.uvs.extend([uv[0] as f32, uv[1] as f32]);
                 }
-                vcolors.extend(vc.tint(p));
+                a.vcolors.extend(vc.tint(p));
             }
-            tri_face.push(f.owner);
-            tri_tex.push(ti);
-            tri_uv.push(own.any() as u8);
+            a.tri_face.push(f.owner);
+            a.tri_tex.push(ti);
+            a.tri_uv.push(own.any() as u8);
+        }
+        let key = if f.face.is_some() { Key::Faces(f.owner / BLOCK) } else { Key::Inst(f.owner) };
+        let n = a.tri_face.len() - n0;
+        if n > 0 {
+            match a.runs.last_mut() {
+                Some(r) if r.0 == key => r.1 += n,
+                _ => a.runs.push((key, n)),
+            }
         }
     }
-    let (mut edges, mut edge_ids, mut soft_edges) = (Vec::<f32>::new(), Vec::<u32>::new(), Vec::<f32>::new());
-    // line weights and styles (tag and edge): one entry per segment in `edges`, 0 for the default line; the table
-    // lists each distinct pen once. Weights are paper millimetres; the viewer turns them into pixels.
+}
+
+/// Turn world edges into line segments, noting which chunk each run of them is.
+fn add_edges(root: &Model, edges: Vec<crate::components::WEdge>, figs: &Figures, fig_tris: &mut FigTris, a: &mut Segs) {
     let pens = crate::draft::ir::Pens::new(false);
     let base = pens.ink(pens.medium);
-    let (mut edge_style, mut style_table) = (Vec::<u16>::new(), Vec::<crate::draft::ir::Pen>::new());
-    for e in if too_heavy.is_some() { Vec::new() } else { root.world_edges() } {
+    for e in edges {
         if let Some((pivot, _)) = figs.get(&e.owner) {
             if !e.soft {
-                let (a, b) = (e.a - *pivot, e.b - *pivot);
-                fig_tris.entry(e.owner).or_default().2.extend([a.x as f32, a.y as f32, a.z as f32, b.x as f32, b.y as f32, b.z as f32]);
+                let (p, q) = (e.a - *pivot, e.b - *pivot);
+                fig_tris.entry(e.owner).or_default().2.extend([p.x as f32, p.y as f32, p.z as f32, q.x as f32, q.y as f32, q.z as f32]);
             }
             continue;
         }
         let seg = [e.a.x as f32, e.a.y as f32, e.a.z as f32, e.b.x as f32, e.b.y as f32, e.b.z as f32];
+        let key = if e.path.is_empty() { Key::Edges(e.owner / BLOCK) } else { Key::Inst(e.owner) };
+        let (hard, soft) = if e.soft { (0, 1) } else { (1, 0) };
+        match a.runs.last_mut() {
+            Some(r) if r.0 == key => (r.1 += hard, r.2 += soft),
+            _ => (a.runs.push((key, hard, soft)), ()),
+        };
         if e.soft {
-            soft_edges.extend(seg);
+            a.soft_edges.extend(seg);
         } else {
-            edges.extend(seg);
-            edge_ids.push(e.owner);
+            a.edges.extend(seg);
+            a.edge_ids.push(e.owner);
             let at = if e.tag.is_some() || e.draft.is_some() {
                 let pen = pens.for_tag(&root.drafting, e.tag.as_deref(), e.draft.as_deref(), base.clone(), false);
                 if pen == base {
                     0
                 } else {
                     // a model with very many distinct pens draws the rest with the default
-                    match style_table.iter().position(|p| *p == pen) {
+                    match a.style_table.iter().position(|p| *p == pen) {
                         Some(i) => i + 1,
-                        None if style_table.len() < 200 => {
-                            style_table.push(pen);
-                            style_table.len()
+                        None if a.style_table.len() < 200 => {
+                            a.style_table.push(pen);
+                            a.style_table.len()
                         }
                         None => 0,
                     }
@@ -355,9 +413,58 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
             } else {
                 0
             };
-            edge_style.push(at as u16);
+            a.edge_style.push(at as u16);
         }
     }
+}
+
+fn face_row(m: &Model, id: u32, f: &crate::model::Face, t: glam::DMat4, mirrored: bool) -> FaceRow {
+    let outer = m.placed_loop(&f.outer, t, mirrored);
+    FaceRow {
+        id,
+        normal: geom::newell(&outer).to_array(),
+        outer: outer.iter().map(|p| p.to_array()).collect(),
+        group: f.group,
+        area: m.face_area(id),
+        material: f.material.clone(),
+        hidden: f.hidden,
+    }
+}
+
+fn edge_row(m: &Model, id: u32, e: &crate::model::Edge, t: glam::DMat4) -> EdgeRow {
+    EdgeRow {
+        id,
+        a: t.transform_point3(m.p(e.a)).to_array(),
+        b: t.transform_point3(m.p(e.b)).to_array(),
+        va: e.a,
+        vb: e.b,
+        group: e.group,
+        curve: e.curve,
+        soft: e.soft,
+        seam: e.seam,
+        draft: json!(e.draft),
+    }
+}
+
+/// `ctx`: a component definition being edited. Its geometry is then listed
+/// in `faces` (editable), placed at the first instance's transform.
+pub fn build(root: &Model, ctx: Option<u32>) -> Value {
+    let (mut out, bulk) = build_parts(root, ctx);
+    bulk.into_json(&mut out);
+    out
+}
+
+/// The scene without its big arrays, and the arrays (see `Bulk`).
+pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
+    // too heavy to draw: the model stays open and its own list entries are still sent, but none of its expanded geometry
+    let too_heavy = root.expanded_triangles().ok().filter(|&n| n > MAX_SCENE_TRIANGLES);
+    // face-me figures are drawn on their own (the viewer turns them to the camera)
+    let figs: Figures = root.face_me_placements().into_iter().map(|(id, p, a)| (id, (p, a))).collect();
+    let mut fig_tris: FigTris = Default::default();
+    let mut tris = Tris::default();
+    add_faces(root, if too_heavy.is_some() { Vec::new() } else { root.world_faces() }, &figs, &mut fig_tris, &mut tris);
+    let mut segs = Segs::default();
+    add_edges(root, if too_heavy.is_some() { Vec::new() } else { root.world_edges() }, &figs, &mut fig_tris, &mut segs);
 
     // editable faces: top level, or the definition being edited (in world space)
     let (m, t) = match ctx.and_then(|d| root.definitions.get(&d).map(|def| (d, def))) {
@@ -368,22 +475,7 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
         None => (root, glam::DMat4::IDENTITY),
     };
     let mirrored = t.determinant() < 0.0;
-    let faces: Vec<FaceRow> = m
-        .faces
-        .iter()
-        .map(|(&id, f)| {
-            let outer = m.placed_loop(&f.outer, t, mirrored);
-            FaceRow {
-                id,
-                normal: geom::newell(&outer).to_array(),
-                outer: outer.iter().map(|p| p.to_array()).collect(),
-                group: f.group,
-                area: m.face_area(id),
-                material: f.material.clone(),
-                hidden: f.hidden,
-            }
-        })
-        .collect();
+    let faces: Vec<FaceRow> = m.faces.iter().map(|(&id, f)| face_row(m, id, f, t, mirrored)).collect();
     // when editing a component, its own faces are pickable one by one
     let (mut edit_pos, mut edit_tri) = (Vec::<f32>::new(), Vec::<u32>::new());
     if ctx.is_some() {
@@ -399,22 +491,48 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
             }
         }
     }
-    let edge_list: Vec<EdgeRow> = m
-        .edges
-        .iter()
-        .map(|(&id, e)| EdgeRow {
-            id,
-            a: t.transform_point3(m.p(e.a)).to_array(),
-            b: t.transform_point3(m.p(e.b)).to_array(),
-            va: e.a,
-            vb: e.b,
-            group: e.group,
-            curve: e.curve,
-            soft: e.soft,
-            seam: e.seam,
-            draft: json!(e.draft),
-        })
-        .collect();
+    let edge_list: Vec<EdgeRow> = m.edges.iter().map(|(&id, e)| edge_row(m, id, e, t)).collect();
+    let mut out = rest_of_scene(root, ctx, m, t, &tris.textures, &fig_tris, &figs, &segs.style_table, too_heavy);
+    // The arrays are rounded when they are written (see `Arr`): 0.01 mm positions, 1/1000 colors; texture
+    // coordinates only when something is textured.
+    let textured = tris.tri_tex.iter().any(|t| *t >= 0) || tris.any_own_uv;
+    // marked UV seams, as line segments in world space (the viewport draws them red)
+    let seams: Vec<f32> = m.edges.values().filter(|e| e.seam).flat_map(|e| {
+        let (a, b) = (t.transform_point3(m.p(e.a)), t.transform_point3(m.p(e.b)));
+        [a.x as f32, a.y as f32, a.z as f32, b.x as f32, b.y as f32, b.z as f32]
+    }).collect();
+    let ghost = if too_heavy.is_some() { Vec::new() } else { ghost_edges(root) };
+    // a scene a delta can follow (see `delta`): nothing that comes from the whole model rather than from its chunks
+    let layout = (too_heavy.is_none() && ctx.is_none() && fig_tris.is_empty() && tris.plain() && !tris.any_own_uv && segs.style_table.is_empty() && seams.is_empty() && ghost.is_empty() && delta_model_ok(root))
+        .then(|| Layout { tris: std::mem::take(&mut tris.runs), edges: std::mem::take(&mut segs.runs) });
+    let Tris { positions, colors, back_colors, tri_face, uvs, vcolors, any_vcol, tri_tex, tri_uv, any_own_uv, pbr, .. } = tris;
+    let Segs { edges, edge_ids, soft_edges, edge_style, style_table, .. } = segs;
+    let arrays = vec![
+        ("positions", Arr::F32(positions, 1e-5)),
+        ("colors", Arr::F32(colors, 1e-3)),
+        ("backColors", Arr::F32(back_colors, 1e-3)),
+        ("pbr", Arr::F32(pbr, 1e-2)),
+        ("uvs", Arr::F32(if textured { uvs } else { Vec::new() }, 1e-4)),
+        ("triTex", Arr::I32(tri_tex)),
+        ("triFace", Arr::U32(tri_face)),
+        ("triUv", Arr::U8(if any_own_uv { tri_uv } else { Vec::new() })),
+        ("seams", Arr::F32(seams, 0.0)),
+        ("edges", Arr::F32(edges, 1e-5)),
+        ("edgeIds", Arr::U32(edge_ids)),
+        ("edgeStyle", Arr::U16(if style_table.is_empty() { Vec::new() } else { edge_style })),
+        ("softEdges", Arr::F32(soft_edges, 0.0)),
+        ("ghostEdges", Arr::F32(ghost, 1e-5)),
+        ("vcolors", Arr::F32(if any_vcol { vcolors } else { Vec::new() }, 1e-3)),
+        ("editPositions", Arr::F32(edit_pos, 0.0)),
+        ("editTriFace", Arr::U32(edit_tri)),
+    ];
+    (out, Bulk { arrays, faces, edges: edge_list, layout })
+}
+
+/// Everything in a scene but its triangles, lines, faces and edges: the model's groups, placements, components, tags,
+/// guides and the rest of the small things.
+#[allow(clippy::too_many_arguments)]
+fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, textures: &[Value], fig_tris: &FigTris, figs: &Figures, style_table: &[crate::draft::ir::Pen], too_heavy: Option<usize>) -> Value {
     // faces per group in one pass (a count per group would scan every face for every group)
     let mut face_counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     for f in root.faces.values() {
@@ -453,14 +571,6 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
             json!({"id": id, "name": d.name, "placed": top, "inside": inside, "source": d.source, "cuts": d.cuts})
         })
         .collect();
-    // The arrays are rounded when they are written (see `Arr`): 0.01 mm positions, 1/1000 colors; texture
-    // coordinates only when something is textured.
-    let textured = tri_tex.iter().any(|t| *t >= 0) || any_own_uv;
-    // marked UV seams, as line segments in world space (the viewport draws them red)
-    let seams: Vec<f32> = m.edges.values().filter(|e| e.seam).flat_map(|e| {
-        let (a, b) = (t.transform_point3(m.p(e.a)), t.transform_point3(m.p(e.b)));
-        [a.x as f32, a.y as f32, a.z as f32, b.x as f32, b.y as f32, b.z as f32]
-    }).collect();
     // point clouds: what they are and where; the points come by cloud_data
     let clouds: Vec<Value> = root
         .clouds
@@ -530,37 +640,18 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
     }
     out["tagStyles"] = json!(root.drafting.tag_styles);
     out["edgeStyles"] = json!(style_table.iter().map(|p| json!({"w": p.w, "dash": p.dash, "color": p.rgb})).collect::<Vec<_>>());
-    let arrays = vec![
-        ("positions", Arr::F32(positions, 1e-5)),
-        ("colors", Arr::F32(colors, 1e-3)),
-        ("backColors", Arr::F32(back_colors, 1e-3)),
-        ("pbr", Arr::F32(pbr, 1e-2)),
-        ("uvs", Arr::F32(if textured { uvs } else { Vec::new() }, 1e-4)),
-        ("triTex", Arr::I32(tri_tex)),
-        ("triFace", Arr::U32(tri_face)),
-        ("triUv", Arr::U8(if any_own_uv { tri_uv } else { Vec::new() })),
-        ("seams", Arr::F32(seams, 0.0)),
-        ("edges", Arr::F32(edges, 1e-5)),
-        ("edgeIds", Arr::U32(edge_ids)),
-        ("edgeStyle", Arr::U16(if style_table.is_empty() { Vec::new() } else { edge_style })),
-        ("softEdges", Arr::F32(soft_edges, 0.0)),
-        ("ghostEdges", Arr::F32(if too_heavy.is_some() { Vec::new() } else { ghost_edges(root) }, 1e-5)),
-        ("vcolors", Arr::F32(if any_vcol { vcolors } else { Vec::new() }, 1e-3)),
-        ("editPositions", Arr::F32(edit_pos, 0.0)),
-        ("editTriFace", Arr::U32(edit_tri)),
-    ];
-    let bulk = Bulk { arrays, faces, edges: edge_list };
-    (out, bulk)
+    out
 }
 
 /// Segments of everything that is hidden (and nothing else), for the viewer's View > Hidden Geometry: the edges of
 /// the model with every hidden flag cleared, less the ones that already draw. Empty when nothing is hidden.
+/// Anything hidden (a face, an edge, a group or a placement).
+fn any_hidden(root: &Model) -> bool {
+    root.faces.values().any(|f| f.hidden) || root.edges.values().any(|e| e.hidden) || root.groups.values().any(|g| g.hidden) || root.instances.values().any(|i| i.hidden)
+}
+
 fn ghost_edges(root: &Model) -> Vec<f32> {
-    let any = root.faces.values().any(|f| f.hidden)
-        || root.edges.values().any(|e| e.hidden)
-        || root.groups.values().any(|g| g.hidden)
-        || root.instances.values().any(|i| i.hidden);
-    if !any {
+    if !any_hidden(root) {
         return Vec::new();
     }
     let key = |a: glam::DVec3, b: glam::DVec3| {
@@ -589,4 +680,289 @@ fn axes_shown(root: &Model, ctx: Option<u32>) -> Option<[[f64; 3]; 3]> {
     let t = root.instances.values().find(|i| i.def == d).map(|i| i.transform).unwrap_or_default();
     let local = def.model.axes_here().unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
     crate::model::axes_through(t, local).or(root.axes)
+}
+
+// ---- incremental scenes (#34) ----------------------------------------------------------------------------------
+
+/// What a scene was made from and how its lists are laid out: the next scene can be sent as what changed since.
+pub struct SceneCache {
+    /// which scene this is (the page says which one it holds when it asks for the next)
+    pub seq: u64,
+    pub model: Model,
+    pub layout: Layout,
+}
+
+/// A model a delta can follow: nothing that comes from the whole model rather than from its chunks (Dynamic Component
+/// attributes read their neighbours, face-me figures are drawn on their own, hidden things have ghost lines, marked
+/// seams have their own list).
+pub fn delta_model_ok(root: &Model) -> bool {
+    root.definitions.values().all(|d| d.attrs.is_empty() && !d.face_me && d.model.instances.values().all(|i| i.attrs.is_empty()))
+        && root.instances.values().all(|i| i.attrs.is_empty())
+        && !any_hidden(root)
+        && !root.edges.values().any(|e| e.seam)
+}
+
+/// Visit what differs between two maps by id: in `a` only, in `b` only, or in both with a different value.
+fn diff_maps<V: PartialEq>(a: &std::collections::BTreeMap<u32, V>, b: &std::collections::BTreeMap<u32, V>, mut f: impl FnMut(u32, Option<&V>, Option<&V>)) {
+    let (mut x, mut y) = (a.iter().peekable(), b.iter().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => break,
+            (Some((i, v)), None) => {
+                f(*i, Some(v), None);
+                x.next();
+            }
+            (None, Some((j, w))) => {
+                f(*j, None, Some(w));
+                y.next();
+            }
+            (Some((i, v)), Some((j, w))) => {
+                if i < j {
+                    f(*i, Some(v), None);
+                    x.next();
+                } else if j < i {
+                    f(*j, None, Some(w));
+                    y.next();
+                } else {
+                    if v != w {
+                        f(*i, Some(v), Some(w));
+                    }
+                    x.next();
+                    y.next();
+                }
+            }
+        }
+    }
+}
+
+fn same_definition(a: &crate::model::Definition, b: &crate::model::Definition) -> bool {
+    // (the model is shared between copies of the model until it is edited: a different one is a changed one)
+    std::sync::Arc::ptr_eq(&a.model, &b.model) && a.name == b.name && a.attrs == b.attrs && a.source == b.source && a.cuts == b.cuts && a.face_me == b.face_me
+}
+
+/// The most chunks one delta redraws; past it the scene is sent whole.
+const MAX_DIRTY_CHUNKS: usize = 256;
+
+/// Put a chunk's new size in the list of triangles: in place when it is the same size, else the old place is taken out and
+/// the chunk goes at the end. Every change is a `[at, remove, insert]` for the page to do in the order given.
+fn place(list: &mut Vec<(Key, usize)>, key: Key, n: usize, ops: &mut Vec<[usize; 3]>) {
+    if let Some(i) = list.iter().position(|(k, _)| *k == key) {
+        let old = list[i].1;
+        let at: usize = list[..i].iter().map(|x| x.1).sum();
+        if old == n {
+            ops.push([at, n, n]);
+            return;
+        }
+        ops.push([at, old, 0]);
+        list.remove(i);
+    }
+    if n > 0 {
+        ops.push([list.iter().map(|x| x.1).sum(), 0, n]);
+        list.push((key, n));
+    }
+}
+
+/// The same for edges and soft edges, which are two lists with one chunk each.
+fn place_edges(list: &mut Vec<(Key, usize, usize)>, key: Key, (h, s): (usize, usize), hard: &mut Vec<[usize; 3]>, soft: &mut Vec<[usize; 3]>) {
+    if let Some(i) = list.iter().position(|(k, _, _)| *k == key) {
+        let (oh, os) = (list[i].1, list[i].2);
+        let at_h: usize = list[..i].iter().map(|x| x.1).sum();
+        let at_s: usize = list[..i].iter().map(|x| x.2).sum();
+        if (oh, os) == (h, s) {
+            if h > 0 {
+                hard.push([at_h, h, h]);
+            }
+            if s > 0 {
+                soft.push([at_s, s, s]);
+            }
+            return;
+        }
+        if oh > 0 {
+            hard.push([at_h, oh, 0]);
+        }
+        if os > 0 {
+            soft.push([at_s, os, 0]);
+        }
+        list.remove(i);
+    }
+    if h > 0 || s > 0 {
+        if h > 0 {
+            hard.push([list.iter().map(|x| x.1).sum(), 0, h]);
+        }
+        if s > 0 {
+            soft.push([list.iter().map(|x| x.2).sum(), 0, s]);
+        }
+        list.push((key, h, s));
+    }
+}
+
+fn append(dst: &mut Tris, src: Tris) {
+    dst.positions.extend(src.positions);
+    dst.colors.extend(src.colors);
+    dst.back_colors.extend(src.back_colors);
+    dst.pbr.extend(src.pbr);
+    dst.tri_face.extend(src.tri_face);
+    dst.tri_tex.extend(src.tri_tex);
+}
+
+/// What changed between the model `cache` was made from and `now`, as a scene delta: the small rest of the scene whole
+/// (with a `delta` entry: what to take out of and put into the page's lists), the new data for the chunks that changed,
+/// and the faces and edges that changed. None when the scene must be sent whole: something changed that is not in a
+/// chunk (tags, materials, groups, drafting), the model is not one a delta can follow, or too much changed.
+///
+/// A chunk is a block of `BLOCK` ids of the model's own faces (its triangles) or edges, or one placement. What is in
+/// each is worked out as in a whole scene (the same code), only for the chunks that differ.
+pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
+    use std::collections::{BTreeSet, HashSet};
+    let old = &cache.model;
+    if !delta_model_ok(now) || old.groups != now.groups || old.tags != now.tags || old.materials != now.materials || old.drafting != now.drafting {
+        return None;
+    }
+    if now.expanded_triangles().ok().is_none_or(|n| n > MAX_SCENE_TRIANGLES) {
+        return None;
+    }
+    let mut moved: HashSet<u32> = HashSet::new();
+    diff_maps(&old.vertices, &now.vertices, |i, _, _| {
+        moved.insert(i);
+    });
+    // faces
+    let (mut face_remove, mut face_add, mut face_blocks): (BTreeSet<u32>, BTreeSet<u32>, BTreeSet<u32>) = Default::default();
+    let mut pairs: HashSet<(u32, u32)> = HashSet::new();
+    diff_maps(&old.faces, &now.faces, |id, o, n| {
+        if o.is_some() {
+            face_remove.insert(id);
+        }
+        if n.is_some() {
+            face_add.insert(id);
+        }
+        face_blocks.insert(id / BLOCK);
+        // a face that came, went or changed can change which edges show
+        for f in o.into_iter().chain(n) {
+            for l in f.loops() {
+                pairs.extend(crate::model::pairs(l).map(|(a, b)| (a.min(b), a.max(b))));
+            }
+        }
+    });
+    if !moved.is_empty() {
+        for (&id, f) in &now.faces {
+            if f.loops().any(|l| l.iter().any(|v| moved.contains(v))) {
+                face_remove.insert(id);
+                face_add.insert(id);
+                face_blocks.insert(id / BLOCK);
+            }
+        }
+    }
+    // edges
+    let (mut edge_remove, mut edge_add, mut edge_blocks): (BTreeSet<u32>, BTreeSet<u32>, BTreeSet<u32>) = Default::default();
+    diff_maps(&old.edges, &now.edges, |id, o, n| {
+        if o.is_some() {
+            edge_remove.insert(id);
+        }
+        if n.is_some() {
+            edge_add.insert(id);
+        }
+        edge_blocks.insert(id / BLOCK);
+    });
+    if !moved.is_empty() || !pairs.is_empty() {
+        for (&id, e) in &now.edges {
+            if !moved.is_empty() && (moved.contains(&e.a) || moved.contains(&e.b)) {
+                edge_remove.insert(id);
+                edge_add.insert(id);
+                edge_blocks.insert(id / BLOCK);
+            } else if pairs.contains(&(e.a.min(e.b), e.a.max(e.b))) {
+                // the same line, but what a face beside it does may show it or hide it: redrawn, nothing to resend
+                edge_blocks.insert(id / BLOCK);
+            }
+        }
+    }
+    // placements, and the ones that hold a component that changed
+    let mut insts: BTreeSet<u32> = BTreeSet::new();
+    diff_maps(&old.instances, &now.instances, |id, _, _| {
+        insts.insert(id);
+    });
+    let mut changed: HashSet<u32> = HashSet::new();
+    for (id, d) in &now.definitions {
+        if !old.definitions.get(id).is_some_and(|o| same_definition(o, d)) {
+            changed.insert(*id);
+        }
+    }
+    for id in old.definitions.keys() {
+        if !now.definitions.contains_key(id) {
+            changed.insert(*id);
+        }
+    }
+    if !changed.is_empty() {
+        // a component that holds a changed one has changed too
+        loop {
+            let before = changed.len();
+            for (id, d) in &now.definitions {
+                if !changed.contains(id) && d.model.instances.values().any(|i| changed.contains(&i.def)) {
+                    changed.insert(*id);
+                }
+            }
+            if changed.len() == before {
+                break;
+            }
+        }
+        for (id, i) in old.instances.iter().chain(now.instances.iter()) {
+            if changed.contains(&i.def) {
+                insts.insert(*id);
+            }
+        }
+    }
+    if face_blocks.len() + edge_blocks.len() + insts.len() > MAX_DIRTY_CHUNKS {
+        return None;
+    }
+    // the chunks, redrawn
+    let used = (!edge_blocks.is_empty()).then(|| now.edge_use());
+    let mut lay = cache.layout.clone();
+    let (mut tri_ops, mut edge_ops, mut soft_ops) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut tris, mut segs) = (Tris::default(), Segs::default());
+    let (figs, mut fig_tris): (Figures, FigTris) = Default::default();
+    for key in face_blocks.iter().map(|b| Key::Faces(*b)).chain(insts.iter().map(|i| Key::Inst(*i))) {
+        let only = match key {
+            Key::Faces(b) => Only::Faces(b.checked_mul(BLOCK)?, b.checked_add(1)?.checked_mul(BLOCK)?),
+            Key::Inst(i) => Only::Inst(i),
+            Key::Edges(_) => unreachable!(),
+        };
+        let mut acc = Tris::default();
+        add_faces(now, now.world_faces_of(only), &figs, &mut fig_tris, &mut acc);
+        if !acc.plain() {
+            return None;
+        }
+        place(&mut lay.tris, key, acc.tri_face.len(), &mut tri_ops);
+        append(&mut tris, acc);
+    }
+    for key in edge_blocks.iter().map(|b| Key::Edges(*b)).chain(insts.iter().map(|i| Key::Inst(*i))) {
+        let only = match key {
+            Key::Edges(b) => Only::Edges(b.checked_mul(BLOCK)?, b.checked_add(1)?.checked_mul(BLOCK)?, used.as_ref()?),
+            Key::Inst(i) => Only::Inst(i),
+            Key::Faces(_) => unreachable!(),
+        };
+        let mut acc = Segs::default();
+        add_edges(now, now.world_edges_of(only), &figs, &mut fig_tris, &mut acc);
+        if !acc.style_table.is_empty() {
+            return None;
+        }
+        place_edges(&mut lay.edges, key, (acc.edges.len() / 6, acc.soft_edges.len() / 6), &mut edge_ops, &mut soft_ops);
+        segs.edges.extend(acc.edges);
+        segs.edge_ids.extend(acc.edge_ids);
+        segs.soft_edges.extend(acc.soft_edges);
+    }
+    let faces: Vec<FaceRow> = face_add.iter().filter_map(|id| now.faces.get(id).map(|f| face_row(now, *id, f, glam::DMat4::IDENTITY, false))).collect();
+    let edges: Vec<EdgeRow> = edge_add.iter().filter_map(|id| now.edges.get(id).map(|e| edge_row(now, *id, e, glam::DMat4::IDENTITY))).collect();
+    let mut scene = rest_of_scene(now, None, now, glam::DMat4::IDENTITY, &[], &fig_tris, &figs, &[], None);
+    scene["delta"] = json!({"tris": tri_ops, "edges": edge_ops, "soft": soft_ops, "removeFaces": face_remove, "removeEdges": edge_remove});
+    let arrays = vec![
+        ("positions", Arr::F32(tris.positions, 1e-5)),
+        ("colors", Arr::F32(tris.colors, 1e-3)),
+        ("backColors", Arr::F32(tris.back_colors, 1e-3)),
+        ("pbr", Arr::F32(tris.pbr, 1e-2)),
+        ("triTex", Arr::I32(tris.tri_tex)),
+        ("triFace", Arr::U32(tris.tri_face)),
+        ("edges", Arr::F32(segs.edges, 1e-5)),
+        ("edgeIds", Arr::U32(segs.edge_ids)),
+        ("softEdges", Arr::F32(segs.soft_edges, 0.0)),
+    ];
+    Some((scene, Bulk { arrays, faces, edges, layout: None }, lay))
 }

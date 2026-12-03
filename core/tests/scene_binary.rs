@@ -100,7 +100,10 @@ fn the_bytes_hold_the_same_scene_as_the_json() {
     for k in gone {
         rest.as_object_mut().unwrap().remove(k);
     }
-    assert_eq!(r.head["scene"], rest);
+    // (the bytes number the scene, for the viewport to ask for what changed since: #34)
+    let mut sent = r.head["scene"].clone();
+    assert!(sent.as_object_mut().unwrap().remove("srev").is_some());
+    assert_eq!(sent, rest);
 }
 
 #[test]
