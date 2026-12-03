@@ -90,6 +90,11 @@ fn own(m: &Model) -> usize {
     m.edges.len() + m.faces.len() + m.instances.len()
 }
 
+/// The triangles a model's own faces draw as (not counting its placements).
+fn own_triangles(m: &Model) -> usize {
+    m.faces.values().map(|f| (f.outer.len() + f.holes.iter().map(|h| h.len() + 2).sum::<usize>()).saturating_sub(2)).sum()
+}
+
 /// A model's placements, resolved the way drawing does: the root's table first, then the model's own.
 fn kids<'a>(m: &'a Model, root: &'a Model) -> Vec<(&'a Model, usize, &'a str)> {
     m.instances
@@ -106,6 +111,17 @@ impl Model {
     /// a component that contains itself, or nesting past `MAX_NEST`. Each component is worked out once, however
     /// often it is placed. Cost: one pass over the placements.
     pub fn expanded_count(&self) -> Result<usize, NestProblem> {
+        self.expanded_by(own)
+    }
+
+    /// How many triangles drawing the model takes once every placement is expanded (saturating): a face of n corners
+    /// is n - 2 triangles, each hole adds 2 more. Counts hidden geometry too. Same cost as `expanded_count`.
+    pub fn expanded_triangles(&self) -> Result<usize, NestProblem> {
+        self.expanded_by(own_triangles)
+    }
+
+    /// The walk both counts share: each component is worked out once, whatever `own` counts in one of its own.
+    fn expanded_by(&self, own: fn(&Model) -> usize) -> Result<usize, NestProblem> {
         let mut memo: HashMap<*const Model, usize> = HashMap::new();
         let mut on_path: HashSet<*const Model> = HashSet::new();
         let top = self as *const Model;
@@ -154,6 +170,18 @@ impl Model {
             return Err(self.too_big_text(n, limit));
         }
         Ok(n)
+    }
+
+    /// What the person is told when the model is too heavy to draw (the scene is left empty, the document is open and unchanged).
+    pub fn too_heavy_to_draw_text(&self, triangles: usize, limit: usize) -> String {
+        let mut s = format!("This model is too big to draw: its components add up to about {} triangles once every copy is counted, and SketchCraft draws up to {}. It is open and nothing has been changed, so you can still save it, undo, or cut it down", about(triangles), about(limit));
+        let heavy = self.heaviest_components(3);
+        if !heavy.is_empty() {
+            let parts: Vec<String> = heavy.iter().map(|h| format!("\"{}\" ({} {})", h.name, thousands(h.copies), if h.copies == 1 { "copy" } else { "copies" })).collect();
+            s += &format!(". Most of it is {}", parts.join(", "));
+        }
+        s += ". To see it, make those components lighter in the program that made it, such as SketchUp (a simpler stand-in, or fewer copies), or delete or replace some of the placements here";
+        s
     }
 
     /// Why a model that expands to `n` (past `limit`) is too big, naming the components that make it so and

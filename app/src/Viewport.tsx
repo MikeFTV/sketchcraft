@@ -240,8 +240,9 @@ export default function Viewport(props: Props) {
   const [paneNames, setPaneNames] = useState<string[]>(["menu.view.top", "menu.perspective", "menu.view.front", "menu.view.right"]);
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
-  // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftApi: props.api });
+  // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn and,
+  // in __sketchcraftRender, the triangles the current scene draws (the benchmark of #35 waits for them)
+  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftRender: liveRef, __sketchcraftApi: props.api });
 
   // ---------------------------------------------------------------- setup
   // a dimension picked or let go: its label shows it

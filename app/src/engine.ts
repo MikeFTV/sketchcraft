@@ -346,11 +346,21 @@ function handOver(r: Reply): Reply {
   });
   return r;
 }
+/**
+ * The desktop app's engine commands run off the window's thread (so a long Open or a big scene never freezes the
+ * window, #296), where they could overtake one another. They go one after another, in the order they were asked.
+ */
+let lastCall: Promise<unknown> = Promise.resolve();
+function inOrder<T>(call: () => Promise<T>): Promise<T> {
+  const mine = lastCall.then(call, call);
+  lastCall = mine.catch(() => undefined);
+  return mine;
+}
 const wasmExec = (cmd: Record<string, unknown>, as: "ui" | "plugin", plugin: string | null = null) =>
   ask<Reply>({ op: "exec", cmd, as, plugin }).then(handOver, (e: Error) => ({ ok: false, error: `SketchCraft's engine stopped: ${e.message}` }) as Reply);
 
 /** Run an engine command as the person using the app. */
-export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("exec", { cmd }).then((r) => (onMobileApp ? settleSaves(cmd, r) : r)) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
+export const exec = (cmd: Record<string, unknown>) => (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd })).then((r) => (onMobileApp ? settleSaves(cmd, r) : r)) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or
@@ -358,10 +368,10 @@ export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("
  * through here, never through `exec`.
  */
 export const execPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
-  (inTauri ? invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null }) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
-export const loadScene = () => (inTauri ? invoke<Scene>("scene") : inWasm ? ask<Scene>({ op: "scene" }) : http<Scene>("/scene"));
+  (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null })) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
+export const loadScene = () => (inTauri ? inOrder(() => invoke<Scene>("scene")) : inWasm ? ask<Scene>({ op: "scene" }) : http<Scene>("/scene"));
 /** whether another program changed the model; in a browser tab nothing else can */
-export const sync = () => (inTauri ? invoke<boolean>("sync") : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
+export const sync = () => (inTauri ? inOrder(() => invoke<boolean>("sync")) : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
 
 /** The built-in library. `figure`: a scale figure (people, cyclists, flat cars), listed on its own. */
 export const ASSETS: readonly { key: string; name: string; figure?: boolean }[] = [

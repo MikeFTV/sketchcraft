@@ -5,6 +5,7 @@
 //! all drive exactly the same thing.
 
 pub mod anchors;
+pub mod bigfix;
 pub mod clock;
 pub mod par;
 pub mod text;

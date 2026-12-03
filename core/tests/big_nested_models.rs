@@ -120,3 +120,146 @@ fn heaviest_components_counts_copies_through_every_level() {
     assert!(m.heaviest_components(1).len() == 1);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// ---- #296 and #35: generated big models (sketchcraft::bigfix), what drawing them costs, and the draw limit ----
+
+use sketchcraft::bigfix;
+use sketchcraft::live::Live;
+use sketchcraft::scene::MAX_SCENE_TRIANGLES;
+
+fn len(v: &Value, k: &str) -> usize {
+    v[k].as_array().map_or(0, |a| a.len())
+}
+
+#[test]
+fn the_generated_models_are_the_same_for_the_same_seed_and_differ_for_another() {
+    let a = bigfix::by_name("nested-small", 7).unwrap();
+    let b = bigfix::by_name("nested-small", 7).unwrap();
+    let c = bigfix::by_name("nested-small", 8).unwrap();
+    let (ja, jb, jc) = (serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap(), serde_json::to_string(&c).unwrap());
+    assert_eq!(ja, jb);
+    assert_ne!(ja, jc);
+    // the same sizes, whatever the seed (placements move, counts don't)
+    assert_eq!(a.expanded_count().unwrap(), c.expanded_count().unwrap());
+    let h = bigfix::by_name("house", 3).unwrap();
+    assert_eq!(serde_json::to_string(&h).unwrap(), serde_json::to_string(&bigfix::by_name("house", 3).unwrap()).unwrap());
+}
+
+#[test]
+fn the_sizes_of_the_generated_models_are_what_the_benchmark_says_they_are() {
+    // #296: about 8 million expanded edges and faces, over the 2 million limit; no file of it is needed
+    let big = bigfix::by_name("nested-8m", 1).unwrap();
+    let n = big.expanded_count().unwrap();
+    assert!((7_800_000..8_400_000).contains(&n), "{n}");
+    assert!(n > sketchcraft::nesting::MAX_EXPANDED);
+    // 1 million and just under the limit
+    assert!((900_000..1_100_000).contains(&bigfix::by_name("nested-1m", 1).unwrap().expanded_count().unwrap()));
+    let n2 = bigfix::by_name("nested-2m", 1).unwrap().expanded_count().unwrap();
+    assert!(n2 < sketchcraft::nesting::MAX_EXPANDED && n2 > 1_900_000, "{n2}");
+    // what the largest model the default limit allows draws as, and what raising the limit would
+    let t2 = bigfix::by_name("nested-2m", 1).unwrap().expanded_triangles().unwrap();
+    assert!(t2 < MAX_SCENE_TRIANGLES, "the limit's own size must stay drawable: {t2}");
+    assert!(big.expanded_triangles().unwrap() > MAX_SCENE_TRIANGLES);
+}
+
+#[test]
+fn triangles_are_counted_through_every_copy() {
+    let mut e = Engine::new();
+    let face = ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [2, 2, 0]}))["face"].clone();
+    let leaf = ok(&mut e, json!({"cmd": "make_component", "ids": [face], "name": "Leaf"}))["component"].as_u64().unwrap();
+    for k in 0..3 {
+        ok(&mut e, json!({"cmd": "place", "component": leaf, "at": [k * 3, 0, 0]}));
+    }
+    // a square is two triangles; the rectangle became a placement of Leaf, so four placements in all
+    assert_eq!(e.model.expanded_triangles().unwrap(), 8, "{:?}", e.model.expanded_count());
+}
+
+/// The scene of a model that expands past what can be drawn is built without its geometry (and so quickly), says so,
+/// and the document is still a document: placements are listed, a new edit works and shows.
+#[test]
+fn a_model_too_heavy_to_draw_gives_an_empty_scene_with_a_clear_notice_and_stays_usable() {
+    let model = bigfix::by_name("nested-8m", 1).unwrap();
+    let mut e = Engine::new();
+    e.model = model;
+    let mut live = Live::memory(e);
+    let t = std::time::Instant::now();
+    let s = live.scene();
+    let took = t.elapsed();
+    assert_eq!(len(&s, "positions"), 0, "no triangles are sent");
+    assert_eq!(len(&s, "edges"), 0);
+    assert_eq!(len(&s, "instances"), 4_100, "the placements are still listed");
+    assert!(s["tooHeavy"]["triangles"].as_u64().unwrap() > MAX_SCENE_TRIANGLES as u64, "{}", s["tooHeavy"]);
+    let why = s["notice"].as_str().unwrap();
+    assert!(why.contains("too big to draw"), "{why}");
+    assert!(why.contains("\"Part\""), "names what multiplies: {why}");
+    assert!(why.contains("nothing has been changed"), "{why}");
+    // the whole point: it does not cost what drawing it would (that is minutes and gigabytes)
+    assert!(took.as_secs() < 20, "{took:?}");
+    assert!(s.to_string().len() < 5_000_000, "{}", s.to_string().len());
+    // and the document works: it can be cut down (a placement deleted), and that shows...
+    let first = *live.engine.model.instances.keys().next().unwrap();
+    let r = live.exec_as(&sketchcraft::policy::Caller::Ui, &json!({"cmd": "delete", "ids": [first]}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(len(&live.scene(), "instances"), 4_099);
+    // ...but not made bigger while it is past the size limit (the guard of #296, unchanged)
+    let r = live.exec_as(&sketchcraft::policy::Caller::Ui, &json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("the model is as it was"), "{r}");
+}
+
+#[test]
+fn a_model_within_the_draw_limit_is_drawn_whole_and_says_nothing() {
+    let mut e = Engine::new();
+    e.model = bigfix::by_name("nested-small", 1).unwrap();
+    let live = Live::memory(e);
+    let s = live.scene();
+    let tris = live.engine.model.expanded_triangles().unwrap();
+    assert_eq!(len(&s, "positions"), tris * 9);
+    assert!(s.get("tooHeavy").is_none() && s["notice"].is_null(), "{}", s["notice"]);
+}
+
+#[test]
+fn the_generated_house_and_flat_mesh_draw_and_open_again() {
+    let dir = std::env::temp_dir().join(format!("sc-bigfix-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, faces_at_least) in [("house", 500usize), ("nested-small", 100)] {
+        let mut e = Engine::new();
+        e.model = bigfix::by_name(name, 1).unwrap();
+        let p = dir.join(format!("{name}.sketchcraft"));
+        ok(&mut e, json!({"cmd": "save", "path": p.to_str().unwrap()}));
+        let mut f = Engine::new();
+        ok(&mut f, json!({"cmd": "open", "path": p.to_str().unwrap()}));
+        assert_eq!(f.model.expanded_count().unwrap(), e.model.expanded_count().unwrap(), "{name}");
+        assert!(f.model.faces.len() + f.model.expanded_count().unwrap() > faces_at_least, "{name}");
+        assert!(len(&Live::memory(f).scene(), "positions") > 0, "{name}");
+    }
+    // a flat mesh with no placements: 2 triangles a cell, welded
+    let flat = bigfix::flat(1, 20);
+    assert_eq!(flat.faces.len(), 800);
+    assert_eq!(flat.expanded_triangles().unwrap(), 800);
+    assert!(flat.instances.is_empty() && flat.definitions.is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The model at the size of #296, saved and opened: refused at once with the components named, in well under a second,
+/// and the person's own document is as it was (a limit raised in a local build is what lets it in; see MAX_SCENE_TRIANGLES).
+#[test]
+fn the_size_of_296_is_refused_at_open_quickly_and_names_the_part_that_multiplies() {
+    let dir = std::env::temp_dir().join(format!("sc-296c-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("nested-8m.sketchcraft");
+    let mut e = Engine::new();
+    e.model = bigfix::by_name("nested-8m", 1).unwrap();
+    ok(&mut e, json!({"cmd": "save", "path": p.to_str().unwrap()}));
+    assert!(std::fs::metadata(&p).unwrap().len() < 5_000_000, "a few hundred KB of placements, not a big file");
+    let mut mine = Engine::new();
+    ok(&mut mine, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    let t = std::time::Instant::now();
+    let r = exec(&mut mine, json!({"cmd": "open", "path": p.to_str().unwrap()}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+    let why = r["error"].as_str().unwrap();
+    assert!(why.contains("million edges and faces") && why.contains("\"Part\""), "{why}");
+    assert_eq!(mine.model.faces.len(), 1);
+    std::fs::remove_dir_all(&dir).ok();
+}

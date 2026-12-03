@@ -7,6 +7,12 @@ use crate::geom;
 use crate::model::Model;
 use serde_json::{json, Value};
 
+/// The most triangles a scene is built for (#296). A model that expands past it is open, but is not drawn: building
+/// and sending a scene costs about 100 bytes of JSON and a few microseconds per triangle, so a model of 8 million
+/// expanded edges and faces (a local build with the size limit raised) asked for gigabytes and left the window
+/// not responding. Everything the default size limit (`nesting::MAX_EXPANDED`) allows is under this.
+pub const MAX_SCENE_TRIANGLES: usize = 2_000_000;
+
 const DEFAULT_COLOR: [f32; 3] = [0.95, 0.94, 0.91];
 const BACK_COLOR: [f32; 3] = [0.65, 0.68, 0.82];
 
@@ -30,10 +36,12 @@ pub fn build(root: &Model, ctx: Option<u32>) -> Value {
     let mut pbr: Vec<f32> = Vec::new();
     let mut textures: Vec<Value> = Vec::new();
     let mut tex_index: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
+    // too heavy to draw: the model stays open and its own list entries are still sent, but none of its expanded geometry
+    let too_heavy = root.expanded_triangles().ok().filter(|&n| n > MAX_SCENE_TRIANGLES);
     // face-me figures are drawn on their own (the viewer turns them to the camera)
     let figs: std::collections::BTreeMap<u32, (glam::DVec3, f64)> = root.face_me_placements().into_iter().map(|(id, p, a)| (id, (p, a))).collect();
     let mut fig_tris: std::collections::BTreeMap<u32, (Vec<f32>, Vec<f32>, Vec<f32>)> = Default::default();
-    for f in root.world_faces() {
+    for f in if too_heavy.is_some() { Vec::new() } else { root.world_faces() } {
         if let Some((pivot, _)) = figs.get(&f.owner) {
             let e = fig_tris.entry(f.owner).or_default();
             let color = f.color.unwrap_or(DEFAULT_COLOR);
@@ -91,7 +99,7 @@ pub fn build(root: &Model, ctx: Option<u32>) -> Value {
     let pens = crate::draft::ir::Pens::new(false);
     let base = pens.ink(pens.medium);
     let (mut edge_style, mut style_table) = (Vec::<u16>::new(), Vec::<crate::draft::ir::Pen>::new());
-    for e in root.world_edges() {
+    for e in if too_heavy.is_some() { Vec::new() } else { root.world_edges() } {
         if let Some((pivot, _)) = figs.get(&e.owner) {
             if !e.soft {
                 let (a, b) = (e.a - *pivot, e.b - *pivot);
@@ -300,7 +308,11 @@ pub fn build(root: &Model, ctx: Option<u32>) -> Value {
     out["triUv"] = json!(if any_own_uv { tri_uv } else { Vec::new() });
     out["seams"] = json!(seams);
     out["modelAxes"] = model_axes;
-    out["ghostEdges"] = json!(q(&ghost_edges(root), 1e-5));
+    out["ghostEdges"] = json!(q(&if too_heavy.is_some() { Vec::new() } else { ghost_edges(root) }, 1e-5));
+    if let Some(n) = too_heavy {
+        out["tooHeavy"] = json!({"triangles": n, "limit": MAX_SCENE_TRIANGLES});
+        out["notice"] = json!(root.too_heavy_to_draw_text(n, MAX_SCENE_TRIANGLES));
+    }
     out["vcolors"] = json!(if any_vcol { q(&vcolors, 1e-3) } else { Vec::new() });
     out["tagStyles"] = json!(root.drafting.tag_styles);
     out["edgeStyle"] = json!(if style_table.is_empty() { vec![] } else { edge_style });
