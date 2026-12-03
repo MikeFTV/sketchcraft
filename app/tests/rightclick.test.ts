@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextEventAction, isMenuKey, isRightClick } from "../src/viewport/rightclick";
+import { closesOnContextMenu, contextEventAction, isMenuKey, isRightClick } from "../src/viewport/rightclick";
 
 describe("isRightClick", () => {
   it("a still press is a click, however long", () => {
@@ -52,5 +52,16 @@ describe("isMenuKey", () => {
     expect(isMenuKey({ key: "F10", shiftKey: false })).toBe(false);
     expect(isMenuKey({ key: "F10", shiftKey: true, ctrlKey: true })).toBe(false);
     expect(isMenuKey({ key: "a", shiftKey: true })).toBe(false);
+  });
+});
+
+describe("closesOnContextMenu (#459)", () => {
+  it("the opening click's own contextmenu (Windows raises it after the release) keeps the menu open", () => {
+    expect(closesOnContextMenu(0)).toBe(false);
+    expect(closesOnContextMenu(40)).toBe(false);
+  });
+  it("a later right-click closes it", () => {
+    expect(closesOnContextMenu(600)).toBe(true);
+    expect(closesOnContextMenu(2000)).toBe(true);
   });
 });

@@ -9,6 +9,7 @@ import { type Run } from "./panelkit";
 import { useEscapeToClose } from "./sheet";
 import type { MenuAction } from "./menuactions";
 import { anythingHidden, emptySpaceItems } from "./emptymenu";
+import { closesOnContextMenu } from "./viewport/rightclick";
 
 export interface MenuItem {
   labelId?: string;
@@ -209,6 +210,8 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
 export function ContextMenu({ x, y, items, close }: { x: number; y: number; items: MenuItem[]; close: () => void }) {
   const { t } = useLocale();
   useEscapeToClose(close);
+  // the right-click that opened the menu may still arrive as a contextmenu event (Windows: after the release, #459)
+  const openedAt = useRef(performance.now());
   // keep the whole menu on screen: open upward or leftward near an edge
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ left: x, top: y });
@@ -226,7 +229,7 @@ export function ContextMenu({ x, y, items, close }: { x: number; y: number; item
     });
   }, [x, y, items.length]);
   return (
-    <div className="menu-scrim" onPointerDown={close} onContextMenu={(e) => (e.preventDefault(), close())}>
+    <div className="menu-scrim" onPointerDown={close} onContextMenu={(e) => (e.preventDefault(), closesOnContextMenu(performance.now() - openedAt.current) && close())}>
       <div className="menu" ref={box} style={at} onPointerDown={(e) => e.stopPropagation()}>
         {items.map((it) =>
           it.heading ? (
