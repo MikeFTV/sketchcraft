@@ -1,0 +1,876 @@
+{
+ "about": "The facet catalog: how people describe a home (what it is, style, storeys, size, bedrooms, bathrooms, garage, place) and the plan options they ask for after. Each value carries its wordings (say), what it implies that the engine's `check` can measure (score: project_score.mjs kinds; numbers may use ${area_m2}, ${lo}, ${hi}), what is implied but not measurable yet (soft), numbers other facets read (attrs) and what it doesn't go with (only). A value of null in `values` is 'not said': no words, no checks. gen_stories.mjs samples combinations so every pair of values appears at least once. Add a facet or a value here; never in code. Rules that join facets: every value's only.storeys must agree (a ranch townhouse can't be); bedrooms need min_sqft_per..max_sqft_per of floor each; bathrooms min_sqft_per each.",
+ "sqft_m2": 0.09290304,
+ "area_tolerance": 0.12,
+ "facets": {
+  "type": {
+   "values": {
+    "house": {
+     "say": [
+      "house",
+      "home",
+      "family home"
+     ]
+    },
+    "cabin": {
+     "say": [
+      "cabin",
+      "cabin in the woods"
+     ],
+     "only": {
+      "max_sqft": 1600,
+      "storeys": [
+       1,
+       2
+      ]
+     }
+    },
+    "cottage": {
+     "say": [
+      "cottage"
+     ],
+     "only": {
+      "max_sqft": 1800,
+      "storeys": [
+       1,
+       2
+      ]
+     }
+    },
+    "bungalow": {
+     "say": [
+      "bungalow"
+     ],
+     "only": {
+      "storeys": [
+       1
+      ],
+      "max_sqft": 2200
+     }
+    },
+    "townhouse": {
+     "say": [
+      "townhouse",
+      "town home"
+     ],
+     "only": {
+      "storeys": [
+       2,
+       3
+      ]
+     },
+     "score": [
+      {
+       "name": "townhouse: narrow",
+       "kind": "bounds",
+       "short": [
+        4,
+        8.5
+       ]
+      }
+     ]
+    },
+    "adu": {
+     "say": [
+      "ADU",
+      "backyard cottage (ADU)",
+      "granny flat"
+     ],
+     "only": {
+      "max_sqft": 1000,
+      "storeys": [
+       1,
+       2
+      ]
+     },
+     "attrs": {
+      "small": true
+     }
+    },
+    "studio": {
+     "say": [
+      "studio apartment",
+      "studio"
+     ],
+     "only": {
+      "max_sqft": 700,
+      "storeys": [
+       1
+      ]
+     },
+     "attrs": {
+      "small": true
+     },
+     "score": [
+      {
+       "name": "studio: one main room",
+       "kind": "rooms",
+       "max": 4
+      }
+     ]
+    },
+    "duplex": {
+     "say": [
+      "duplex",
+      "side-by-side duplex"
+     ],
+     "attrs": {
+      "units": 2
+     },
+     "score": [
+      {
+       "name": "duplex: two front doors",
+       "kind": "exterior_door",
+       "min": 2
+      }
+     ]
+    }
+   }
+  },
+  "style": {
+   "values": {
+    "_none": null,
+    "modern": {
+     "say": [
+      "modern",
+      "contemporary"
+     ],
+     "soft": [
+      {
+       "name": "modern: flat or shed roof",
+       "kind": "has",
+       "match": "roof"
+      }
+     ]
+    },
+    "craftsman": {
+     "say": [
+      "craftsman",
+      "craftsman style"
+     ],
+     "soft": [
+      {
+       "name": "craftsman: front porch",
+       "kind": "has",
+       "match": "porch|veranda"
+      }
+     ]
+    },
+    "farmhouse": {
+     "say": [
+      "modern farmhouse",
+      "farmhouse style"
+     ],
+     "soft": [
+      {
+       "name": "farmhouse: porch",
+       "kind": "has",
+       "match": "porch|veranda"
+      }
+     ]
+    },
+    "ranch": {
+     "say": [
+      "ranch",
+      "ranch style"
+     ],
+     "only": {
+      "storeys": [
+       1
+      ]
+     }
+    },
+    "mediterranean": {
+     "say": [
+      "Mediterranean",
+      "Spanish style"
+     ],
+     "soft": [
+      {
+       "name": "mediterranean: courtyard or patio",
+       "kind": "has",
+       "match": "courtyard|patio|terrace"
+      }
+     ]
+    },
+    "colonial": {
+     "say": [
+      "colonial",
+      "traditional colonial"
+     ],
+     "only": {
+      "storeys": [
+       2,
+       3
+      ]
+     }
+    },
+    "midcentury": {
+     "say": [
+      "mid-century modern",
+      "midcentury"
+     ],
+     "only": {
+      "storeys": [
+       1,
+       2
+      ]
+     }
+    },
+    "aframe": {
+     "say": [
+      "A-frame"
+     ],
+     "only": {
+      "storeys": [
+       1,
+       2
+      ],
+      "max_sqft": 2000
+     }
+    },
+    "capecod": {
+     "say": [
+      "Cape Cod",
+      "Cape Cod style"
+     ],
+     "only": {
+      "storeys": [
+       1,
+       2
+      ],
+      "max_sqft": 2600
+     }
+    }
+   }
+  },
+  "storeys": {
+   "values": {
+    "_none": null,
+    "1": {
+     "say": [
+      "one-storey",
+      "single-story",
+      "one level"
+     ],
+     "attrs": {
+      "storeys": 1
+     },
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      }
+     ]
+    },
+    "2": {
+     "say": [
+      "two-storey",
+      "2-story",
+      "two story"
+     ],
+     "attrs": {
+      "storeys": 2
+     },
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      }
+     ]
+    },
+    "3": {
+     "say": [
+      "three-storey",
+      "3-story"
+     ],
+     "attrs": {
+      "storeys": 3
+     },
+     "score": [
+      {
+       "name": "three levels",
+       "kind": "levels",
+       "n": 3
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 2
+      }
+     ]
+    }
+   }
+  },
+  "size": {
+   "values": {
+    "_none": null,
+    "small": {
+     "say": [
+      "small",
+      "compact"
+     ],
+     "words_before": true,
+     "attrs": {
+      "sqft_range": [
+       0,
+       1300
+      ]
+     },
+     "score": [
+      {
+       "name": "small",
+       "kind": "total_area",
+       "range": [
+        15,
+        125
+       ]
+      }
+     ]
+    },
+    "large": {
+     "say": [
+      "large",
+      "big",
+      "spacious"
+     ],
+     "words_before": true,
+     "attrs": {
+      "sqft_range": [
+       2600,
+       99999
+      ]
+     },
+     "score": [
+      {
+       "name": "large",
+       "kind": "total_area",
+       "range": [
+        240,
+        900
+       ]
+      }
+     ]
+    },
+    "500": {
+     "sqft": 500
+    },
+    "900": {
+     "sqft": 900
+    },
+    "1200": {
+     "sqft": 1200
+    },
+    "1600": {
+     "sqft": 1600
+    },
+    "2000": {
+     "sqft": 2000
+    },
+    "2400": {
+     "sqft": 2400
+    },
+    "3000": {
+     "sqft": 3000
+    },
+    "4000": {
+     "sqft": 4000
+    },
+    "m2_90": {
+     "m2": 90
+    },
+    "m2_150": {
+     "m2": 150
+    },
+    "m2_220": {
+     "m2": 220
+    }
+   },
+   "sqft_say": [
+    "about {n} square feet",
+    "roughly {n:,} sq ft",
+    "{n} sqft",
+    "around {n:,} sq. ft."
+   ],
+   "m2_say": [
+    "about {n} square metres",
+    "around {n} m2",
+    "{n} m\u00b2"
+   ]
+  },
+  "beds": {
+   "values": {
+    "_none": null,
+    "1": {
+     "n": 1
+    },
+    "2": {
+     "n": 2
+    },
+    "3": {
+     "n": 3
+    },
+    "4": {
+     "n": 4
+    },
+    "5": {
+     "n": 5
+    }
+   },
+   "say": [
+    "{n} bedroom{s}",
+    "{n}-bed",
+    "{n} bed"
+   ],
+   "match": "^(?!.*bath).*(bed|suite|primary|master)",
+   "min_sqft_per": 350,
+   "max_sqft_per": 1300
+  },
+  "baths": {
+   "values": {
+    "_none": null,
+    "1": {
+     "n": 1
+    },
+    "1.5": {
+     "n": 1.5
+    },
+    "2": {
+     "n": 2
+    },
+    "2.5": {
+     "n": 2.5
+    },
+    "3": {
+     "n": 3
+    }
+   },
+   "say": [
+    "{n} bath{s}",
+    "{n} bathroom{s}",
+    "{n}-bath"
+   ],
+   "match": "bath|wc|powder|shower|toilet|lav",
+   "min_sqft_per": 350,
+   "per_bed": [
+    0.4,
+    1.0
+   ],
+   "over_beds_max": 0.5
+  },
+  "garage": {
+   "values": {
+    "_none": null,
+    "none": {
+     "say": [
+      "no garage"
+     ],
+     "score": [
+      {
+       "name": "no garage",
+       "kind": "rooms_matching",
+       "match": "garage",
+       "max": 0
+      }
+     ]
+    },
+    "1car": {
+     "say": [
+      "a one-car garage",
+      "a single garage"
+     ],
+     "score": [
+      {
+       "name": "garage",
+       "kind": "rooms_matching",
+       "match": "garage",
+       "min": 1
+      },
+      {
+       "name": "garage door 2.4 m+",
+       "kind": "door_width",
+       "min": 2.4
+      }
+     ],
+     "only": {
+      "min_sqft": 700
+     }
+    },
+    "2car": {
+     "say": [
+      "a two-car garage",
+      "a 2-car garage"
+     ],
+     "score": [
+      {
+       "name": "garage",
+       "kind": "rooms_matching",
+       "match": "garage",
+       "min": 1
+      },
+      {
+       "name": "garage door 4.8 m+ (or two)",
+       "kind": "door_width",
+       "min": 2.4
+      }
+     ],
+     "only": {
+      "min_sqft": 1000
+     }
+    },
+    "3car": {
+     "say": [
+      "a three-car garage"
+     ],
+     "only": {
+      "min_sqft": 2000
+     },
+     "score": [
+      {
+       "name": "garage",
+       "kind": "rooms_matching",
+       "match": "garage",
+       "min": 1
+      },
+      {
+       "name": "garage door",
+       "kind": "door_width",
+       "min": 2.4
+      }
+     ]
+    }
+   },
+   "not_for": [
+    "studio",
+    "adu"
+   ]
+  },
+  "place": {
+   "values": {
+    "_none": null,
+    "florida_coast": {
+     "say": [
+      "on the Florida coast",
+      "in a Florida beach town",
+      "on the Gulf coast"
+     ],
+     "score": [
+      {
+       "name": "flood zone: raised 2.4 m+",
+       "kind": "raised",
+       "min": 2.4
+      },
+      {
+       "name": "on pilings, not floating",
+       "kind": "no_floating"
+      }
+     ],
+     "soft": [
+      {
+       "name": "hurricane: hip roof",
+       "kind": "has",
+       "match": "roof"
+      },
+      {
+       "name": "lanai or porch",
+       "kind": "has",
+       "match": "lanai|porch|veranda"
+      }
+     ]
+    },
+    "outer_banks": {
+     "say": [
+      "on the Outer Banks",
+      "on a North Carolina barrier island"
+     ],
+     "score": [
+      {
+       "name": "flood zone: raised 2.4 m+",
+       "kind": "raised",
+       "min": 2.4
+      },
+      {
+       "name": "on pilings, not floating",
+       "kind": "no_floating"
+      }
+     ]
+    },
+    "california_beach": {
+     "say": [
+      "on the California coast",
+      "in Malibu",
+      "by the beach in California"
+     ],
+     "score": [
+      {
+       "name": "at grade",
+       "kind": "raised",
+       "max": 1.2
+      },
+      {
+       "name": "glass to the view",
+       "kind": "windows",
+       "min": 6
+      }
+     ],
+     "soft": [
+      {
+       "name": "deck or terrace",
+       "kind": "has",
+       "match": "deck|terrace|patio|balcony"
+      }
+     ]
+    },
+    "mountain": {
+     "say": [
+      "in the Colorado mountains",
+      "near Breckenridge",
+      "in ski country"
+     ],
+     "score": [
+      {
+       "name": "at grade",
+       "kind": "raised",
+       "max": 1.2
+      }
+     ],
+     "soft": [
+      {
+       "name": "snow: steep roof",
+       "kind": "has",
+       "match": "roof"
+      },
+      {
+       "name": "mudroom",
+       "kind": "has",
+       "match": "mud|boot"
+      }
+     ]
+    },
+    "desert": {
+     "say": [
+      "in the Arizona desert",
+      "in Scottsdale"
+     ],
+     "score": [
+      {
+       "name": "at grade",
+       "kind": "raised",
+       "max": 1.2
+      }
+     ],
+     "soft": [
+      {
+       "name": "shade: courtyard or covered patio",
+       "kind": "has",
+       "match": "courtyard|patio|ramada"
+      }
+     ]
+    },
+    "pacific_nw": {
+     "say": [
+      "in the Pacific Northwest",
+      "outside Seattle"
+     ],
+     "soft": [
+      {
+       "name": "rain: covered entry",
+       "kind": "has",
+       "match": "porch|entry|covered"
+      }
+     ]
+    },
+    "narrow_lot": {
+     "say": [
+      "on a narrow 30-foot city lot",
+      "for a skinny urban lot"
+     ],
+     "only": {
+      "storeys": [
+       2,
+       3
+      ]
+     },
+     "score": [
+      {
+       "name": "fits a 30 ft lot",
+       "kind": "bounds",
+       "short": [
+        3,
+        7.6
+       ]
+      }
+     ]
+    },
+    "lake": {
+     "say": [
+      "on a lake",
+      "by the lake"
+     ],
+     "soft": [
+      {
+       "name": "deck or screened porch",
+       "kind": "has",
+       "match": "deck|porch|dock"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "always": [
+  {
+   "name": "reachable",
+   "kind": "reachable"
+  },
+  {
+   "name": "front door",
+   "kind": "exterior_door"
+  },
+  {
+   "name": "enclosed",
+   "kind": "enclosed"
+  }
+ ],
+ "templates": [
+  "Design a {size_before} {style} {storeys} {type}{beds_baths_with}{garage_with} {place}{size_after}.",
+  "I'd like a {size_before} {storeys} {style} {type}{size_after}{beds_baths_with}{garage_with} {place}.",
+  "{Style} {storeys} {type} {place}{beds_baths_comma}{size_comma}{garage_comma} please.",
+  "Can you make me a {beds_baths} {style} {type}{size_after}, {storeys}{garage_with} {place}?",
+  "Build a {size_before} {type} {place}: {style}, {storeys}{beds_baths_comma}{garage_comma}{size_comma}."
+ ],
+ "options": {
+  "about": "Plan options asked after the first answer: the same house, slightly different. `when` limits them by the story's attrs.",
+  "share": 0.5,
+  "values": {
+   "mirror": {
+    "say": [
+     "Flip the plan left to right, like the mirrored version.",
+     "Mirror the floor plan."
+    ],
+    "score": [
+     {
+      "name": "flipped",
+      "kind": "mirrored"
+     },
+     {
+      "name": "same plan",
+      "kind": "plan_kept",
+      "tol": 0.03
+     }
+    ]
+   },
+   "elevation": {
+    "say": [
+     "Same floor plan, but with a {other_style} elevation.",
+     "Keep the plan, change the look to {other_style}."
+    ],
+    "score": [
+     {
+      "name": "same plan",
+      "kind": "plan_kept",
+      "tol": 0.05
+     }
+    ]
+   },
+   "suite_down": {
+    "say": [
+     "Move the primary bedroom to the ground floor.",
+     "Put the main suite downstairs."
+    ],
+    "when": {
+     "storeys": [
+      2,
+      3
+     ]
+    },
+    "score": [
+     {
+      "name": "primary downstairs",
+      "kind": "room_on",
+      "match": "primary|master|owner|main|suite",
+      "level": 0
+     },
+     {
+      "name": "same rooms",
+      "kind": "plan_kept",
+      "tol": 0.15
+     }
+    ]
+   },
+   "bonus": {
+    "say": [
+     "Add a bonus room of about 300 square feet.",
+     "Add a flex room, around 28 m2."
+    ],
+    "score": [
+     {
+      "name": "one room added",
+      "kind": "rooms_added",
+      "n": 1
+     }
+    ]
+   },
+   "bigger": {
+    "say": [
+     "Make it about 20% bigger.",
+     "Scale the whole plan up by a fifth."
+    ],
+    "score": [
+     {
+      "name": "20% more floor area",
+      "kind": "area_scaled",
+      "factor": 1.2,
+      "tol": 0.08
+     },
+     {
+      "name": "same rooms",
+      "kind": "rooms_added",
+      "n": 0
+     }
+    ]
+   },
+   "question": {
+    "say": [
+     "How big is it in square feet?",
+     "How many bedrooms does it have?"
+    ],
+    "score": [
+     {
+      "name": "nothing changed",
+      "kind": "unchanged"
+     }
+    ]
+   },
+   "furnish": {
+    "say": [
+     "Furnish it: beds, a sofa, a dining table and a kitchen counter.",
+     "Put furniture in every room."
+    ],
+    "score": [
+     {
+      "name": "bed",
+      "kind": "has",
+      "match": "bed(?!room)"
+     },
+     {
+      "name": "sofa",
+      "kind": "has",
+      "match": "sofa|couch"
+     },
+     {
+      "name": "not floating",
+      "kind": "no_floating"
+     }
+    ]
+   }
+  }
+ }
+}

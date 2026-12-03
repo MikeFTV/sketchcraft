@@ -24,7 +24,6 @@
 //   levels {n}                         storeys
 //   unchanged                          the model is exactly as it was (a question or a chat line)
 //   room_wider {match, by, tol}        before -> after the matching room's floor area grew by `by` m2 (area, not width: sizes differ by plan)
-//   rooms_unchanged_but {added: n}     the room count went up by n
 //   moved {of: stairs, dx:[lo,hi]}     the first stair group moved by that much in x
 //   window_on {side}                   a window sits on that side of the building (north = largest y)
 //   asked_room {room}                  some reply of the answer was room_info about that room
@@ -36,6 +35,7 @@
 //   plan_kept {tol}                    before -> after: the same rooms and the total floor area within tol (fraction): a new elevation, the same plan
 //   mirrored {tol}                     before -> after: every door is where its reflection across the house's middle (x or y) would be: the plan flipped
 //   raised {min, max}                  the lowest room's floor is between min and max m above the ground (on pilings in a flood zone; max: at grade)
+//   area_scaled {factor, tol}          before -> after: the total floor area times factor, within tol (fraction)
 
 const inRange = (x, r) => typeof x === "number" && x >= r[0] && x <= r[1];
 const fmt = (x) => (typeof x === "number" ? +x.toFixed(2) : x);
@@ -142,6 +142,11 @@ function oneCheck(s, C, B, ctx) {
       if (!rooms.count) return "no rooms";
       const z = Math.min(...rooms.list.map((x) => x.z)); // above the ground (z = 0), not above the lowest geometry: a house raised with nothing under it is not at grade
       return (s.min == null || z >= s.min) && (s.max == null || z <= s.max) ? null : `lowest floor ${fmt(z)} m above the ground, want ${s.min ?? 0}${s.max != null ? `-${s.max}` : "+"}`;
+    }
+    case "area_scaled": {
+      const a = B?.rooms?.total_area_m2 || 0, b = rooms.total_area_m2 || 0;
+      if (!a) return "no floor area before";
+      return Math.abs(b / a - s.factor) <= (s.tol ?? 0.08) ? null : `floor area x${fmt(b / a)}, want x${s.factor}`;
     }
     case "has": {
       const re = new RegExp(s.match, "i");
