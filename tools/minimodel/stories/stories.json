@@ -211,6 +211,86 @@
    ]
   },
   {
+   "id": "renter-studio",
+   "persona": "I'm planning a studio apartment and want to see it furnished.",
+   "turns": [
+    {
+     "say": "Make me a studio apartment.",
+     "score": [
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 1,
+       "max": 4
+      },
+      {
+       "name": "bathroom",
+       "kind": "rooms_matching",
+       "match": "bath|shower|wc",
+       "min": 1,
+       "max": 1
+      },
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "entrance door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "studio-sized",
+       "kind": "total_area",
+       "range": [
+        18,
+        60
+       ]
+      }
+     ]
+    },
+    {
+     "say": "Put a bed, a sofa and a kitchen counter in it.",
+     "score": [
+      {
+       "name": "bed",
+       "kind": "has",
+       "match": "bed"
+      },
+      {
+       "name": "sofa",
+       "kind": "has",
+       "match": "sofa|couch"
+      },
+      {
+       "name": "kitchen counter",
+       "kind": "has",
+       "match": "counter|kitchen unit|cabinet"
+      },
+      {
+       "name": "rooms kept",
+       "kind": "rooms",
+       "min": 1,
+       "max": 4
+      },
+      {
+       "name": "not floating",
+       "kind": "no_floating"
+      },
+      {
+       "name": "no overlaps",
+       "kind": "no_overlaps",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "outbuilding-garage",
    "persona": "I need a detached garage next to the house.",
    "turns": [
