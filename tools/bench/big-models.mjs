@@ -156,6 +156,13 @@ async function bridgeStage(name, file) {
   r.node_parse_ms = Math.round(performance.now() - t);
   r.too_heavy = scene.tooHeavy ?? null;
   r.scene_triangles = (scene.positions?.length ?? 0) / 9;
+  // the same scene the way the page asks for it now (#332): /scene.bin, the big arrays as binary numbers
+  t = performance.now();
+  const bres = await fetch(BR + '/scene.bin', { headers: HDR });
+  r.bridge_bin_first_byte_ms = Math.round(performance.now() - t);
+  const bbuf = await bres.arrayBuffer();
+  r.bridge_bin_download_ms = Math.round(performance.now() - t) - r.bridge_bin_first_byte_ms;
+  r.bridge_bin_bytes = bbuf.byteLength;
   return r;
 }
 
@@ -260,6 +267,11 @@ const cols = [
   ['bridge 1st byte ms', 'bridge_scene_first_byte_ms', (v) => v],
   ['bridge download ms', 'bridge_scene_download_ms', (v) => v],
   ['page parse ms', 'node_parse_ms', (v) => v],
+  ['bin build ms', 'scene_bin_ms', (v) => v],
+  ['bin MB', 'scene_bin_bytes', (v) => (v / 1048576).toFixed(1)],
+  ['bridge bin 1st byte ms', 'bridge_bin_first_byte_ms', (v) => v],
+  ['bridge bin download ms', 'bridge_bin_download_ms', (v) => v],
+  ['scene ready ms', 'browser_scene_ready_ms', (v) => v],
   ['1st frame ms', 'browser_first_frame_ms', (v) => v],
   ['longest stall ms', 'browser_longest_stall_ms', (v) => v],
   ['menu ms', 'browser_menu_ms', (v) => v],

@@ -189,7 +189,7 @@ await p.locator('[role="tab"]', { hasText: 'Outliner' }).click();
 await p.locator('.orow', { hasText: 'Room 1' }).first().click();
 await wait(500);
 let reloads = 0;
-const countScene = (r) => r.url().endsWith('/scene') && r.method() === 'GET' && reloads++;
+const countScene = (r) => /\/scene(\.bin)?$/.test(r.url()) && r.method() === 'GET' && reloads++;
 p.on('request', countScene);
 await wait(2000);
 p.off('request', countScene);

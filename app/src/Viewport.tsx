@@ -1125,7 +1125,7 @@ export default function Viewport(props: Props) {
     // meshes below (shown), never out of positions, which picking uses too, so you can draw on them
     const ghost = new Set(s.textures.map((name, i) => ((s.materials.find((m) => m.name === name)?.opacity ?? 1) < 1 ? i : -1)).filter((i) => i >= 0));
     const ghostTri = (tri: number) => ghost.size > 0 && ghost.has(s.triTex?.[tri] ?? -1);
-    let edgeSegs = s.edges;
+    let edgeSegs: ArrayLike<number> = s.edges;
     if (shaping != null) {
       const hide = new Set(s.faces.filter((f) => f.group === shaping).map((f) => f.id));
       positions = s.positions.slice();
@@ -1149,14 +1149,14 @@ export default function Viewport(props: Props) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     // colors come per triangle; each corner gets its triangle's color
-    const corners = (c: number[]) => {
+    const corners = (c: ArrayLike<number>) => {
       const out = new Float32Array(c.length * 3);
       for (let t = 0; t < c.length / 3; t++) for (let k = 0; k < 3; k++) out.set([c[t * 3], c[t * 3 + 1], c[t * 3 + 2]], t * 9 + k * 3);
       return new THREE.BufferAttribute(out, 3);
     };
     // vertex colours (an rgb tint per vertex) multiply the face colour, so a white material shows them pure
     const vc = live.current.styles.vertexColors !== false && s.vcolors?.length === s.positions.length ? s.vcolors : null;
-    const tinted = (c: number[]) => {
+    const tinted = (c: ArrayLike<number>) => {
       const a = corners(c);
       if (vc) for (let i = 0; i < a.array.length; i++) (a.array as Float32Array)[i] *= vc[i];
       return a;
@@ -1955,10 +1955,10 @@ export default function Viewport(props: Props) {
   function trianglesOf(owners: Set<number>): number[] {
     const s = sceneNow();
     const out: number[] = [];
-    const scan = (pos: number[], tri: number[]) => {
-      tri.forEach((o, i) => {
-        if (owners.has(o)) for (let k = 0; k < 9; k++) out.push(pos[i * 9 + k]);
-      });
+    const scan = (pos: ArrayLike<number>, tri: ArrayLike<number>) => {
+      for (let i = 0; i < tri.length; i++) {
+        if (owners.has(tri[i])) for (let k = 0; k < 9; k++) out.push(pos[i * 9 + k]);
+      }
     };
     scan(s.positions, s.triFace);
     if (s.editing != null) scan(s.editPositions, s.editTriFace);

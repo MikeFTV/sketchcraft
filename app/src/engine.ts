@@ -194,40 +194,40 @@ export interface Scene {
   /** subdivision objects' editable cages, by group id */
   cages?: Record<string, { points: number[][]; faces: number[][]; materials: (string | null)[]; creases: number[][]; levels: number; symmetry: { axis: number; center: number } | null }>;
   /** texture coordinates, two per vertex */
-  uvs: number[];
+  uvs: Float32Array;
   /** per triangle: 1 when its face holds its own texture coordinates (an unwrap); the checker shows those; empty when none do */
-  triUv?: number[];
+  triUv?: Uint8Array;
   /** marked UV seams: line segments (6 numbers each), world space */
-  seams?: number[];
+  seams?: Float32Array;
   /** vertex colours: an rgb tint per vertex (3 numbers each, like `positions`); empty when nothing is painted */
-  vcolors?: number[];
+  vcolors?: Float32Array;
   /** per triangle: index into `textures`, or -1 */
-  triTex: number[];
+  triTex: Int32Array;
   /** material names of the images in use */
   textures: string[];
   materials: MaterialInfo[];
-  positions: number[];
+  positions: Float32Array;
   /** per triangle: r, g, b */
-  colors: number[];
+  colors: Float32Array;
   /** per triangle: r, g, b */
-  backColors: number[];
+  backColors: Float32Array;
   /** per triangle: roughness, metalness (the physically based style) */
-  pbr?: number[];
+  pbr?: Float32Array;
   /** owner of each triangle: a face id, or a component instance id */
-  triFace: number[];
+  triFace: Uint32Array;
   faces: FaceInfo[];
   edgeList: EdgeInfo[];
   /** video clips, played in order */
   timeline?: { clips: Clip[] };
-  edges: number[];
-  edgeIds: number[];
+  edges: Float32Array;
+  edgeIds: Uint32Array;
   /** per segment of `edges`: 0 for the default line, else a 1-based index into `edgeStyles` */
-  edgeStyle?: number[];
+  edgeStyle?: Uint16Array;
   /** the distinct pens: width in paper mm, dash pattern in paper mm, rgb */
   edgeStyles?: { w: number; dash: number[]; color: [number, number, number] }[];
-  softEdges: number[];
+  softEdges: Float32Array;
   /** segments of what is hidden (empty when nothing is), for View > Hidden Geometry */
-  ghostEdges?: number[];
+  ghostEdges?: Float32Array;
   groups: GroupInfo[];
   instances: InstanceInfo[];
   figures?: Figure[];
@@ -236,8 +236,8 @@ export interface Scene {
   activeGroup: number | null;
   editing: number | null;
   /** when editing a component: its faces' triangles (world space) and ids */
-  editPositions: number[];
-  editTriFace: number[];
+  editPositions: Float32Array;
+  editTriFace: Uint32Array;
   /** instance transform used to show the component being edited (column-major) */
   editTransform: number[];
   tags: Record<string, boolean>;
@@ -369,7 +369,66 @@ export const exec = (cmd: Record<string, unknown>) => (inTauri ? inOrder(() => i
  */
 export const execPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
   (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null })) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
-export const loadScene = () => (inTauri ? inOrder(() => invoke<Scene>("scene")) : inWasm ? ask<Scene>({ op: "scene" }) : http<Scene>("/scene"));
+/**
+ * Read a scene the engine sent as bytes (core/src/scene.rs `Bulk::encode`, #332): "SCN1", the header's length (u32), the
+ * header (JSON: the scene without its big arrays, and a table of those), then the arrays as little-endian numbers, each
+ * on a multiple of 8 bytes counted from the first multiple of 8 after the header. The big arrays become typed arrays
+ * over the same buffer: no copying, and no parsing of millions of numbers as text. The model's faces and edges
+ * (`faces`, `edgeList`) come as columns (see `Bulk::encode`) and are made into the same lists of objects the JSON holds.
+ */
+export function decodeScene(buf: ArrayBuffer): Scene {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x53434e31) throw new Error("the engine's scene is not in a form this page knows");
+  const hlen = dv.getUint32(4, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen))) as { scene: Record<string, unknown>; arrays: { name: string; type: string; offset: number; length: number }[]; materials: string[]; drafts: [number, EdgeDraft][] };
+  const base = Math.ceil((8 + hlen) / 8) * 8;
+  const scene = head.scene;
+  const col: Record<string, ArrayLike<number>> = {};
+  for (const a of head.arrays) {
+    const at = base + a.offset;
+    const list =
+      a.type === "f32" ? new Float32Array(buf, at, a.length)
+      : a.type === "f64" ? new Float64Array(buf, at, a.length)
+      : a.type === "u32" ? new Uint32Array(buf, at, a.length)
+      : a.type === "i32" ? new Int32Array(buf, at, a.length)
+      : a.type === "u16" ? new Uint16Array(buf, at, a.length)
+      : new Uint8Array(buf, at, a.length);
+    if (a.name.includes(":")) col[a.name] = list;
+    else scene[a.name] = list;
+  }
+  const none = (v: number) => (v < 0 ? null : v);
+  const faceId = col["faces:id"] ?? [];
+  const { "faces:normal": fn, "faces:start": fs, "faces:outer": fo, "faces:group": fg, "faces:area": fa, "faces:material": fm, "faces:hidden": fh } = col;
+  const faces: FaceInfo[] = new Array(faceId.length);
+  for (let i = 0; i < faceId.length; i++) {
+    const outer: Vec3[] = [];
+    for (let k = fs[i]; k < fs[i + 1]; k++) outer.push([fo[k * 3], fo[k * 3 + 1], fo[k * 3 + 2]]);
+    faces[i] = { id: faceId[i], normal: [fn[i * 3], fn[i * 3 + 1], fn[i * 3 + 2]], outer, group: none(fg[i]), area: fa[i], material: fm[i] < 0 ? null : head.materials[fm[i]], hidden: fh[i] === 1 };
+  }
+  scene.faces = faces;
+  const edgeId = col["edges:id"] ?? [];
+  const { "edges:ab": ea, "edges:v": ev, "edges:group": eg, "edges:curve": ec, "edges:flags": ef } = col;
+  const edgeList: EdgeInfo[] = new Array(edgeId.length);
+  for (let i = 0; i < edgeId.length; i++) {
+    edgeList[i] = { seam: (ef[i] & 2) !== 0, draft: null, id: edgeId[i], a: [ea[i * 6], ea[i * 6 + 1], ea[i * 6 + 2]], b: [ea[i * 6 + 3], ea[i * 6 + 4], ea[i * 6 + 5]], va: ev[i * 2], vb: ev[i * 2 + 1], soft: (ef[i] & 1) !== 0, group: none(eg[i]), curve: none(ec[i]) };
+  }
+  for (const [i, d] of head.drafts) edgeList[i].draft = d;
+  scene.edgeList = edgeList;
+  return scene as unknown as Scene;
+}
+/** the scene as bytes, from the desktop app, the dev bridge or the engine in the page's worker (the JSON `scene` stays for tests, MCP and the command line) */
+async function sceneBytes(): Promise<ArrayBuffer> {
+  if (inTauri) return inOrder(() => invoke<ArrayBuffer>("scene_bin"));
+  if (inWasm) return ask<ArrayBuffer>({ op: "scene_bin" });
+  const token = (await readToken()).trim();
+  let r = await fetch(BRIDGE + "/scene.bin", { headers: { "X-Sketchcraft-Token": token } });
+  if (r.status === 403) {
+    bridgeToken = null; // restarted bridge: new token
+    r = await fetch(BRIDGE + "/scene.bin", { headers: { "X-Sketchcraft-Token": (await readToken()).trim() } });
+  }
+  return r.arrayBuffer();
+}
+export const loadScene = () => sceneBytes().then(decodeScene);
 /** whether another program changed the model; in a browser tab nothing else can */
 export const sync = () => (inTauri ? inOrder(() => invoke<boolean>("sync")) : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
 
