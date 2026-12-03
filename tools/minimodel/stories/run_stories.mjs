@@ -140,13 +140,15 @@ async function engineRun() {
           const j = await res.json();
           if (j.error) throw new Error(`the model server said: ${j.error}`);
           const raw = j.message?.content ?? "";
+          // what it cost, as the server counts it (bench_claude.mjs records the same for Claude)
+          shown.tokens = { input: j.prompt_eval_count ?? 0, output: j.eval_count ?? 0 };
           const parsed = ai.parseAnswer(raw);
           if (!parsed) shown.error = `not commands: ${raw.slice(0, 200)}`;
           else {
             const sent = ai.repair(parsed, ai.knownNames(desc.text));
             const done = await apply(s, sent, desc.names, allow, made);
             const v = ai.verdict(done.rows, done.rows.some((r) => r.status === "ok"));
-            shown = { error: done.ok ? null : done.error, notes: done.notes, claim: JSON.stringify(v).slice(0, 200), sent };
+            shown = { ...shown, error: done.ok ? null : done.error, notes: done.notes, claim: JSON.stringify(v).slice(0, 200), sent };
           }
         } catch (e) {
           shown.error = `no answer: ${String(e.message).split("\n")[0]}`;
@@ -173,6 +175,8 @@ const summary = {
   stories: results.length,
   stories_passed: results.filter((r) => r.pass).length,
   turns: turnsAll.length,
+  tokens: { input: turnsAll.reduce((a, t) => a + (t.tokens?.input ?? 0), 0), output: turnsAll.reduce((a, t) => a + (t.tokens?.output ?? 0), 0) },
+  seconds_per_turn: +(turnsAll.reduce((a, t) => a + (t.ms ?? 0), 0) / 1000 / Math.max(1, turnsAll.length)).toFixed(1),
   turns_passed: turnsAll.filter((t) => t.pass).length,
   mean_score: +(turnsAll.reduce((a, t) => a + t.score, 0) / Math.max(1, turnsAll.length)).toFixed(3),
   mean_ms: Math.round(turnsAll.reduce((a, t) => a + t.ms, 0) / Math.max(1, turnsAll.length)),
