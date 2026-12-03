@@ -24,6 +24,8 @@ the end. `sketchcraft fixture NAME --out FILE` writes any of the models on its o
 | `nested-1m` | a box part x10 in an assembly x10 in an assembly, placed 500 times | 983 k |
 | `nested-2m` | the same, placed 1,000 times: just under the size limit | 1.97 M |
 | `nested-8m` | placed 4,100 times: the size of #296, over the limit | 8.06 M |
+| `site-1k` | a ground and 1,000 placements of one tree (a trunk and three cones, 112 triangles), turned and scaled | 181 k |
+| `site-10k` | the same with 10,000 trees: the case #33 is about | 1.81 M |
 
 ## The columns
 
@@ -181,3 +183,73 @@ Where it misses 100 ms, and why:
   profile points at native drawing, not React. The first load still hands React a whole new scene.
 - **Not smooth at the join**: after a delta the shading of a triangle next to an untouched one is not re-averaged until the
   next full build, and a list that changes size makes new buffers (the card gets them whole).
+
+## After #33 (instancing and level of detail)
+
+Before, every placement was expanded into world triangles and lines in the engine, sent, and drawn as one mesh. Now the
+scene for the viewport (`scene_bin`, `/scene.bin`; never the JSON scene, which is unchanged) sends a component that is
+placed 8 times or more (and whose copies add up to 30,000 triangles or more) as its geometry once, in the component's own
+coordinates, and a transform and an id for each placement (`scene::plan_instancing`, `IGroup`; the arrays are `ig0.positions`,
+`ig0.mats` ... in `Bulk::encode`). Those placements are left out of the lists of triangles and lines. The page draws each
+group with `THREE.InstancedMesh`: the faces (front and back), the lines (an instanced line object, since three has no
+instanced `LineSegments`) and the profile outline, and a pick copy of every placement that is never drawn
+(`app/src/viewport/instancing.ts`).
+
+- **Level of detail.** Every frame the camera moves, each copy's bounding sphere is measured against the screen: under
+  about 40 px across it draws without lines or profile, under about 20 px it is a box of its size (12 triangles, the colour
+  of what it is made of), and a copy outside the view is not drawn. `sketchcraft.labs.noLod = "1"` in localStorage turns it
+  off; `sketchcraft.labs.noInstancing = "1"` draws every copy as plain triangles (the page expands the groups).
+- **What reads the lists.** Picking an instance, hovering, selecting, Zoom Extents and the ground read the groups directly.
+  Anything else that reads `positions`, `triFace`, `edges` ... of such a scene (snapping, box select, painting) gets the lists
+  expanded on first use, as they always were (`instanced.ts`: they are getters on the scene).
+- **Flat instead** (the scene holds those placements as plain triangles, so they cost what they did): a component with fewer than
+  8 copies or under 30,000 triangles in all; a mirrored copy; a copy with Dynamic Component attributes; face-me figures; a
+  component with pictures, painted vertices, unwrapped faces or its own line weights; a copy with a tag when tags have line styles;
+  **anything hidden anywhere in the model** (View > Hidden Geometry draws from the whole expanded model); a component open
+  for editing. In the viewport: X-ray, Color by tag, the physically based and Live styles, sketchy and extension lines, back
+  edges, Hidden Geometry, an open SubD cage and Hide Rest of Model. The page then expands the groups.
+- **No deltas for these scenes.** A scene with instanced groups is sent whole after an edit (#34's delta cannot follow it: its
+  chunks are not placements any more). For the models here that is cheap (0.3 to 3.7 MB, the whole scene being a few
+  hundred KB to a few MB), and the models that instancing does not take (`house`, `flat-150k`) keep their deltas.
+
+Same machine and way of measuring (Apple M1, 8 GB, one run of `node tools/bench/big-models.mjs --runs 1 --models ...`,
+headless Chromium in software GL, load 3 to 10). "Before" is `--no-instancing` (the engine's switch,
+`SKETCHCRAFT_NO_INSTANCING`), "after" the default. The bench orbits the camera a turn in 24 steps, twice: from where the model is
+fitted (all of it in view, "overview") and from a tenth of that distance ("close"), and times each step from moving the camera to
+the next drawn frame, finished (`gl.finish()`). **These are the CPU rasteriser's times, not a GPU's**: what they show is the
+ratio, and that the work scales with what is drawn.
+
+| model | scene bin MB | engine bin build ms | bridge 1st byte ms | scene ready ms | 1st frame ms | orbit overview avg / p95 ms | orbit close avg / p95 ms | page heap MB |
+|---|---|---|---|---|---|---|---|---|
+| site-1k before | 11.6 | 73 | 132 | 1,866 | 2,917 | 274 / 305 | 281 / 299 | 159 |
+| site-1k after | 0.4 | 4 | 6 | 1,410 | 2,808 | 178 / 231 | 199 / 216 | 111 |
+| **site-10k before** | 116.1 | 859 | 869 | 7,646 | 11,665 | 2,366 / 2,502 | 1,799 / 1,858 | 595 |
+| **site-10k after** | 3.5 | 48 | 60 | 2,633 | 3,845 | 251 / 302 | 764 / 902 | 141 |
+| site-10k after, no LOD | 3.5 | 41 | 45 | 1,817 | 6,235 | 2,818 / 3,250 | 902 / 995 | 117 |
+| nested-1m before | 61.0 | 448 | 577 | 4,385 | 6,474 | 1,287 / 1,383 | 1,125 / 1,561 | 347 |
+| nested-1m after | 0.27 | 3 | 86 | 1,589 | 2,565 | 468 / 578 | 428 / 482 | 98 |
+| nested-2m before | 122.0 | 1,059 | 1,029 | 8,333 | 12,263 | 2,603 / 3,067 | 1,805 / 1,911 | 595 |
+| nested-2m after | 0.42 | 6 | 8 | 1,587 | 2,164 | 56 / 74 | 809 / 923 | 98 |
+| flat-150k, house | not instanced: unchanged (49 MB and 2.7 MB, with their deltas) | | | | | | | |
+
+- **The 10,000-tree site**: the scene the viewport is sent goes from 116 MB to 3.5 MB (about 33 times smaller; most of what is
+  left is the header's list of the 10,000 placements, which the JSON scene always held), the engine builds it in 48 ms instead of
+  859, the page is ready in 2.6 s instead of 7.6 and has its first frame at 3.8 s instead of 11.7, and the page's heap is 141 MB
+  instead of 595. An orbit step that took 2.4 s takes 0.25 s here (about 9 times faster) from the fitted view and 0.76 s instead of
+  1.8 s from close in.
+- **What the level of detail is worth**: with it off, the instanced overview costs 2.8 s a step, as much as the flat scene (the
+  GPU is told 10,000 copies instead of one list, but it still draws 1.1 M triangles and as many lines). With it on, the
+  overview draws 120 k triangles (all 10,000 trees are boxes). From close in, 1,562 trees draw in full with their lines and
+  profile, 1,165 without lines, and 7,273 are out of view: 305 k triangles of the 1.12 M, which is where the 764 ms goes.
+- **nested-1m / nested-2m** gain the same way: their menu, which took 19.5 s after the first load (nested-1m) or did not answer
+  (nested-2m), is up in about a second, and an edit to the first frame is 0.35 s instead of 10.9 s. **The page was never
+  the limit on these, the rasteriser was**: that is what 1.1 M triangles (before) against a few thousand (after) means here.
+- **Not measured**: a GPU. The browser here draws with SwiftShader, so absolute frame times are not what the desktop app's
+  would be, and "orbits smoothly" (60 frames a second) is a statement about a real GPU that this run cannot make: the evidence
+  is that the draw work fell from 1.1 M triangles and 1.2 M line segments to about 120 k triangles and a few thousand
+  lines in the overview, and the data from 116 MB to 3.5 MB, not a frame rate. The close-in orbit is the number to watch on a GPU: it draws every
+  copy in view in full.
+- **Where it is still slow** (not profiled): `scene ready` for site-10k is 2.6 s with 3.5 MB on the wire, so what is left is the
+  page's own work on the scene's header (the 10,000 placements as JSON objects, which the outliner and selection need) and React's
+  development build; an edit to a tree sends the whole 3.5 MB scene and takes 0.9 s to the first frame in software GL (no
+  delta). Follow-ups: a delta for placements, and the placements as columns, as the faces and edges are.

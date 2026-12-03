@@ -14,6 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { drainOpenRequests } from "./openrequest";
 import { exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { plainScene } from "./instanced";
 import { clock, LiveLink, rememberLink, rememberedLink, type LinkConfig, type LinkStatus } from "./livelink";
 import { LiveLinkDialog, baseName, linkLine } from "./livelinkdialog";
 import { Icons, Logo } from "./icons";
@@ -471,7 +472,7 @@ function ModelingApp() {
         await refresh();
         return r;
       },
-      __sketchcraftLoadScene: loadScene,
+      __sketchcraftLoadScene: () => loadScene().then(plainScene),
     });
   }, [refresh]);
 

@@ -4,6 +4,7 @@
 // Inside the desktop app this calls Tauri; in a plain browser it talks to
 // `sketchcraft bridge` on 127.0.0.1:5175.
 import { spliceList, type Ops } from "./scenedelta";
+import { attachInstanced, type InstancedGroup, type SceneLists } from "./instanced";
 import { invoke } from "@tauri-apps/api/core";
 import type { HatchUseInfo } from "./hatchswatch";
 import { settleSaves } from "./androidsave";
@@ -186,6 +187,13 @@ export interface ScenePatch {
 }
 
 export interface Scene {
+  /**
+   * Components placed many times, drawn as instances (#33; see instanced.ts). Their placements are not in `rest`; the lists
+   * named `positions`, `triFace`, `edges` ... of a scene that has these are getters that expand them on first use.
+   */
+  instanced?: InstancedGroup[];
+  /** the scene's lists less what `instanced` draws (only on a scene that has groups) */
+  rest?: SceneLists;
   /** which scene this is, for the engine to send only what changed since (see `loadScene`) */
   srev?: number;
   /** set when this scene came as a delta from the one before it */
@@ -435,6 +443,7 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   for (const [i, d] of head.drafts) edgeList[i].draft = d;
   scene.edgeList = edgeList;
   if (scene.delta) return applyDelta(prev, scene);
+  attachInstanced(scene);
   return scene as unknown as Scene;
 }
 
@@ -456,7 +465,7 @@ function mergeRows<T extends { id: number }>(prev: T[], remove: Set<number>, row
 /** The scene after a delta (core/src/scene.rs `delta`, #34): `d` is what was decoded (the small rest of the scene whole, the inserted data in the lists' own names, the changed faces and edges), `prev` the scene it follows. */
 function applyDelta(prev: Scene | undefined, d: Record<string, unknown>): Scene {
   const delta = d.delta as { base: number; tris: Ops; edges: Ops; soft: Ops; removeFaces: number[]; removeEdges: number[] };
-  if (!prev || prev.srev !== delta.base) throw new Error("the scene this follows is not the one held");
+  if (!prev || prev.instanced || prev.srev !== delta.base) throw new Error("the scene this follows is not the one held");
   const added = { positions: d.positions, colors: d.colors, backColors: d.backColors, pbr: d.pbr, triFace: d.triFace, triTex: d.triTex, edges: d.edges, edgeIds: d.edgeIds, softEdges: d.softEdges } as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const own = new Set(["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "delta", "faces", "edgeList"]);
   const out: Record<string, unknown> = { ...(prev as unknown as Record<string, unknown>) };

@@ -48,6 +48,8 @@ pub enum Only<'a> {
     Edges(Id, Id, &'a EdgeUse),
     /// one placement of the model
     Inst(Id),
+    /// everything of the model but these top-level placements (#33: the ones drawn as instances)
+    Except(&'a std::collections::HashSet<Id>),
 }
 
 /// Which edges (by their two vertices) a visible face uses: `world_edges` draws an edge when something visible uses it.
@@ -73,7 +75,7 @@ impl Model {
         tag.as_ref().map_or(true, |t| self.tags.get(t).copied().unwrap_or(true))
     }
 
-    fn group_visible(&self, g: Option<Id>) -> bool {
+    pub(crate) fn group_visible(&self, g: Option<Id>) -> bool {
         // hidden or tag-hidden anywhere up the chain hides it
         self.ancestors(g).iter().all(|g| self.groups.get(g).map_or(true, |g| !g.hidden && self.tag_visible(&g.tag)))
     }
@@ -123,6 +125,21 @@ impl Model {
     pub fn world_faces_of(&self, only: Only) -> Vec<WFace> {
         let mut out = Vec::new();
         self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, Some(only));
+        out
+    }
+
+    /// What a component definition draws, in its own coordinates (the placement's transform not applied), with every
+    /// placement inside it expanded: what each copy of it adds to `world_faces` (#33, instancing). `owner` is `Some(0)`.
+    pub(crate) fn definition_faces(root: &Model, def: &Definition) -> Vec<WFace> {
+        let mut out = Vec::new();
+        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, &Default::default(), &mut out, 1, None);
+        out
+    }
+
+    /// The same for edges (see `definition_faces`).
+    pub(crate) fn definition_edges(root: &Model, def: &Definition) -> Vec<WEdge> {
+        let mut out = Vec::new();
+        def.model.collect_edges(root, DMat4::IDENTITY, Some(0), &Default::default(), &std::sync::Arc::from(vec![0]), None, &mut out, 1, None);
         out
     }
 
@@ -198,7 +215,7 @@ impl Model {
         // each group's innermost tagged owner, worked out once per group (the tag shared, not copied per face)
         let mut by_group: HashMap<Option<Id>, Option<(Id, std::sync::Arc<str>)>> = HashMap::new();
         let faces: Box<dyn Iterator<Item = (&Id, &crate::model::Face)> + '_> = match only {
-            None => Box::new(self.faces.iter()),
+            None | Some(Only::Except(_)) => Box::new(self.faces.iter()),
             Some(Only::Faces(lo, hi)) => Box::new(self.faces.range(lo..hi)),
             Some(_) => Box::new(std::iter::empty()),
         };
@@ -271,6 +288,7 @@ impl Model {
         }
         let insts: Box<dyn Iterator<Item = (&Id, &Instance)> + '_> = match only {
             None => Box::new(self.instances.iter()),
+            Some(Only::Except(skip)) => Box::new(self.instances.iter().filter(move |(id, _)| !skip.contains(*id))),
             Some(Only::Inst(i)) => Box::new(self.instances.get_key_value(&i).into_iter()),
             Some(_) => Box::new(std::iter::empty()),
         };
@@ -338,7 +356,7 @@ impl Model {
         // an edge shows if it isn't hidden and something visible uses it (or it's a free line)
         let own_use;
         let (used, edges): (&EdgeUse, Box<dyn Iterator<Item = (&Id, &crate::model::Edge)> + '_>) = match only {
-            None => {
+            None | Some(Only::Except(_)) => {
                 own_use = self.edge_use();
                 (&own_use, Box::new(self.edges.iter()))
             }
@@ -370,6 +388,7 @@ impl Model {
         }
         let insts: Box<dyn Iterator<Item = (&Id, &Instance)> + '_> = match only {
             None => Box::new(self.instances.iter()),
+            Some(Only::Except(skip)) => Box::new(self.instances.iter().filter(move |(id, _)| !skip.contains(*id))),
             Some(Only::Inst(i)) => Box::new(self.instances.get_key_value(&i).into_iter()),
             Some(_) => Box::new(std::iter::empty()),
         };

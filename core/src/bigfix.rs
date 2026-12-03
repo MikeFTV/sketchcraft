@@ -14,7 +14,7 @@ use glam::{DMat4, DQuat, DVec3};
 use std::sync::Arc;
 
 /// The models the benchmark knows by name, smallest first.
-pub const NAMES: [&str; 8] = ["nested-small", "nested-200k", "house", "flat-150k", "nested-1m", "nested-2m", "nested-8m", "flat-500k"];
+pub const NAMES: [&str; 10] = ["nested-small", "nested-200k", "house", "flat-150k", "nested-1m", "nested-2m", "nested-8m", "flat-500k", "site-1k", "site-10k"];
 
 /// A small seeded generator (splitmix64): the same seed gives the same numbers on every machine.
 pub struct Rng(u64);
@@ -95,6 +95,51 @@ pub fn nested(seed: u64, fanouts: &[usize], top: usize) -> Model {
         let at = DVec3::new((k % side) as f64 * 4.0, (k / side) as f64 * 4.0, 0.0);
         let id = m.new_id();
         let i = place(&mut m, below, &mut rng, at, true);
+        m.instances.insert(id, i);
+    }
+    m
+}
+
+/// A site: a ground plane and `trees` placements of one tree component (a trunk and three cones, about 110 triangles), on
+/// a jittered grid, each turned and scaled a little (#33: the repeated-component case).
+pub fn site(seed: u64, trees: usize) -> Model {
+    use std::f64::consts::TAU;
+    let mut rng = Rng::new(seed);
+    let mut m = Model::default();
+    let mut tree = Model::default();
+    {
+        let mut mesh = Mesh::new(&mut tree, None);
+        let ring = |n: usize, r: f64, z: f64| (0..n).map(|k| DVec3::new(r * (k as f64 / n as f64 * TAU).cos(), r * (k as f64 / n as f64 * TAU).sin(), z)).collect::<Vec<_>>();
+        // trunk: 8 sides and a cap
+        let (lo, hi) = (ring(8, 0.15, 0.0), ring(8, 0.15, 1.2));
+        for k in 0..8 {
+            let j = (k + 1) % 8;
+            mesh.face(&[lo[k], lo[j], hi[j], hi[k]], &[], None);
+        }
+        mesh.face(&hi.iter().rev().copied().collect::<Vec<_>>(), &[], None);
+        // three cones, 16 sides, each with a base
+        for (z, r, h) in [(1.0, 1.4, 1.6), (2.0, 1.1, 1.5), (3.0, 0.8, 1.4)] {
+            let base = ring(16, r, z);
+            let tip = DVec3::new(0.0, 0.0, z + h);
+            for k in 0..16 {
+                mesh.face(&[base[k], base[(k + 1) % 16], tip], &[], None);
+            }
+            mesh.face(&base.iter().rev().copied().collect::<Vec<_>>(), &[], None);
+        }
+    }
+    let def = define(&mut m, "Tree", tree);
+    let side = (trees as f64).sqrt().ceil().max(1.0) as usize;
+    let extent = side as f64 * 4.0;
+    {
+        let mut mesh = Mesh::new(&mut m, None);
+        mesh.face(&[DVec3::new(-2.0, -2.0, -0.01), DVec3::new(extent, -2.0, -0.01), DVec3::new(extent, extent, -0.01), DVec3::new(-2.0, extent, -0.01)], &[], None);
+    }
+    for k in 0..trees {
+        let at = DVec3::new((k % side) as f64 * 4.0 + rng.range(0.0, 1.5), (k / side) as f64 * 4.0 + rng.range(0.0, 1.5), 0.0);
+        let sc = rng.range(0.8, 1.3);
+        let id = m.new_id();
+        let yaw = rng.range(0.0, TAU);
+        let i = Instance { def, name: String::new(), transform: DMat4::from_scale_rotation_translation(DVec3::splat(sc), DQuat::from_rotation_z(yaw), at), tag: None, hidden: false, attrs: Default::default(), parent: None };
         m.instances.insert(id, i);
     }
     m
@@ -236,6 +281,9 @@ pub fn by_name(name: &str, seed: u64) -> Option<Model> {
         "nested-2m" => nested(seed, &[10, 10], 1_000),
         // the size of #296: about 8 million expanded edges and faces, over the limit
         "nested-8m" => nested(seed, &[10, 10], 4_100),
+        // a ground and 1,000 / 10,000 placements of one tree (#33)
+        "site-1k" => site(seed, 1_000),
+        "site-10k" => site(seed, 10_000),
         _ => return None,
     })
 }
