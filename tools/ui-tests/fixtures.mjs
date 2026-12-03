@@ -117,18 +117,18 @@ const thumb = await toilet.first().locator('img.thumb').count();
 check(thumb === 1, 'the tile has a thumbnail picture');
 
 // searching finds fixtures by name and by room
-await p.locator('.lib-search').fill('bed');
+await p.locator('.lib-search[placeholder="Search components"]').fill('bed');
 await wait(300);
 const beds = (await section.locator('.tile-name').allInnerTexts()).map((t) => t.trim());
 check(['Queen bed', 'King bed', 'Twin bed'].every((n) => beds.includes(n)) && !beds.includes('Toilet'), `searching "bed" finds the three beds, and their room (${beds.join(', ')})`);
-await p.locator('.lib-search').fill('queen');
+await p.locator('.lib-search[placeholder="Search components"]').fill('queen');
 await wait(300);
 check((await section.locator('.tile.comp').count()) === 1, 'searching "queen" leaves one tile');
-await p.locator('.lib-search').fill('laundry');
+await p.locator('.lib-search[placeholder="Search components"]').fill('laundry');
 await wait(300);
 const laundry = (await section.locator('.tile-name').allInnerTexts()).map((t) => t.trim());
 check(laundry.join() === 'Washer,Dryer', `searching a room name finds its fixtures (${laundry.join(', ')})`);
-await p.locator('.lib-search').fill('toilet');
+await p.locator('.lib-search[placeholder="Search components"]').fill('toilet');
 await wait(300);
 check((await section.locator('.tile.comp').count()) === 1, 'searching "toilet" leaves one tile');
 

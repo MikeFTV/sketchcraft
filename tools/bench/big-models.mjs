@@ -196,6 +196,13 @@ async function browserStage(expectTris) {
     const errors = [];
     p.on('pageerror', (e) => errors.push(String(e.message).split('\n')[0]));
     p.on('console', (m) => m.type() === 'error' && errors.push(m.text().split('\n')[0]));
+    // how many times the page asks for the scene, and how many commands it sends (a busy bridge answers one thing at a time)
+    const asked = { scene: 0, exec: 0, log: [] };
+    p.on('request', (rq) => {
+      const u = rq.url();
+      if (/\/scene(\.bin)?$/.test(u)) (asked.scene++, asked.log.push(['scene', Math.round(performance.now() - t0)]));
+      else if (/\/exec/.test(u)) (asked.exec++, asked.log.push(['exec', Math.round(performance.now() - t0), rq.postData()?.slice(0, 40)]));
+    });
     const t0 = performance.now();
     await p.goto(PG, { waitUntil: 'commit' });
     try {
@@ -212,7 +219,8 @@ async function browserStage(expectTris) {
     await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').click();
     await p.getByRole('menu', { name: 'File', exact: true }).waitFor({ timeout: 60_000 });
     const menu = Math.round(performance.now() - t1);
-    return { browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
+    if (process.env.BENCH_DEBUG) console.log(JSON.stringify(asked));
+    return { browser_scene_requests: asked.scene, browser_exec_requests: asked.exec, browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
   } finally {
     await b.close();
   }
