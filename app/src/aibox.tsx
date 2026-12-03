@@ -77,7 +77,11 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
   const field = useRef<HTMLInputElement>(null);
   // the box takes focus back when an answer is in, so the next request can be typed straight away
   useEffect(() => { if (!busy) field.current?.focus(); }, [busy]);
-  useEffect(() => end.current?.scrollIntoView?.({ block: "end" }), [log, busy]);
+  // braces: an effect must return nothing or a cleanup. Newer Chromium (WebView2 158) gives scrollIntoView a Promise
+  // as its value, and React called that as a cleanup: the window crashed on the first answer.
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "end" });
+  }, [log, busy]);
   if (!inTauri) return <div className="aibox-note">{t("aibox.desktopOnly")}</div>;
   const push = (turn: Turn) => setLog((l) => [...l.slice(-60), turn]);
 

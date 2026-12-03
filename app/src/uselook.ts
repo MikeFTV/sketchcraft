@@ -37,7 +37,9 @@ export function useLook({ tool, chooseTool, setStyles, setTab }: {
 }) {
   // skin and workspace, remembered between launches
   const [skin, setSkinState] = useState<Skin>(rememberedSkin);
-  useEffect(() => applySkin(skin), [skin]);
+  useEffect(() => {
+    applySkin(skin);
+  }, [skin]);
   const wearSkin = (s: Skin, useBackdrop: boolean) => {
     setSkinState(s);
     store.set("sketchcraft.skin", s.id);

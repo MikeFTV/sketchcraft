@@ -46,7 +46,9 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
         .slice(0, 12),
     [commands, q]
   );
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
   useEffect(() => setAt(0), [q]);
   const pick = (c: Command | undefined) => {
     if (!c) return;
