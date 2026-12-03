@@ -1,0 +1,5 @@
+# Sentences people actually typed, one a line. gen_stories.mjs reads each with facets.json and derives its checks.
+2000s house with 5 bedrooms that 5000square feet
+make me a studio apartment
+modern 2story 3000sqft
+craftman 1 story 1600sqsf

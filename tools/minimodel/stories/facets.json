@@ -1,8 +1,105 @@
 {
- "about": "The facet catalog: how people describe a home (what it is, style, storeys, size, bedrooms, bathrooms, garage, place) and the plan options they ask for after. Each value carries its wordings (say), what it implies that the engine's `check` can measure (score: project_score.mjs kinds; numbers may use ${area_m2}, ${lo}, ${hi}), what is implied but not measurable yet (soft), numbers other facets read (attrs) and what it doesn't go with (only). A value of null in `values` is 'not said': no words, no checks. gen_stories.mjs samples combinations so every pair of values appears at least once. Add a facet or a value here; never in code. Rules that join facets: every value's only.storeys must agree (a ranch townhouse can't be); bedrooms need min_sqft_per..max_sqft_per of floor each; bathrooms min_sqft_per each.",
+ "about": "The facet catalog: how people describe a home (what it is, style, storeys, size, bedrooms, bathrooms, garage, place) and the plan options they ask for after. Each value carries its wordings (say), what it implies that the engine's `check` can measure (score: project_score.mjs kinds; numbers may use ${area_m2}, ${lo}, ${hi}), what is implied but not measurable yet (soft), numbers other facets read (attrs) and what it doesn't go with (only). A value of null in `values` is 'not said': no words, no checks. gen_stories.mjs samples combinations so every pair of values appears at least once. Add a facet or a value here; never in code. Rules that join facets: every value's only.storeys must agree (a ranch townhouse can't be); bedrooms need min_sqft_per..max_sqft_per of floor each; bathrooms min_sqft_per each. Facets may also carry `parse` (a regex for numbers people type); gen_stories.mjs --say reads a free sentence with the catalog and derives its checks.",
  "sqft_m2": 0.09290304,
  "area_tolerance": 0.12,
  "facets": {
+  "era": {
+   "values": {
+    "_none": null,
+    "1920s": {
+     "say": [
+      "1920s",
+      "1920s-era"
+     ],
+     "only": {
+      "storeys": [
+       1,
+       2
+      ]
+     },
+     "soft": [
+      {
+       "name": "1920s: front porch",
+       "kind": "has",
+       "match": "porch"
+      }
+     ]
+    },
+    "1950s": {
+     "say": [
+      "1950s",
+      "mid-50s",
+      "1950s-era"
+     ],
+     "only": {
+      "storeys": [
+       1,
+       2
+      ],
+      "max_sqft": 2400
+     }
+    },
+    "1970s": {
+     "say": [
+      "1970s",
+      "70s"
+     ],
+     "soft": [
+      {
+       "name": "1970s: family room",
+       "kind": "has",
+       "match": "family|den"
+      }
+     ]
+    },
+    "1990s": {
+     "say": [
+      "1990s",
+      "90s"
+     ],
+     "soft": [
+      {
+       "name": "1990s: formal dining",
+       "kind": "has",
+       "match": "dining"
+      }
+     ]
+    },
+    "2000s": {
+     "say": [
+      "2000s",
+      "early 2000s",
+      "2000s-era"
+     ],
+     "soft": [
+      {
+       "name": "2000s: great room",
+       "kind": "has",
+       "match": "great|family|living"
+      },
+      {
+       "name": "2000s: bonus room or loft",
+       "kind": "has",
+       "match": "bonus|loft|media"
+      }
+     ]
+    },
+    "2020s": {
+     "say": [
+      "2020s",
+      "new-build",
+      "brand new"
+     ],
+     "soft": [
+      {
+       "name": "2020s: open kitchen",
+       "kind": "has",
+       "match": "kitchen"
+      }
+     ]
+    }
+   }
+  },
   "type": {
    "values": {
     "house": {
@@ -307,7 +404,8 @@
       }
      ]
     }
-   }
+   },
+   "parse": "(\\d|one|two|three|single)\\s*-?\\s*(?:stor(?:e)?y|stories|storeys|level|floor)s?"
   },
   "size": {
    "values": {
@@ -391,19 +489,36 @@
     },
     "m2_220": {
      "m2": 220
+    },
+    "5000": {
+     "sqft": 5000
+    },
+    "3500": {
+     "sqft": 3500
+    },
+    "750": {
+     "sqft": 750
     }
    },
    "sqft_say": [
     "about {n} square feet",
     "roughly {n:,} sq ft",
     "{n} sqft",
-    "around {n:,} sq. ft."
+    "around {n:,} sq. ft.",
+    "{n}square feet",
+    "{n} sq ft",
+    "{n}sf",
+    "that {n} square feet"
    ],
    "m2_say": [
     "about {n} square metres",
     "around {n} m2",
     "{n} m\u00b2"
-   ]
+   ],
+   "parse": {
+    "sqft": "(\\d[\\d,]{2,}(?:\\.\\d+)?)\\s*-?\\s*(?:sq\\w*\\.?(?:\\s*f(?:ee|oo)?t\\.?)?|square\\s*f\\w*|sf\\b|s\\.f\\.|ft2|ft\u00b2|feet\\b)",
+    "m2": "(\\d[\\d,]*(?:\\.\\d+)?)\\s*-?\\s*(?:m2|m\u00b2|sq\\.?\\s*m\\b|square\\s*met(?:er|re)s?)"
+   }
   },
   "beds": {
    "values": {
@@ -431,7 +546,8 @@
    ],
    "match": "^(?!.*bath).*(bed|suite|primary|master)",
    "min_sqft_per": 350,
-   "max_sqft_per": 1300
+   "max_sqft_per": 1300,
+   "parse": "(\\d+|one|two|three|four|five|six|seven)\\s*-?\\s*(?:bed(?:room)?s?|br\\b)"
   },
   "baths": {
    "values": {
@@ -463,7 +579,8 @@
     0.4,
     1.0
    ],
-   "over_beds_max": 0.5
+   "over_beds_max": 0.5,
+   "parse": "(\\d+(?:\\.5)?|one|two|three|four)\\s*-?\\s*(?:bath(?:room)?s?|ba\\b)"
   },
   "garage": {
    "values": {
@@ -516,7 +633,7 @@
        "min": 1
       },
       {
-       "name": "garage door 4.8 m+ (or two)",
+       "name": "garage door 2.4 m+",
        "kind": "door_width",
        "min": 2.4
       }
@@ -550,7 +667,11 @@
    "not_for": [
     "studio",
     "adu"
-   ]
+   ],
+   "parse": {
+    "re": "(\\d|one|two|three)\\s*-?\\s*car\\b",
+    "key": "{n}car"
+   }
   },
   "place": {
    "values": {
@@ -744,7 +865,10 @@
   "I'd like a {size_before} {storeys} {style} {type}{size_after}{beds_baths_with}{garage_with} {place}.",
   "{Style} {storeys} {type} {place}{beds_baths_comma}{size_comma}{garage_comma} please.",
   "Can you make me a {beds_baths} {style} {type}{size_after}, {storeys}{garage_with} {place}?",
-  "Build a {size_before} {type} {place}: {style}, {storeys}{beds_baths_comma}{garage_comma}{size_comma}."
+  "Build a {size_before} {type} {place}: {style}, {storeys}{beds_baths_comma}{garage_comma}{size_comma}.",
+  "{era} {type} with {beds_baths} that {size_raw}{garage_comma} {place}",
+  "{size_raw} {style} {type} {storeys}{beds_baths_comma} {place}",
+  "need a {era} {style} {type} {place}{beds_baths_comma}{size_comma}"
  ],
  "options": {
   "about": "Plan options asked after the first answer: the same house, slightly different. `when` limits them by the story's attrs.",
