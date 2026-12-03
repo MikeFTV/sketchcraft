@@ -64,6 +64,8 @@ pub struct Bulk {
     pub edges: Vec<EdgeRow>,
     /// where the chunks of the scene sit, when a delta can follow it (see `delta`)
     pub layout: Option<Layout>,
+    /// components drawn as instances (#33), only in the scene the viewport gets as bytes
+    pub instanced: Vec<IGroup>,
 }
 
 fn rounded(x: f32, step: f64) -> f64 {
@@ -111,6 +113,12 @@ impl Bulk {
     /// edge), `edges:v` (2), `edges:group` and `edges:curve` (-1: none) and `edges:flags` (1: soft, 2: seam). The
     /// header's `drafts` lists `[edge index, draft]` for the few edges that have their own pen. The page makes the
     /// same lists of objects from them as the JSON holds.
+    ///
+    /// Components drawn as instances (#33, `plan_instancing`) come as groups: the header's `instanced` lists
+    /// `{def, count, tris, edges, soft}` for group `k`, and its arrays are named `ig{k}.positions` (triangles in the component's
+    /// own coordinates, 9 numbers each), `.colors`, `.backColors` (3 a triangle), `.pbr` (2), `.edges` and `.softEdges` (6 a
+    /// segment), `.ids` (each placement's id) and `.mats` (its transform, 16 numbers, column-major). The lists named
+    /// `positions`, `triFace`, `edges` ... then leave those placements out.
     pub fn encode(mut self, scene: Value) -> Vec<u8> {
         let (faces, edges) = (std::mem::take(&mut self.faces), std::mem::take(&mut self.edges));
         let mut materials: Vec<String> = Vec::new();
@@ -139,8 +147,12 @@ impl Bulk {
             });
             hidden.push(f.hidden as u8);
         }
-        let mut arrays = self.arrays;
-        arrays.extend([
+        let mut arrays: Vec<(String, Arr)> = self.arrays.into_iter().map(|(n, a)| (n.to_string(), a)).collect();
+        for (k, g) in std::mem::take(&mut self.instanced).into_iter().enumerate() {
+            arrays.extend(g.arrays(k));
+        }
+        let arrays_rows = |a: [(&str, Arr); 8]| a.map(|(n, x)| (n.to_string(), x));
+        arrays.extend(arrays_rows([
             ("faces:id", Arr::U32(id)),
             ("faces:normal", Arr::F64(normal)),
             ("faces:start", Arr::U32(start)),
@@ -149,7 +161,7 @@ impl Bulk {
             ("faces:area", Arr::F64(area)),
             ("faces:material", Arr::I32(material)),
             ("faces:hidden", Arr::U8(hidden)),
-        ]);
+        ]));
         let n = edges.len();
         let (mut id, mut ab, mut v, mut group, mut curve, mut flags) = (Vec::with_capacity(n), Vec::with_capacity(n * 6), Vec::with_capacity(n * 2), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
         for (i, e) in edges.iter().enumerate() {
@@ -164,14 +176,17 @@ impl Bulk {
                 drafts.push(json!([i, e.draft]));
             }
         }
-        arrays.extend([
-            ("edges:id", Arr::U32(id)),
-            ("edges:ab", Arr::F64(ab)),
-            ("edges:v", Arr::U32(v)),
-            ("edges:group", Arr::I32(group)),
-            ("edges:curve", Arr::I32(curve)),
-            ("edges:flags", Arr::U8(flags)),
-        ]);
+        arrays.extend(
+            [
+                ("edges:id", Arr::U32(id)),
+                ("edges:ab", Arr::F64(ab)),
+                ("edges:v", Arr::U32(v)),
+                ("edges:group", Arr::I32(group)),
+                ("edges:curve", Arr::I32(curve)),
+                ("edges:flags", Arr::U8(flags)),
+            ]
+            .map(|(n, x)| (n.to_string(), x)),
+        );
         let mut data: Vec<u8> = Vec::new();
         let mut table = Vec::new();
         for (name, a) in arrays {
@@ -454,17 +469,37 @@ pub fn build(root: &Model, ctx: Option<u32>) -> Value {
     out
 }
 
-/// The scene without its big arrays, and the arrays (see `Bulk`).
+/// The scene without its big arrays, and the arrays (see `Bulk`): every placement expanded to triangles, the same
+/// as the JSON scene.
 pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
+    build_parts_with(root, ctx, false)
+}
+
+/// The scene for the viewport as bytes: a component placed many times is sent once with its placements (`instancing`).
+pub fn build_parts_binary(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
+    build_parts_with(root, ctx, instancing_on())
+}
+
+/// `instancing`: send a component that is placed `MIN_INSTANCES` times or more as its geometry once and a transform for
+/// each placement (see `plan_instancing`), leaving those placements out of the lists of triangles and lines.
+pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Value, Bulk) {
     // too heavy to draw: the model stays open and its own list entries are still sent, but none of its expanded geometry
     let too_heavy = root.expanded_triangles().ok().filter(|&n| n > MAX_SCENE_TRIANGLES);
     // face-me figures are drawn on their own (the viewer turns them to the camera)
     let figs: Figures = root.face_me_placements().into_iter().map(|(id, p, a)| (id, (p, a))).collect();
     let mut fig_tris: FigTris = Default::default();
+    // (not while a component is open: it is drawn and edited in place)
+    let plan = if instancing && ctx.is_none() && too_heavy.is_none() { plan_instancing(root) } else { None };
+    let (except, groups) = plan.unwrap_or_default();
     let mut tris = Tris::default();
-    add_faces(root, if too_heavy.is_some() { Vec::new() } else { root.world_faces() }, &figs, &mut fig_tris, &mut tris);
     let mut segs = Segs::default();
-    add_edges(root, if too_heavy.is_some() { Vec::new() } else { root.world_edges() }, &figs, &mut fig_tris, &mut segs);
+    if too_heavy.is_none() && !groups.is_empty() {
+        add_faces(root, root.world_faces_of(Only::Except(&except)), &figs, &mut fig_tris, &mut tris);
+        add_edges(root, root.world_edges_of(Only::Except(&except)), &figs, &mut fig_tris, &mut segs);
+    } else {
+        add_faces(root, if too_heavy.is_some() { Vec::new() } else { root.world_faces() }, &figs, &mut fig_tris, &mut tris);
+        add_edges(root, if too_heavy.is_some() { Vec::new() } else { root.world_edges() }, &figs, &mut fig_tris, &mut segs);
+    }
 
     // editable faces: top level, or the definition being edited (in world space)
     let (m, t) = match ctx.and_then(|d| root.definitions.get(&d).map(|def| (d, def))) {
@@ -493,6 +528,9 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
     }
     let edge_list: Vec<EdgeRow> = m.edges.iter().map(|(&id, e)| edge_row(m, id, e, t)).collect();
     let mut out = rest_of_scene(root, ctx, m, t, &tris.textures, &fig_tris, &figs, &segs.style_table, too_heavy);
+    if !groups.is_empty() {
+        out["instanced"] = json!(groups.iter().map(|g| json!({"def": g.def, "count": g.ids.len(), "tris": g.tris.tri_face.len(), "edges": g.segs.edges.len() / 6, "soft": g.segs.soft_edges.len() / 6})).collect::<Vec<_>>());
+    }
     // The arrays are rounded when they are written (see `Arr`): 0.01 mm positions, 1/1000 colors; texture
     // coordinates only when something is textured.
     let textured = tris.tri_tex.iter().any(|t| *t >= 0) || tris.any_own_uv;
@@ -503,7 +541,7 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
     }).collect();
     let ghost = if too_heavy.is_some() { Vec::new() } else { ghost_edges(root) };
     // a scene a delta can follow (see `delta`): nothing that comes from the whole model rather than from its chunks
-    let layout = (too_heavy.is_none() && ctx.is_none() && fig_tris.is_empty() && tris.plain() && !tris.any_own_uv && segs.style_table.is_empty() && seams.is_empty() && ghost.is_empty() && delta_model_ok(root))
+    let layout = (groups.is_empty() && too_heavy.is_none() && ctx.is_none() && fig_tris.is_empty() && tris.plain() && !tris.any_own_uv && segs.style_table.is_empty() && seams.is_empty() && ghost.is_empty() && delta_model_ok(root))
         .then(|| Layout { tris: std::mem::take(&mut tris.runs), edges: std::mem::take(&mut segs.runs) });
     let Tris { positions, colors, back_colors, tri_face, uvs, vcolors, any_vcol, tri_tex, tri_uv, any_own_uv, pbr, .. } = tris;
     let Segs { edges, edge_ids, soft_edges, edge_style, style_table, .. } = segs;
@@ -526,7 +564,115 @@ pub fn build_parts(root: &Model, ctx: Option<u32>) -> (Value, Bulk) {
         ("editPositions", Arr::F32(edit_pos, 0.0)),
         ("editTriFace", Arr::U32(edit_tri)),
     ];
-    (out, Bulk { arrays, faces, edges: edge_list, layout })
+    (out, Bulk { arrays, faces, edges: edge_list, layout, instanced: groups })
+}
+
+// ---- instancing (#33) ---------------------------------------------------------------------------------------------
+
+/// The fewest placements of one component that are sent as instances: fewer are cheaper as plain triangles.
+pub const MIN_INSTANCES: usize = 8;
+
+/// And the fewest triangles the copies add up to: a small component placed a few dozen times (a window), or a model of a few
+/// tens of thousands of triangles, stays in the lists, where an edit can still be sent as a delta (#34) and nothing needs the
+/// instanced drawing.
+pub const MIN_INSTANCED_TRIANGLES: usize = 30_000;
+
+/// Whether the viewport's scene sends repeated components as instances. On; `SKETCHCRAFT_NO_INSTANCING` turns it off in a
+/// native build (the benchmark's "before"). The browser engine always has it on.
+pub fn instancing_on() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::env::var_os("SKETCHCRAFT_NO_INSTANCING").is_none()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        true
+    }
+}
+
+/// One component drawn as instances: what one copy draws (in the component's own coordinates, nested placements
+/// expanded), and where each placement puts it.
+pub struct IGroup {
+    pub def: u32,
+    tris: Tris,
+    segs: Segs,
+    /// the placement of each copy (its id: what picking and selection name it by)
+    ids: Vec<u32>,
+    /// its transform, column-major, 16 numbers a placement
+    mats: Vec<f32>,
+}
+
+impl IGroup {
+    /// The arrays of group `k`: `ig{k}.positions`, `.colors`, `.backColors`, `.pbr` (per triangle, as the scene's own),
+    /// `.edges`, `.softEdges` (6 numbers a segment), `.ids` and `.mats`.
+    fn arrays(self, k: usize) -> Vec<(String, Arr)> {
+        let n = |what: &str| format!("ig{k}.{what}");
+        vec![
+            (n("positions"), Arr::F32(self.tris.positions, 1e-5)),
+            (n("colors"), Arr::F32(self.tris.colors, 1e-3)),
+            (n("backColors"), Arr::F32(self.tris.back_colors, 1e-3)),
+            (n("pbr"), Arr::F32(self.tris.pbr, 1e-2)),
+            (n("edges"), Arr::F32(self.segs.edges, 1e-5)),
+            (n("softEdges"), Arr::F32(self.segs.soft_edges, 0.0)),
+            (n("ids"), Arr::U32(self.ids)),
+            (n("mats"), Arr::F32(self.mats, 0.0)),
+        ]
+    }
+}
+
+/// Which top-level placements are drawn as instances, and the groups they make (None: none are). A placement is when
+/// its component is placed at least `MIN_INSTANCES` times (and the copies add up to `MIN_INSTANCED_TRIANGLES`) by placements that draw the same way: shown, not mirrored,
+/// no Dynamic Component attributes, not face-me, and (when tags have line styles) untagged. A component is when what
+/// it draws is plain: no pictures, painted vertices or unwrapped faces, no line weights of its own, and it has
+/// triangles. Anything else stays in the flat lists, so the scene holds it as it always did. With anything hidden
+/// nothing is (View > Hidden Geometry draws the hidden things' lines from the whole expanded model).
+fn plan_instancing(root: &Model) -> Option<(std::collections::HashSet<u32>, Vec<IGroup>)> {
+    use std::collections::{BTreeMap, HashSet};
+    if any_hidden(root) {
+        return None;
+    }
+    let mut by_def: BTreeMap<u32, Vec<(u32, glam::DMat4)>> = BTreeMap::new();
+    for (id, inst) in &root.instances {
+        let Some(def) = root.definitions.get(&inst.def) else { continue };
+        if def.face_me || !def.attrs.is_empty() || !inst.attrs.is_empty() {
+            continue;
+        }
+        if !root.tag_visible(&inst.tag) || !root.group_visible(inst.parent) || (inst.tag.is_some() && !root.drafting.tag_styles.is_empty()) {
+            continue;
+        }
+        let t = inst.transform;
+        // a mirrored copy turns its faces inside out (the viewport can't flip them per copy)
+        if !t.to_cols_array().iter().all(|x| x.is_finite()) || t.determinant() <= 1e-12 {
+            continue;
+        }
+        by_def.entry(inst.def).or_default().push((*id, t));
+    }
+    let (figs, mut fig_tris): (Figures, FigTris) = Default::default();
+    let (mut except, mut groups) = (HashSet::new(), Vec::new());
+    for (d, list) in by_def {
+        if list.len() < MIN_INSTANCES {
+            continue;
+        }
+        let def = &root.definitions[&d];
+        let mut tris = Tris::default();
+        add_faces(root, Model::definition_faces(root, def), &figs, &mut fig_tris, &mut tris);
+        if tris.tri_face.is_empty() || tris.tri_face.len() * list.len() < MIN_INSTANCED_TRIANGLES || !tris.plain() {
+            continue;
+        }
+        let mut segs = Segs::default();
+        add_edges(root, Model::definition_edges(root, def), &figs, &mut fig_tris, &mut segs);
+        if !segs.style_table.is_empty() {
+            continue;
+        }
+        let mut mats = Vec::with_capacity(list.len() * 16);
+        for (_, t) in &list {
+            mats.extend(t.to_cols_array().map(|x| x as f32));
+        }
+        let ids: Vec<u32> = list.iter().map(|(i, _)| *i).collect();
+        except.extend(ids.iter().copied());
+        groups.push(IGroup { def: d, tris, segs, ids, mats });
+    }
+    (!groups.is_empty()).then_some((except, groups))
 }
 
 /// Everything in a scene but its triangles, lines, faces and edges: the model's groups, placements, components, tags,
@@ -821,6 +967,10 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
     if now.expanded_triangles().ok().is_none_or(|n| n > MAX_SCENE_TRIANGLES) {
         return None;
     }
+    // a scene with instanced components is sent whole (its placements are not chunks of the lists)
+    if instancing_on() && plan_instancing(now).is_some() {
+        return None;
+    }
     let mut moved: HashSet<u32> = HashSet::new();
     diff_maps(&old.vertices, &now.vertices, |i, _, _| {
         moved.insert(i);
@@ -964,5 +1114,140 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         ("edgeIds", Arr::U32(segs.edge_ids)),
         ("softEdges", Arr::F32(segs.soft_edges, 0.0)),
     ];
-    Some((scene, Bulk { arrays, faces, edges, layout: None }, lay))
+    Some((scene, Bulk { arrays, faces, edges, layout: None, instanced: Vec::new() }, lay))
+}
+
+#[cfg(test)]
+mod instancing_tests {
+    use super::*;
+    use glam::{DMat4, DVec3};
+
+    fn f32s<'a>(b: &'a Bulk, name: &str) -> &'a [f32] {
+        match b.arrays.iter().find(|(n, _)| *n == name) {
+            Some((_, Arr::F32(v, _))) => v,
+            _ => panic!("no f32 array {name}"),
+        }
+    }
+    fn u32s<'a>(b: &'a Bulk, name: &str) -> &'a [u32] {
+        match b.arrays.iter().find(|(n, _)| *n == name) {
+            Some((_, Arr::U32(v))) => v,
+            _ => panic!("no u32 array {name}"),
+        }
+    }
+    /// the triangles (9 numbers) or segments (6) of each owner, in the order they come in
+    fn by_owner<const N: usize>(list: &[f32], owner: &[u32]) -> std::collections::BTreeMap<u32, Vec<[f32; N]>> {
+        let mut m: std::collections::BTreeMap<u32, Vec<[f32; N]>> = Default::default();
+        for (i, o) in owner.iter().enumerate() {
+            m.entry(*o).or_default().push(std::array::from_fn(|k| list[i * N + k]));
+        }
+        m
+    }
+    /// the same things for the same owners in the same order, to a tenth of a millimetre or so (the copies are placed by a
+    /// 32-bit transform of 32-bit corners; the flat lists place 64-bit corners and round once)
+    fn same<const N: usize>(a: &std::collections::BTreeMap<u32, Vec<[f32; N]>>, b: &std::collections::BTreeMap<u32, Vec<[f32; N]>>) {
+        assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>(), "the same owners");
+        for (o, x) in a {
+            let y = &b[o];
+            assert_eq!(x.len(), y.len(), "owner {o}");
+            for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                for k in 0..N {
+                    assert!((p[k] - q[k]).abs() < 1e-3, "owner {o} item {i} number {k}: {} against {}", p[k], q[k]);
+                }
+            }
+        }
+    }
+    /// what the viewport's page does with a scene's instanced groups: each copy's triangles and lines placed by its transform
+    fn expand(b: &Bulk) -> (Vec<f32>, Vec<u32>, Vec<f32>, Vec<u32>, Vec<f32>) {
+        let (mut pos, mut own, mut edges, mut eown, mut soft) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for g in &b.instanced {
+            for (k, id) in g.ids.iter().enumerate() {
+                let m = DMat4::from_cols_array(&std::array::from_fn(|i| g.mats[k * 16 + i] as f64));
+                let put = |src: &[f32], dst: &mut Vec<f32>| {
+                    for p in src.chunks(3) {
+                        let w = m.transform_point3(DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64));
+                        dst.extend([w.x as f32, w.y as f32, w.z as f32]);
+                    }
+                };
+                put(&g.tris.positions, &mut pos);
+                own.extend(std::iter::repeat(*id).take(g.tris.tri_face.len()));
+                put(&g.segs.edges, &mut edges);
+                eown.extend(std::iter::repeat(*id).take(g.segs.edges.len() / 6));
+                put(&g.segs.soft_edges, &mut soft);
+            }
+        }
+        (pos, own, edges, eown, soft)
+    }
+
+    #[test]
+    fn instanced_scene_expands_to_the_flat_scenes_triangles_and_lines() {
+        let model = crate::bigfix::site(3, 300);
+        let (flat_scene, flat) = build_parts_with(&model, None, false);
+        let (scene, inst) = build_parts_with(&model, None, true);
+        assert!(flat_scene.get("instanced").is_none(), "the JSON scene is unchanged");
+        assert_eq!(inst.instanced.len(), 1);
+        assert_eq!(inst.instanced[0].ids.len(), 300);
+        assert_eq!(scene["instanced"][0]["count"], 300);
+        // only the ground is left in the flat lists
+        assert_eq!(u32s(&inst, "triFace").len(), 2);
+        let (mut pos, mut own, mut edges, mut eown, soft) = expand(&inst);
+        pos.extend_from_slice(f32s(&inst, "positions"));
+        own.extend_from_slice(u32s(&inst, "triFace"));
+        edges.extend_from_slice(f32s(&inst, "edges"));
+        eown.extend_from_slice(u32s(&inst, "edgeIds"));
+        same(&by_owner::<9>(&pos, &own), &by_owner::<9>(f32s(&flat, "positions"), u32s(&flat, "triFace")));
+        same(&by_owner::<6>(&edges, &eown), &by_owner::<6>(f32s(&flat, "edges"), u32s(&flat, "edgeIds")));
+        assert_eq!(soft.len() + f32s(&inst, "softEdges").len(), f32s(&flat, "softEdges").len());
+        // the model's own faces and edges (what is picked and measured) are the same either way
+        assert_eq!(flat.faces.len(), inst.faces.len());
+        assert_eq!(flat.edges.len(), inst.edges.len());
+        // much less is sent
+        assert!(inst.instanced[0].tris.tri_face.len() > 50);
+        assert!(f32s(&inst, "positions").len() * 20 < f32s(&flat, "positions").len());
+    }
+
+    #[test]
+    fn what_instancing_cannot_draw_stays_flat() {
+        // a few copies, or copies that add up to little: not worth it
+        let m = crate::bigfix::site(3, MIN_INSTANCES - 1);
+        assert!(build_parts_with(&m, None, true).1.instanced.is_empty());
+        let m = crate::bigfix::site(3, 30);
+        assert!(build_parts_with(&m, None, true).1.instanced.is_empty(), "30 trees are 3,300 triangles");
+        // a mirrored copy and a copy with Dynamic Component attributes
+        let mut m = crate::bigfix::site(3, 300);
+        let ids: Vec<u32> = m.instances.keys().copied().collect();
+        m.instances.get_mut(&ids[0]).unwrap().transform = DMat4::from_scale(DVec3::new(-1.0, 1.0, 1.0));
+        m.instances.get_mut(&ids[1]).unwrap().attrs.insert("lenx".into(), "2".into());
+        let (_, b) = build_parts_with(&m, None, true);
+        assert_eq!(b.instanced[0].ids.len(), 298, "the mirrored and the dynamic copy stay flat");
+        assert!(!b.instanced[0].ids.contains(&ids[0]) && !b.instanced[0].ids.contains(&ids[1]));
+        let (_, flat) = build_parts_with(&m, None, false);
+        let (mut pos, mut own, ..) = expand(&b);
+        pos.extend_from_slice(f32s(&b, "positions"));
+        own.extend_from_slice(u32s(&b, "triFace"));
+        same(&by_owner::<9>(&pos, &own), &by_owner::<9>(f32s(&flat, "positions"), u32s(&flat, "triFace")));
+        m.instances.get_mut(&ids[2]).unwrap().hidden = true;
+        assert!(build_parts_with(&m, None, true).1.instanced.is_empty(), "anything hidden: the flat scene");
+        // a component open for editing is drawn in place
+        let m = crate::bigfix::site(3, 300);
+        let def = *m.definitions.keys().next().unwrap();
+        assert!(build_parts_with(&m, Some(def), true).1.instanced.is_empty());
+    }
+
+    #[test]
+    fn instanced_scene_is_sent_as_bytes_and_is_never_a_delta() {
+        let model = crate::bigfix::site(3, 300);
+        let (scene, bulk) = build_parts_with(&model, None, true);
+        assert!(bulk.layout.is_none(), "a delta can not follow an instanced scene");
+        let bytes = bulk.encode(scene);
+        let hlen = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let head: Value = serde_json::from_slice(&bytes[8..8 + hlen]).unwrap();
+        let names: Vec<&str> = head["arrays"].as_array().unwrap().iter().filter_map(|a| a["name"].as_str()).collect();
+        for n in ["ig0.positions", "ig0.colors", "ig0.backColors", "ig0.pbr", "ig0.edges", "ig0.softEdges", "ig0.ids", "ig0.mats"] {
+            assert!(names.contains(&n), "{n} in {names:?}");
+        }
+        assert_eq!(head["scene"]["instanced"][0]["count"], 300);
+        // a delta never follows an instanced model either
+        let cache = SceneCache { seq: 1, model: model.clone(), layout: Layout::default() };
+        assert!(delta(&cache, &model).is_none());
+    }
 }

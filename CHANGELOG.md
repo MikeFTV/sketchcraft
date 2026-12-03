@@ -38,6 +38,15 @@ What changed in each SketchCraft release, newest first. The format follows
   desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
 
 ### Changed
+- **A component placed many times is drawn as instances, and far copies are simplified.** A site with 10,000 trees used to
+  be sent to the viewport, and drawn, as one big list of triangles; now the tree is sent once with a position for each
+  copy, and the viewport draws every copy in one go (GPU instancing). Copies a long way off are drawn as a plain box of
+  their size, and without their lines; copies out of view are not drawn. Clicking, hovering, selecting, tags, hiding and
+  moving work as before. A component with fewer than 8 copies, a mirrored copy, a Dynamic Component, a hidden
+  copy, and X-ray, Color by tag, the physically based and Live styles, sketchy lines, back edges and Hide Rest of Model
+  still draw every triangle (so they cost what they did). To turn the simplifying off, set `sketchcraft.labs.noLod` to
+  `"1"` in the console's localStorage; to draw every copy as plain triangles, `sketchcraft.labs.noInstancing`. The
+  numbers are in docs/dev/big-models-benchmark.md. (#33)
 - **Trace a GIF, Shelf unit and Stud wall are now free downloads** from trysketchcraft.com/plugins/ instead of coming
   inside the app, which keeps Cut list and Map region built in. The new **Get more plugins…** button in **File ›
   Plugins**, in **Manage plugins…** and in the command palette (Shift+S) opens that page in your browser; download a

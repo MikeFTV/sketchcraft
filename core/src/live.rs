@@ -1509,7 +1509,7 @@ impl Live {
                 }
             }
         }
-        let (mut s, bulk) = self.scene_parts_of(&laid);
+        let (mut s, bulk) = self.scene_parts_of(&laid, true);
         // (the number goes on counting whether or not a delta can follow, so a page never takes an old scene's number for a new one's)
         let seq = self.scene_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         s["srev"] = json!(seq);
@@ -1525,13 +1525,16 @@ impl Live {
     fn scene_parts(&self) -> (Value, crate::scene::Bulk) {
         // laid out, the view draws the laid-out copy of the model as it is now, and says which parts it shows
         let laid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.engine.laid_out_view())).ok().flatten();
-        self.scene_parts_of(&laid)
+        self.scene_parts_of(&laid, false)
     }
 
-    fn scene_parts_of(&self, laid: &Option<crate::parts_layout::LaidOutView>) -> (Value, crate::scene::Bulk) {
+    /// `binary`: the scene the viewport reads as bytes, which may send repeated components as instances (#33); the JSON
+    /// scene never does.
+    fn scene_parts_of(&self, laid: &Option<crate::parts_layout::LaidOutView>, binary: bool) -> (Value, crate::scene::Bulk) {
+        let build = if binary { crate::scene::build_parts_binary } else { crate::scene::build_parts };
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match laid {
-            Some(v) => crate::scene::build_parts(&v.model, None),
-            None => crate::scene::build_parts(&self.engine.model, self.engine.ctx),
+            Some(v) => build(&v.model, None),
+            None => build(&self.engine.model, self.engine.ctx),
         }));
         let (mut s, bulk) = built.unwrap_or_else(|_| (json!({"faces": [], "edges": [], "error": "SketchCraft couldn't draw this model (it holds something inconsistent). Restore from a backup (File > Restore from backup...) or open another file."}), Default::default()));
         self.decorate(&mut s, laid);

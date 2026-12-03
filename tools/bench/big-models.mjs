@@ -5,6 +5,8 @@
 //   node tools/bench/big-models.mjs --models house,nested-1m --runs 1
 //   node tools/bench/big-models.mjs --no-browser          engine, bridge and transfer stages only
 //   node tools/bench/big-models.mjs --json bench.json     where the JSON goes (default: bench-big-models.json)
+//   node tools/bench/big-models.mjs --models site-10k --no-instancing   the "before" of #33: the engine sends every copy as triangles
+//   node tools/bench/big-models.mjs --models site-10k --no-lod          instanced, but every copy in view draws in full
 //   node tools/bench/big-models.mjs --list
 //
 // Needs a release build of the engine:   cargo build --release -p sketchcraft-core --example big_models --bin sketchcraft
@@ -25,7 +27,7 @@ const opt = (name, dflt) => {
   return i < 0 ? dflt : (args[i + 1] ?? dflt);
 };
 const has = (name) => args.includes(name);
-const ALL = ['nested-small', 'house', 'flat-150k', 'nested-1m', 'nested-2m', 'nested-8m', 'flat-500k'];
+const ALL = ['nested-small', 'house', 'flat-150k', 'nested-1m', 'nested-2m', 'nested-8m', 'flat-500k', 'site-1k', 'site-10k'];
 if (has('--list')) {
   console.log(ALL.join('\n'));
   process.exit(0);
@@ -35,6 +37,9 @@ const RUNS = Number(opt('--runs', 3));
 const SEED = Number(opt('--seed', 1));
 const JSON_OUT = opt('--json', 'bench-big-models.json');
 const BROWSER = !has('--no-browser');
+// #33: --no-instancing is the engine's own switch (children inherit it: the example, the bridge); --no-lod is the page's
+if (has('--no-instancing')) process.env.SKETCHCRAFT_NO_INSTANCING = '1';
+const ORBIT_STEPS = Number(opt('--orbit-steps', 24));
 // --no-delta: the page asks for the whole scene after every edit (what it did before #34)
 const RSS_CAP_MB = Number(opt('--rss-mb', process.env.BENCH_RSS_MB ?? 5000));
 const BRIDGE_PORT = Number(process.env.BENCH_BRIDGE_PORT ?? 5185);
@@ -212,16 +217,64 @@ async function menuAfter(p) {
   return { browser_menu_after_edit_ms: Math.round(performance.now() - t) };
 }
 
+/**
+ * Orbit the camera around the model, a step at a time through the page's own frame loop (#33): the time from moving the
+ * camera to the next frame drawn and finished, over a turn. Twice: from where the model was fitted (all of it in view)
+ * and from close in (a tenth of that distance, so most of a big site is out of view or far). Software GL here, so this is
+ * the CPU's rasteriser's time per frame, not a GPU's.
+ */
+async function orbitStage(p) {
+  return p.evaluate(async (steps) => {
+    const T = window.__sketchcraftView.current;
+    const F = window.__sketchcraftFrames;
+    const gl = T.renderer.getContext();
+    const raf = () => new Promise((res) => requestAnimationFrame(res));
+    const target = T.controls.target.clone();
+    const home = T.camera.position.clone();
+    const out = {};
+    const stats = (xs) => {
+      const v = [...xs].sort((a, b) => a - b);
+      return { avg: Math.round(xs.reduce((a, b) => a + b, 0) / xs.length), p95: Math.round(v[Math.min(v.length - 1, Math.floor(v.length * 0.95))]) };
+    };
+    for (const [name, scale] of [['overview', 1], ['close', 0.1]]) {
+      const off = home.clone().sub(target).multiplyScalar(scale);
+      const times = [];
+      const t0 = performance.now();
+      for (let i = 0; i < steps && performance.now() - t0 < 90000; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        T.camera.position.set(target.x + off.x * c - off.y * s, target.y + off.x * s + off.y * c, target.z + off.z);
+        T.controls.update();
+        const d0 = F.drawn;
+        const t = performance.now();
+        while (F.drawn <= d0) await raf();
+        gl.finish();
+        times.push(performance.now() - t);
+      }
+      const st = stats(times.slice(1));
+      out[`browser_orbit_${name}_avg_ms`] = st.avg;
+      out[`browser_orbit_${name}_p95_ms`] = st.p95;
+      out[`browser_orbit_${name}_steps`] = times.length;
+      if (T.inst) out[`browser_orbit_${name}_lod`] = T.inst.stats;
+    }
+    T.camera.position.copy(home);
+    T.controls.update();
+    return out;
+  }, ORBIT_STEPS);
+}
+
 /** The page: load it on the model, and time the first frame that draws all of it, the longest stall of the page's thread, and a menu click after. */
 async function browserStage(expectTris) {
   const { launch } = await import(path.join(ROOT, 'tools/demos/lib.mjs'));
   const b = await launch();
   try {
     const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1500, height: 950 } });
-    await ctx.addInitScript(([want, nd]) => {
+    await ctx.addInitScript(([want, nd, noLod]) => {
       localStorage.setItem('sketchcraft.help', 'off');
       localStorage.setItem('sketchcraft.lessonsDone', '[]');
       if (nd) localStorage.setItem('sketchcraft.noDelta', '1');
+      if (noLod) localStorage.setItem('sketchcraft.labs.noLod', '1');
       const w = window;
       w.__bench = { longest: 0, sum: 0, sceneAt: null, frameAt: null, want };
       try {
@@ -238,7 +291,7 @@ async function browserStage(expectTris) {
         if (w.__bench.frameAt == null) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
-    }, [expectTris, has('--no-delta')]);
+    }, [expectTris, has('--no-delta'), has('--no-lod')]);
     const p = await ctx.newPage();
     const errors = [];
     p.on('pageerror', (e) => errors.push(String(e.message).split('\n')[0]));
@@ -261,6 +314,11 @@ async function browserStage(expectTris) {
     }
     const wall = Math.round(performance.now() - t0);
     const m = await p.evaluate(() => ({ ...window.__bench, tris: window.__sketchcraftRender.current.tris }));
+    const heap = await p.evaluate(() => (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null));
+    const orbit = ORBIT_STEPS > 0 ? await orbitStage(p) : {};
+    // (a page that stops answering after this loses only what comes next: the numbers so far are kept)
+    const base = { browser_heap_mb: heap, ...orbit, browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum) };
+    try {
     // a click on a menu after the model is up: how long until it opens
     const t1 = performance.now();
     await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').click();
@@ -331,7 +389,10 @@ async function browserStage(expectTris) {
       const r = stages[n].slice(1).sort((a, b) => a.exec + a.fetchMs + a.decodeMs + a.view.ms - (b.exec + b.fetchMs + b.decodeMs + b.view.ms))[0];
       return Math.round(r.exec + r.fetchMs + r.decodeMs + r.view.ms);
     };
-    return { browser_edit_move_noframe_ms: stage('move'), browser_edit_rect_noframe_ms: stage('rect'), browser_frame_ms: Math.round(best(stages.move.map((r) => r.frameMs))), browser_edit_stages: { move: stages.move.at(-1), rect: stages.rect.at(-1) }, browser_edit_move_ms: edits.move, browser_edit_rect_ms: edits.rect, browser_edit_delta: edits.move_delta && edits.rect_delta, ...(await menuAfter(p)), browser_scene_requests: asked.scene, browser_exec_requests: asked.exec, browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
+    return { browser_edit_move_noframe_ms: stage('move'), browser_edit_rect_noframe_ms: stage('rect'), browser_frame_ms: Math.round(best(stages.move.map((r) => r.frameMs))), browser_edit_stages: { move: stages.move.at(-1), rect: stages.rect.at(-1) }, browser_edit_move_ms: edits.move, browser_edit_rect_ms: edits.rect, browser_edit_delta: edits.move_delta && edits.rect_delta, ...(await menuAfter(p)), browser_scene_requests: asked.scene, browser_exec_requests: asked.exec, browser_heap_mb: heap, ...orbit, browser_scene_ready_ms: Math.round(m.sceneAt), browser_first_frame_ms: Math.round(m.frameAt), browser_wall_ms: wall, browser_longest_stall_ms: Math.round(m.longest), browser_stall_total_ms: Math.round(m.sum), browser_menu_ms: menu };
+    } catch (e) {
+      return { ...base, browser_partial: String(e.message ?? e).split('\n')[0] };
+    }
   } finally {
     await b.close();
   }
@@ -404,6 +465,11 @@ const cols = [
   ['move no frame ms', 'browser_edit_move_noframe_ms', (v) => v],
   ['rect no frame ms', 'browser_edit_rect_noframe_ms', (v) => v],
   ['frame ms', 'browser_frame_ms', (v) => v],
+  ['orbit overview avg ms', 'browser_orbit_overview_avg_ms', (v) => v],
+  ['orbit overview p95 ms', 'browser_orbit_overview_p95_ms', (v) => v],
+  ['orbit close avg ms', 'browser_orbit_close_avg_ms', (v) => v],
+  ['orbit close p95 ms', 'browser_orbit_close_p95_ms', (v) => v],
+  ['heap MB', 'browser_heap_mb', (v) => v],
   ['edit as delta', 'browser_edit_delta', (v) => (v ? 'yes' : 'no')],
   ['menu after edit ms', 'browser_menu_after_edit_ms', (v) => v],
 ];
@@ -416,7 +482,7 @@ for (const r of rows) console.log(line(r));
 for (const r of results) {
   if (r.open_ok === false) console.log(`\n${r.model}: refused at open in ${r.open_ms} ms: ${String(r.open_error).slice(0, 200)}...`);
   if (r.too_heavy) console.log(`${r.model}: scene left empty (too heavy to draw: ${r.too_heavy.triangles} triangles, limit ${r.too_heavy.limit})`);
-  if (r.error || r.browser_error || r.bridge_error) console.log(`${r.model}: ${r.error ?? ''} ${r.browser_error ?? ''} ${r.bridge_error ?? ''}`);
+  if (r.error || r.browser_error || r.bridge_error || r.browser_partial) console.log(`${r.model}: ${r.error ?? ''} ${r.browser_error ?? ''} ${r.bridge_error ?? ''} ${r.browser_partial ? 'stopped after the load and the orbit: ' + r.browser_partial : ''}`);
 }
 const out = { when: new Date().toISOString(), seed: SEED, runs: RUNS, machine, build: 'release', results };
 fs.writeFileSync(JSON_OUT, JSON.stringify(out, null, 2) + '\n');
