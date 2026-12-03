@@ -14876,7 +14876,6 @@
     "place": "_none"
    },
    "heard": [
-    "type=house",
     "style=modern",
     "storeys=2 (typo)",
     "size=said_sqft_3000",
@@ -14943,7 +14942,6 @@
     "place": "_none"
    },
    "heard": [
-    "type=house",
     "style=craftsman (typo)",
     "storeys=1",
     "size=said_sqft_1600",

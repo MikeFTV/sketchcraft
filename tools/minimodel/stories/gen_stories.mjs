@@ -240,9 +240,9 @@ export function parseSaid(text) {
   }
   const era = t.match(/\b((?:18|19|20)\d0)'?s\b|'(\d0)s\b/);
   if (era && combo.era === '_none') add('era', `said_${era[1] ?? era[2]}s`, { say: [`${era[1] ?? era[2]}s`] });
-  if (!heard.some((h) => h.startsWith('type='))) heard.push('type=house (not said)');
-  // say each facet once, as finally read
   const typeSaid = heard.some((h) => h.startsWith('type='));
+  if (!typeSaid) heard.push('type=house (not said)');
+  // say each facet once, as finally read
   const final = NAMES.filter((f) => combo[f] !== '_none' && (f !== 'type' || typeSaid)).map((f) => `${f}=${combo[f]}${heard.some((h) => h.startsWith(`${f}=`) && h.endsWith('(typo)')) ? ' (typo)' : ''}`);
   return { combo, heard: [...final, ...heard.filter((h) => h.includes('not said'))], valid: valid(combo) };
 }
