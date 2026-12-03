@@ -45,8 +45,6 @@ pub fn write_obj_report(m: &Model, path: &str) -> Result<ObjReport> {
     }
 
     let mut obj = format!("# SketchCraft export\nmtllib {mtl_name}\n");
-    let mut count = 0usize;
-    let mut vn = 0usize;
     // one object per group / component placement, so Blender gets one object per house
     let mut objects: std::collections::BTreeMap<String, Vec<crate::components::WFace>> = Default::default();
     for f in m.world_faces() {
@@ -75,13 +73,22 @@ pub fn write_obj_report(m: &Model, path: &str) -> Result<ObjReport> {
     let tex_dir_name = tex_dir.file_name().unwrap().to_string_lossy().to_string();
     let mut tex_mats: std::collections::BTreeMap<String, String> = Default::default();
     let mut tex_files = crate::texmap::FileNames::default();
-    let mut vt = 0usize;
     let mut skipped: Vec<String> = Vec::new();
-    for (name, faces) in objects {
-        writeln!(obj, "o {}", obj_token(&name))?;
+    // Three steps, so every core can have its share and the file is the same as one thread would write (#31):
+    // 1. in order, each face's picture is found (files and material lines are written here, as before);
+    // 2. in chunks on every core, each face is triangulated;
+    // 3. the running counts of triangles, normals and texture corners are worked out in order, then each chunk's text is
+    //    written on every core with its own start counts and the text joined in order.
+    struct Item<'a> {
+        object: usize,
+        face: &'a crate::components::WFace,
+        tex: Option<(String, &'a crate::model::Texture)>,
+    }
+    let names: Vec<&String> = objects.keys().collect();
+    let mut items: Vec<Item> = Vec::new();
+    for (oi, (_, faces)) in objects.iter().enumerate() {
         for f in faces {
-            let n = f.normal;
-            let tex = match crate::texmap::of_face(m, &f) {
+            let tex = match crate::texmap::of_face(m, f) {
                 None => None,
                 Some((mname, t)) => match tex_mats.get(mname) {
                     Some(id) => Some((id.clone(), t)),
@@ -107,31 +114,65 @@ pub fn write_obj_report(m: &Model, path: &str) -> Result<ObjReport> {
                     },
                 },
             };
-            match &tex {
-                Some((id, _)) => writeln!(obj, "usemtl {id}")?,
-                None => writeln!(obj, "usemtl {}", f.color.map(color_id).unwrap_or_else(|| "default".into()))?,
+            items.push(Item { object: oi, face: f, tex });
+        }
+    }
+    const OBJ_CHUNK: usize = 512;
+    let tri_lists: Vec<Vec<Vec<[glam::DVec3; 3]>>> = crate::par::map_chunks(&items, OBJ_CHUNK, |_, its| its.iter().map(|it| geom::triangulate(&it.face.outer, &it.face.holes, it.face.normal)).collect());
+    // where each chunk starts: triangles so far, normals so far, texture corners so far
+    let mut starts: Vec<(usize, usize, usize)> = Vec::with_capacity(tri_lists.len());
+    let (mut c0, mut v0, mut t0) = (0usize, 0usize, 0usize);
+    for (ci, list) in tri_lists.iter().enumerate() {
+        starts.push((c0, v0, t0));
+        for (k, tris) in list.iter().enumerate() {
+            c0 += tris.len();
+            v0 += 1;
+            if items[ci * OBJ_CHUNK + k].tex.is_some() {
+                t0 += tris.len() * 3;
             }
-            writeln!(obj, "vn {:.6} {:.6} {:.6}", n.x, n.y, n.z)?;
+        }
+    }
+    let jobs: Vec<usize> = (0..tri_lists.len()).collect();
+    let texts: Vec<Result<String>> = crate::par::map(&jobs, 1, |&ci| {
+        let mut out = String::new();
+        let (mut count, mut vn, mut vt) = starts[ci];
+        for (k, tris) in tri_lists[ci].iter().enumerate() {
+            let gi = ci * OBJ_CHUNK + k;
+            let it = &items[gi];
+            if gi == 0 || items[gi - 1].object != it.object {
+                writeln!(out, "o {}", obj_token(names[it.object]))?;
+            }
+            let (f, n) = (it.face, it.face.normal);
+            match &it.tex {
+                Some((id, _)) => writeln!(out, "usemtl {id}")?,
+                None => writeln!(out, "usemtl {}", f.color.map(color_id).unwrap_or_else(|| "default".into()))?,
+            }
+            writeln!(out, "vn {:.6} {:.6} {:.6}", n.x, n.y, n.z)?;
             vn += 1;
-            let map = tex.as_ref().map(|(_, t)| crate::texmap::FaceMap::of(t, &f));
-            for t in geom::triangulate(&f.outer, &f.holes, n) {
+            let map = it.tex.as_ref().map(|(_, t)| crate::texmap::FaceMap::of(t, f));
+            for t in tris {
                 for p in t {
-                    writeln!(obj, "v {:.6} {:.6} {:.6}", p.x, p.y, p.z)?;
+                    writeln!(out, "v {:.6} {:.6} {:.6}", p.x, p.y, p.z)?;
                     if let Some(mp) = &map {
-                        let [u, v] = mp.uv(p);
-                        writeln!(obj, "vt {u:.6} {v:.6}")?;
+                        let [u, v] = mp.uv(*p);
+                        writeln!(out, "vt {u:.6} {v:.6}")?;
                     }
                 }
                 count += 1;
                 let b = count * 3;
                 if map.is_some() {
                     vt += 3;
-                    writeln!(obj, "f {}/{}/{vn} {}/{}/{vn} {}/{}/{vn}", b - 2, vt - 2, b - 1, vt - 1, b, vt)?;
+                    writeln!(out, "f {}/{}/{vn} {}/{}/{vn} {}/{}/{vn}", b - 2, vt - 2, b - 1, vt - 1, b, vt)?;
                 } else {
-                    writeln!(obj, "f {}//{vn} {}//{vn} {}//{vn}", b - 2, b - 1, b)?;
+                    writeln!(out, "f {}//{vn} {}//{vn} {}//{vn}", b - 2, b - 1, b)?;
                 }
             }
         }
+        Ok(out)
+    });
+    let count = c0;
+    for t in texts {
+        obj.push_str(&t?);
     }
     crate::safety::write_output(p, obj)?;
     crate::safety::write_output(&mtl_path, mtl)?;
@@ -235,45 +276,70 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
         uv2: Vec<[f32; 2]>,
         any_uv2: bool,
     }
+    // The faces are turned into vertex arrays in chunks on every core (each chunk keeps its own primitives), and the
+    // chunks are joined in order: a primitive's arrays come out in the order the faces are in, as one thread would write them (#31).
+    let faces: Vec<crate::components::WFace> = m.world_faces().into_iter().filter(|f| keep.has(f)).collect();
+    let chunks = crate::par::map_chunks(&faces, 256, |_, fs| {
+        let mut by_key: std::collections::BTreeMap<String, Prim> = Default::default();
+        let mut tris = 0usize;
+        for f in fs {
+            let c = f.color.unwrap_or([0.95, 0.94, 0.91]);
+            let tex = crate::texmap::of_face(m, f);
+            let pbr = f.material.as_deref().and_then(|n| m.find_material(n).map(|mm| mm.pbr(n))).unwrap_or((0.85, 0.0));
+            let (glass, glow) = f.material.as_deref().map(|n| crate::pt::looks(m, n)).unwrap_or((false, 0.0));
+            // glass and lights are their own primitives (other models export exactly as before)
+            let look = if glass { "|glass".to_string() } else if glow > 0.0 { format!("|glow{glow:.2}") } else { String::new() };
+            let key = match tex {
+                Some((name, _)) => format!("t:{name}|{:.2},{:.2}{look}", pbr.0, pbr.1),
+                None => format!("{}|{:.2},{:.2}{look}", color_id(c), pbr.0, pbr.1),
+            };
+            let e = by_key.entry(key).or_insert(Prim { color: c, tex, pbr, glass, glow, pos: vec![], nor: vec![], uv: vec![], vcol: vec![], any_vcol: false, uv2: vec![], any_uv2: false });
+            let n = f.normal;
+            let ny = [n.x as f32, n.z as f32, -n.y as f32];
+            let map = tex.map(|(_, t)| crate::texmap::FaceMap::of(t, f));
+            let vc = crate::vertex_paint::CornerColors::of(f);
+            e.any_vcol |= vc.any();
+            let lm = crate::texmap::Lightmap::of(f);
+            e.any_uv2 |= lm.any();
+            for t in geom::triangulate(&f.outer, &f.holes, n) {
+                for p in t {
+                    // glTF images start at the top
+                    let [lu, lv] = lm.at(p);
+                    e.uv2.push([lu, 1.0 - lv]);
+                    e.pos.push([p.x as f32, p.z as f32, -p.y as f32]);
+                    e.nor.push(ny);
+                    e.vcol.push(vc.at(p));
+                    if let Some(mp) = &map {
+                        // glTF images start at the top
+                        let [u, v] = mp.uv(p);
+                        e.uv.push([u as f32, (1.0 - v) as f32]);
+                    }
+                }
+                tris += 1;
+            }
+        }
+        (by_key, tris)
+    });
     let mut by_key: std::collections::BTreeMap<String, Prim> = Default::default();
     let mut tris = 0;
-    for f in m.world_faces() {
-        if !keep.has(&f) {
-            continue;
-        }
-        let c = f.color.unwrap_or([0.95, 0.94, 0.91]);
-        let tex = crate::texmap::of_face(m, &f);
-        let pbr = f.material.as_deref().and_then(|n| m.find_material(n).map(|mm| mm.pbr(n))).unwrap_or((0.85, 0.0));
-        let (glass, glow) = f.material.as_deref().map(|n| crate::pt::looks(m, n)).unwrap_or((false, 0.0));
-        // glass and lights are their own primitives (other models export exactly as before)
-        let look = if glass { "|glass".to_string() } else if glow > 0.0 { format!("|glow{glow:.2}") } else { String::new() };
-        let key = match tex {
-            Some((name, _)) => format!("t:{name}|{:.2},{:.2}{look}", pbr.0, pbr.1),
-            None => format!("{}|{:.2},{:.2}{look}", color_id(c), pbr.0, pbr.1),
-        };
-        let e = by_key.entry(key).or_insert(Prim { color: c, tex, pbr, glass, glow, pos: vec![], nor: vec![], uv: vec![], vcol: vec![], any_vcol: false, uv2: vec![], any_uv2: false });
-        let n = f.normal;
-        let ny = [n.x as f32, n.z as f32, -n.y as f32];
-        let map = tex.map(|(_, t)| crate::texmap::FaceMap::of(t, &f));
-        let vc = crate::vertex_paint::CornerColors::of(&f);
-        e.any_vcol |= vc.any();
-        let lm = crate::texmap::Lightmap::of(&f);
-        e.any_uv2 |= lm.any();
-        for t in geom::triangulate(&f.outer, &f.holes, n) {
-            for p in t {
-                // glTF images start at the top
-                let [lu, lv] = lm.at(p);
-                e.uv2.push([lu, 1.0 - lv]);
-                e.pos.push([p.x as f32, p.z as f32, -p.y as f32]);
-                e.nor.push(ny);
-                e.vcol.push(vc.at(p));
-                if let Some(mp) = &map {
-                    // glTF images start at the top
-                    let [u, v] = mp.uv(p);
-                    e.uv.push([u as f32, (1.0 - v) as f32]);
+    for (chunk, n) in chunks {
+        tris += n;
+        for (key, mut p) in chunk {
+            match by_key.entry(key) {
+                std::collections::btree_map::Entry::Vacant(v) => {
+                    v.insert(p);
+                }
+                std::collections::btree_map::Entry::Occupied(mut o) => {
+                    let e = o.get_mut();
+                    e.pos.append(&mut p.pos);
+                    e.nor.append(&mut p.nor);
+                    e.uv.append(&mut p.uv);
+                    e.vcol.append(&mut p.vcol);
+                    e.uv2.append(&mut p.uv2);
+                    e.any_vcol |= p.any_vcol;
+                    e.any_uv2 |= p.any_uv2;
                 }
             }
-            tris += 1;
         }
     }
     let mut bin: Vec<u8> = Vec::new();
@@ -425,27 +491,37 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
 
 /// Binary STL for 3D printing (meters; most slicers want mm, so pass scale 1000).
 pub fn write_stl(m: &Model, path: &str, scale: f64) -> Result<usize> {
-    let mut tris: Vec<([f32; 3], [[f32; 3]; 3])> = Vec::new();
-    for f in m.world_faces() {
-        let n = f.normal;
-        for t in geom::triangulate(&f.outer, &f.holes, n) {
-            let v = t.map(|p| [(p.x * scale) as f32, (p.y * scale) as f32, (p.z * scale) as f32]);
-            tris.push(([n.x as f32, n.y as f32, n.z as f32], v));
+    // each chunk of faces becomes its own run of 50-byte records on any core; the runs are joined in order (#31)
+    let faces = m.world_faces();
+    let parts: Vec<(usize, Vec<u8>)> = crate::par::map_chunks(&faces, 1024, |_, fs| {
+        let mut bytes = Vec::new();
+        let mut n_tris = 0usize;
+        for f in fs {
+            let n = f.normal;
+            for t in geom::triangulate(&f.outer, &f.holes, n) {
+                let v = t.map(|p| [(p.x * scale) as f32, (p.y * scale) as f32, (p.z * scale) as f32]);
+                let nn = [n.x as f32, n.y as f32, n.z as f32];
+                for x in nn.iter().chain(v.iter().flatten()) {
+                    bytes.extend_from_slice(&x.to_le_bytes());
+                }
+                bytes.extend_from_slice(&0u16.to_le_bytes());
+                n_tris += 1;
+            }
         }
-    }
+        (n_tris, bytes)
+    });
+    let total: usize = parts.iter().map(|p| p.0).sum();
     let mut out = vec![0u8; 80];
     let header = b"SketchCraft binary STL";
     out[..header.len()].copy_from_slice(header);
-    out.extend_from_slice(&(tris.len() as u32).to_le_bytes());
-    for (n, v) in &tris {
-        for x in n.iter().chain(v.iter().flatten()) {
-            out.extend_from_slice(&x.to_le_bytes());
-        }
-        out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(total as u32).to_le_bytes());
+    out.reserve(total * 50);
+    for (_, bytes) in &parts {
+        out.extend_from_slice(bytes);
     }
     if let Some(dir) = Path::new(path).parent() {
         std::fs::create_dir_all(dir).ok();
     }
     crate::safety::write_output(path, out)?;
-    Ok(tris.len())
+    Ok(total)
 }

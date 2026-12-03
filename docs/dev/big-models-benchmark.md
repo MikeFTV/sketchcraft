@@ -340,3 +340,104 @@ JSON scene dominates and the peak is 8.6 to 10.8 GB (macOS compresses it: it ran
 - **Not measured**: a mesh with real texture coordinates at this size (the unit tests check that corners keep the mapping to
   0.0003 tiles on a bumpy sheet), the in-browser (`/try`) engine on 2 million triangles (the code is the same; the page's memory
   is not), and a GPU.
+
+## After #31 (every core for the heavy operations)
+
+The heavy loops of the engine now run on every core, through one small module (`core/src/par.rs`): `par::map_chunks`, `par::map`,
+`par::map_owned` and `par::join`. Native builds use `std::thread::scope` (no new dependency); the browser engine (wasm32, the /try page)
+has no threads, so the same calls run one chunk after another with the same results.
+
+```sh
+cargo build --release -p sketchcraft-core --example par_bench
+node tools/bench/big-models.mjs --scaling --models flat-150k,nested-1m,site-10k,scan-2m,boolean --threads 1,2,4,8 --runs 3
+node tools/bench/big-models.mjs --scaling --models flat-150k --ops scene,obj,soften     # only some operations
+```
+
+`--scaling` runs `core/examples/par_bench.rs` for each model and thread count, takes the **median of 3 runs**, and fingerprints
+what each run made (a hash of the scene bytes, the exported file, or the model after the operation): the `same` column says the
+result at every thread count is the one single-threaded code makes. `SKETCHCRAFT_THREADS=N` sets the count for the app, the bridge
+and the engine (1 = one thread; unset = every core, at most 16); `par::with_threads(n, f)` does it for one call, as the benchmark
+and the tests do.
+
+**Machine:** Apple M1, 8 cores (4 performance + 4 efficiency), 8 GB, macOS, release build, one run of the benchmark at a time on an
+otherwise quiet machine. Expect imperfect scaling: the last four threads land on the efficiency cores, which are about a third as
+fast, and most of these operations also have a stretch that cannot be shared (walking the model's tables in order, joining the
+chunks, writing the file), so 8 threads are 2 to 3 times faster here, not 8. Where 8 threads are slower than 4 (a few rows) that is
+the efficiency cores and the memory bandwidth, not an error: the speed-up column is relative to 1 thread.
+
+Times in milliseconds, speed-up over 1 thread in brackets (median of 3):
+
+| model | operation | 1 thread | 2 threads | 4 threads | 8 threads | same |
+|---|---|---|---|---|---|---|
+| flat-150k | scene, binary (build + encode) | 275.6 | 184.9 (1.49x) | 168.9 (1.63x) | 168.5 (1.64x) | yes |
+| flat-150k | scene, expanded JSON | 435.9 | 291.0 (1.50x) | 264.5 (1.65x) | 277.3 (1.57x) | yes |
+| flat-150k | OBJ export | 228.2 | 140.8 (1.62x) | 102.8 (2.22x) | 108.6 (2.10x) | yes |
+| flat-150k | glTF (.glb) export | 125.7 | 79.3 (1.59x) | 65.2 (1.93x) | 60.7 (2.07x) | yes |
+| flat-150k | STL export | 64.3 | 44.1 (1.46x) | 35.5 (1.81x) | 32.3 (1.99x) | yes |
+| flat-150k | OBJ import | 346.8 | 316.6 (1.10x) | 304.1 (1.14x) | 301.2 (1.15x) | yes |
+| flat-150k | soften (coplanar) | 135.5 | 85.6 (1.58x) | 64.4 (2.10x) | 57.3 (2.36x) | yes |
+| flat-150k | intersect | 749.4 | 424.4 (1.77x) | 261.1 (2.87x) | 287.3 (2.61x) | yes |
+| nested-1m | scene, expanded JSON | 423.5 | 425.1 (1.00x) | 347.7 (1.22x) | 249.9 (1.69x) | yes |
+| nested-1m | OBJ export | 650.2 | 497.3 (1.31x) | 363.9 (1.79x) | 356.8 (1.82x) | yes |
+| nested-1m | glTF export | 346.8 | 242.5 (1.43x) | 183.7 (1.89x) | 174.3 (1.99x) | yes |
+| nested-1m | STL export | 199.0 | 145.6 (1.37x) | 105.5 (1.89x) | 98.4 (2.02x) | yes |
+| nested-2m | scene, expanded JSON | 937.9 | 732.5 (1.28x) | 570.7 (1.64x) | 526.4 (1.78x) | yes |
+| nested-2m | OBJ export | 1519.9 | 979.9 (1.55x) | 654.7 (2.32x) | 965.6 (1.57x) | yes |
+| nested-2m | glTF export | 811.4 | 542.3 (1.50x) | 380.4 (2.13x) | 384.1 (2.11x) | yes |
+| nested-2m | STL export | 419.7 | 305.1 (1.38x) | 202.8 (2.07x) | 191.6 (2.19x) | yes |
+| site-10k | scene, expanded JSON | 897.2 | 775.0 (1.16x) | 750.1 (1.20x) | 674.8 (1.33x) | yes |
+| site-10k | OBJ export | 1610.3 | 1250.5 (1.29x) | 797.6 (2.02x) | 652.9 (2.47x) | yes |
+| site-10k | glTF export | 791.0 | 507.0 (1.56x) | 359.7 (2.20x) | 351.1 (2.25x) | yes |
+| site-10k | STL export | 297.0 | 211.5 (1.40x) | 158.4 (1.88x) | 148.6 (2.00x) | yes |
+| scan-2m | scene, binary | 8832 | 7427 (1.19x) | 5443 (1.62x) | 6652 (1.33x) | yes |
+| scan-2m | glTF export | 3216 | 3028 (1.06x) | 3173 (1.01x) | 2688 (1.20x) | yes |
+| scan-2m | STL export | 2317 | 2023 (1.15x) | 1240 (1.87x) | 1547 (1.50x) | yes |
+| scan-2m | Simplify to 5% | 15332 | 16796 (0.91x) | 20470 (0.75x) | 19390 (0.79x) | yes |
+| sharp-2m | scene, binary | 3213 | 3426 (0.94x) | 3915 (0.82x) | 2480 (1.30x) | yes |
+| sharp-2m | glTF export | 3473 | 3451 (1.01x) | 2521 (1.38x) | 2084 (1.67x) | yes |
+| sharp-2m | STL export | 2112 | 1939 (1.09x) | 1411 (1.50x) | 1491 (1.42x) | yes |
+| sharp-2m | Simplify to 5% | 16132 | 14002 (1.15x) | 14737 (1.09x) | 13642 (1.18x) | yes |
+| boolean (two 600-sided prisms, crossing) | intersect | 87.9 | 50.7 (1.73x) | 33.2 (2.65x) | 30.7 (2.86x) | yes |
+| boolean | subtract | 169.9 | 104.0 (1.63x) | 84.7 (2.01x) | 81.5 (2.08x) | yes |
+| boolean | union | 925.3 | 995.5 (0.93x) | 857.7 (1.08x) | 918.6 (1.01x) | yes |
+
+The binary scene of nested-1m, nested-2m and site-10k is 2 to 40 ms at any thread count: since #33 it sends each repeated component once, so
+there is almost nothing to share (their "expanded JSON" rows are the scene before instancing). Soften and intersect work on the
+model's own faces, so they are measured on flat-150k only (the nested and site models keep their geometry inside components).
+
+**Read it honestly:**
+- **Exports, soften, intersect and the booleans that split a lot** (subtract, intersect) get 2 to 3x on 8 threads. That is the
+  headline. The exports are limited by walking the model in order and writing the file, the scene by the same walks plus
+  the encoding of the arrays.
+- **A union of two convex solids does not scale** (and nothing in it is slower with threads: 0.93 to 1.08x): its time is in
+  `Node::build`, a chain of 500 planes, each cutting the pieces the one before left, which is sequential by nature. The single-thread
+  time did fall (about 5.5 s before to about 0.9 to 1.5 s, measured on the same two prisms on this machine), because the polygons are now moved
+  into the two lists a plane sorts them to, not copied, and the sides of a corner are only listed for a polygon that is cut; that is
+  not thread scaling, it is the same work done with fewer allocations.
+- **Simplify (decimate) does not scale** on 2-million-triangle models (0.75 to 1.18x). Its start (triangle quadrics, the cost of every
+  edge) is shared out across cores, but the time is the greedy collapse loop, one collapse after the next, which each depends on
+  the one before; the model is also cloned for every run, close to this machine's memory, so these rows are noisy. Per-component Simplify runs in parallel would need the pieces separated from the model first (gather, collapse, apply):
+  not done, see below.
+- **OBJ import** only shares the reading of the numbers (1.1x); building the model from them (`Mesh::face`) mutates one model and stays in order.
+- **scan-2m** is one group of 2 million triangles: the scene's time is mostly walks of the model's tables (a `BTreeMap` of faces and of edges, and the
+  table of which edges a visible face uses, hashed), which are single-threaded.
+
+**What is shared out, and what is not:**
+
+| shared out | how | what stays in order |
+|---|---|---|
+| the scene (`scene.rs`, `components.rs`) | faces to world space and to triangles in chunks of 512 / 1024; edges in chunks of 2,048; each copy of a placed component on its own; the face and edge rows | chunks are joined in order; texture numbers are given out in order of first use, as before |
+| OBJ, glTF, STL export | triangulating and writing text / vertex arrays per chunk of faces; OBJ writes each chunk with its own start counts | the pictures and the material file (written in order, first), the file itself |
+| OBJ import | reading the numbers of vertex and face lines in chunks | what the lines mean (objects, materials, relative numbers) and the model |
+| soften (coplanar), intersect | the angle test of each edge; the face-against-face tests of each picked face (grid queries) | the edges are softened, the lines drawn, in order |
+| booleans (`csg.rs`) | the polygons of a long list sorted by a plane in chunks; every node's polygons clipped against the other solid; the two solids' trees built together | the order of the result (see below), the piece budget and the time limit |
+| Simplify (`decimate.rs`) | triangle quadrics and the cost of each edge's collapse | the collapse loop, the heap, and every change to the model |
+| not shared out | DAE and DXF export, 3MF (not in the engine), SKP import and `check`/validation (not profiled; there is no glTF or STL import in the engine), the collapse loop, BSP `build` chains, saving and opening (one JSON stream) |  |
+
+**Why the result does not change with the thread count.** The chunk sizes are fixed in the code (never taken from the thread count); each
+chunk only reads the model and returns a list; the lists are joined in chunk order, by the calling thread, which alone changes the
+model and hands out ids. The boolean's recursive walks keep the order of the result by having every walk hand its kept pieces over
+at the same places of the other tree (`clip_events`), so the chunks' lists are joined place by place. A worker that stops at the time limit makes the caller stop the same way; the piece
+limit of a boolean is the total over all threads, which is the same however it is shared. `core/tests/par_deterministic.rs` runs every
+operation above at 1, 2, 4 and 8 threads and requires identical scene bytes, export bytes, models and boolean polygons (bit for bit),
+and the full engine test suite passes with `SKETCHCRAFT_THREADS=1` and with the default.

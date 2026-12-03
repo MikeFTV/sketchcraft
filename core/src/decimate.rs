@@ -223,21 +223,28 @@ impl<'a> S<'a> {
                 self.adj[v as usize].push(t as u32);
             }
         }
-        // plane quadrics, by area
-        for t in 0..nt as u32 {
+        // plane quadrics, by area: each triangle's on any core, then added to its corners in triangle order (the sums
+        // are floating point, so the order is kept: the same cost as one thread would get, #31)
+        let tri_ids: Vec<u32> = (0..nt as u32).collect();
+        let planes: Vec<Option<Q>> = crate::par::map(&tri_ids, 4096, |&t| {
             let nrm = self.tri_normal(t);
             let area2 = nrm.length();
             if area2 <= 0.0 || !area2.is_finite() {
-                continue;
+                return None;
             }
             let n = nrm / area2;
-            let [a, b, c] = self.m.tris[t as usize];
+            let [a, _, _] = self.m.tris[t as usize];
             let d = -n.dot(self.m.pos[a as usize]);
-            let q = Q::plane(n, d, area2 * 0.5);
-            for v in [a, b, c] {
-                self.q[v as usize].add(&q);
+            Some(Q::plane(n, d, area2 * 0.5))
+        });
+        for (t, q) in planes.iter().enumerate() {
+            if let Some(q) = q {
+                for v in self.m.tris[t] {
+                    self.q[v as usize].add(q);
+                }
             }
         }
+        drop(planes);
         // borders: each edge once, from the lowest triangle holding it
         let mut edges: Vec<(u32, u32)> = Vec::with_capacity(nt * 3 / 2 + 8);
         for t in 0..nt as u32 {
@@ -271,13 +278,12 @@ impl<'a> S<'a> {
                 }
             }
         }
-        let mut entries = Vec::with_capacity(edges.len());
-        for (a, b) in edges {
+        // the cost of each edge's collapse on any core; the heap is built from them in edge order
+        let costs: Vec<Option<Entry>> = crate::par::map(&edges, 4096, |&(a, b)| {
             let (cost, _) = self.best(a, b);
-            if cost.is_finite() {
-                entries.push(Entry { cost: cost as f32, a, b, stamp: self.ver[a as usize].wrapping_add(self.ver[b as usize]) });
-            }
-        }
+            cost.is_finite().then(|| Entry { cost: cost as f32, a, b, stamp: self.ver[a as usize].wrapping_add(self.ver[b as usize]) })
+        });
+        let entries: Vec<Entry> = costs.into_iter().flatten().collect();
         self.heap = BinaryHeap::from(entries);
         self.live = nt;
         let _ = nv;
