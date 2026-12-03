@@ -121,6 +121,9 @@ const REPLANS: usize = 8;
 
 pub struct Live {
     pub engine: Engine,
+    /// the scene last sent to a viewport as bytes, what it was made from and how it is laid out: the next one can be a delta (#34)
+    scene_cache: std::sync::Mutex<Option<crate::scene::SceneCache>>,
+    scene_seq: std::sync::atomic::AtomicU64,
     pub doc: PathBuf,
     seen: Option<FileStamp>,
     /// no file: an in-memory model (an agent with no --doc)
@@ -242,7 +245,7 @@ impl Live {
     }
 
     fn blank(engine: Engine, doc: PathBuf, persist: bool) -> Self {
-        Live { engine, doc, seen: None, persist, last_backup: None, notice: None, notice_at: None, notice_repair: None, unsaved_batch: false, batch_weight: 0, batch_destructive: false, blocked: false, retry_after: None, dirty: false, sticky: None, last_forced: HashMap::new(), held: false, own_side: vec![], person_view: false, loads: 0, call: None, flush_every: CALL_FLUSH_EVERY, hook: None, aside_fault: false, lock_told: false }
+        Live { engine, scene_cache: Default::default(), scene_seq: Default::default(), doc, seen: None, persist, last_backup: None, notice: None, notice_at: None, notice_repair: None, unsaved_batch: false, batch_weight: 0, batch_destructive: false, blocked: false, retry_after: None, dirty: false, sticky: None, last_forced: HashMap::new(), held: false, own_side: vec![], person_view: false, loads: 0, call: None, flush_every: CALL_FLUSH_EVERY, hook: None, aside_fault: false, lock_told: false }
     }
 
     /// A model that is not saved anywhere.
@@ -1482,20 +1485,61 @@ impl Live {
 
     /// The scene for the viewport as bytes: the big arrays as binary numbers, not JSON (`scene::Bulk::encode`, #332).
     pub fn scene_binary(&self) -> Vec<u8> {
-        let (s, bulk) = self.scene_parts();
+        self.scene_binary_since(None)
+    }
+
+    /// The same, or only what changed since the scene numbered `since` (the `srev` of the scene the viewport holds), when
+    /// that is the one this last sent and the model changed only in ways a delta can carry (`scene::delta`, #34). The
+    /// scene's `delta` entry says so; a scene without one is the whole scene.
+    pub fn scene_binary_since(&self, since: Option<u64>) -> Vec<u8> {
+        // a model that is damaged in some way nobody thought of must not take the bridge or the app down on every poll
+        let laid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.engine.laid_out_view())).ok().flatten();
+        let followable = laid.is_none() && self.engine.ctx.is_none();
+        let mut cache = self.scene_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let (true, Some(since), Some(c)) = (followable, since, cache.as_ref()) {
+            if c.seq == since {
+                let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::scene::delta(c, &self.engine.model))).ok().flatten();
+                if let Some((mut s, bulk, layout)) = made {
+                    let seq = self.scene_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    s["srev"] = json!(seq);
+                    s["delta"]["base"] = json!(since);
+                    self.decorate(&mut s, &laid);
+                    *cache = Some(crate::scene::SceneCache { seq, model: self.engine.model.clone(), layout });
+                    return bulk.encode(s);
+                }
+            }
+        }
+        let (mut s, bulk) = self.scene_parts_of(&laid);
+        // (the number goes on counting whether or not a delta can follow, so a page never takes an old scene's number for a new one's)
+        let seq = self.scene_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        s["srev"] = json!(seq);
+        // the next one can follow this one when its chunks are known
+        *cache = match (&bulk.layout, followable) {
+            (Some(l), true) => Some(crate::scene::SceneCache { seq, model: self.engine.model.clone(), layout: l.clone() }),
+            _ => None,
+        };
         bulk.encode(s)
     }
 
     /// The scene without its big arrays, and the arrays.
     fn scene_parts(&self) -> (Value, crate::scene::Bulk) {
-        // a model that is damaged in some way nobody thought of must not take the bridge or the app down on every poll
         // laid out, the view draws the laid-out copy of the model as it is now, and says which parts it shows
         let laid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.engine.laid_out_view())).ok().flatten();
-        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &laid {
+        self.scene_parts_of(&laid)
+    }
+
+    fn scene_parts_of(&self, laid: &Option<crate::parts_layout::LaidOutView>) -> (Value, crate::scene::Bulk) {
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match laid {
             Some(v) => crate::scene::build_parts(&v.model, None),
             None => crate::scene::build_parts(&self.engine.model, self.engine.ctx),
         }));
         let (mut s, bulk) = built.unwrap_or_else(|_| (json!({"faces": [], "edges": [], "error": "SketchCraft couldn't draw this model (it holds something inconsistent). Restore from a backup (File > Restore from backup...) or open another file."}), Default::default()));
+        self.decorate(&mut s, laid);
+        (s, bulk)
+    }
+
+    /// What the live document adds to a scene: where it is saved, who made the steps Undo would take, notices.
+    fn decorate(&self, s: &mut Value, laid: &Option<crate::parts_layout::LaidOutView>) {
         s["doc"] = json!(self.doc);
         s["laid_out"] = laid.as_ref().map_or(Value::Null, crate::parts_layout::summary);
         s["read_only"] = json!(self.engine.read_only.as_ref().map(|r| r.reasons.clone()));
@@ -1514,7 +1558,6 @@ impl Live {
                 }
             }
         }
-        (s, bulk)
     }
 
     // ---- Restore from backup -------------------------------------------------------------

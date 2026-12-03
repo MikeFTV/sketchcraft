@@ -111,3 +111,73 @@ What it says:
   format (the same time with plain arrays in place of typed ones).
 - Peak memory in the first table is the engine alone; `big_models` now also builds the binary scene, so its peak is not
   comparable with the baseline's.
+
+## After #34 (an edit sends the viewport only what changed)
+
+Before, every command made the engine build the whole scene again and the page read and rebuild all of it (`loadScene`
+after each `exec`). Now the page says which scene it holds (`srev`, in the scene's header) when it asks for the next
+(`/scene.bin?since=N`, `scene_bin` with `since`, `sc_scene_bin_since` in the browser engine), and the engine answers with
+a delta when it can follow (`scene::delta`, `Live::scene_binary_since`):
+
+- **Chunks.** A scene is made of chunks: blocks of 2,048 ids of the model's own faces (their triangles) and edges, and
+  one chunk per placement (everything it holds, nested copies too). The engine keeps the model the page's scene was made
+  from and the place of each chunk in its lists. For the next scene it compares the two models (faces, edges, vertices,
+  placements, components: a few milliseconds when the model's own lists are small), redraws only the chunks that differ with
+  the same code that draws the whole scene (`Model::world_faces_of` / `world_edges_of`), and sends `[at, remove, insert]`
+  ops on the lists, the new numbers for them, the small rest of the scene whole, and the faces and edges that changed.
+- **The page** (`spliceList` in `app/src/scenedelta.ts`, `applyDelta` in `engine.ts`) does the ops: like for like in
+  place, otherwise one new list. The scene it makes shares every list that did not change with the one before and carries a
+  `patch`; the viewport (`patchModel` in `Viewport.tsx`) changes its meshes' buffers in the same places (the shading of a
+  changed triangle is worked out among the changed ones) and redraws guides, labels and figures. Anything else builds it all.
+- **Whole scene instead** (first load, stale number, another client in between): tags, groups, materials or drafting
+  changed; anything hidden; marked seams; pictures, painted vertices or unwrapped faces anywhere in the model; Dynamic
+  Component attributes; face-me figures; a component open for editing; parts laid out; a model too heavy to draw; more than
+  256 chunks changed (editing a component that is placed hundreds of times). In the viewport also: Color by tag, physically
+  based or Live style, X-ray, section cuts, Hide Rest, SubD shaping, sketchy or extension lines, line weights. These are
+  the cases to extend; they cost what they cost before.
+- The JSON scene (`/scene`, `scene`) is unchanged.
+
+Same machine and way of measuring as before (Apple M1, 8 GB, one run of `node tools/bench/big-models.mjs --runs 1`, load
+8 to 13, headless Chromium in software GL). The bench makes a small edit (a placement moved; in `flat-150k`, which has
+none, a face moved) and a new rect, three times each, the best kept. `--no-delta` makes the page ask for the whole scene as
+it did before.
+
+Engine and bridge alone (no page; `bridge_edit_*` in the JSON file):
+
+| model | command ms | scene after it, whole: 1st byte ms | scene after it, delta: 1st byte ms | delta KB (move / rect) |
+|---|---|---|---|---|
+| house | 12 | 23 | 2 / 3 | 45 / 86 |
+| flat-150k | 141 / 181 (move / rect) | 470 | 137 / 152 | 147 / 42 |
+| nested-1m | 11 | 522 | 3 / 2 | 254 / 130 |
+| nested-2m | 10 | 963 | 5 / 4 | 381 / 257 |
+
+In the page, the edit command to the first frame that shows it: the page's own stages added up (command, fetch, read,
+the viewport's step), and then the wall clock including the drawn frame (move edit):
+
+| model | whole scene: stages ms / to frame ms | delta: stages ms / to frame ms | menu after the edit, whole -> delta ms |
+|---|---|---|---|
+| house | 141 / 250 | 30 / 69 | 48 -> 54 |
+| flat-150k | 2,047 / 13,248 | 708 / 1,077 | 103 -> 61 |
+| nested-1m | 46,399 / 49,347 | 7,350 / 10,173 | 17,264 -> 18,112 |
+| nested-2m | not measured: in the page the menu did not open in 30 s after loading, as in the baseline | | |
+
+Where it misses 100 ms, and why:
+
+- **The engine side meets it for the nested models**: 10 ms for the command and 3 to 5 ms for the delta on 1 M and 2 M,
+  against 0.5 to 1 s for the whole scene. Nothing in it grows with the expanded size: what is compared is the model's own
+  lists, which are tiny when the model is placements. `house` is at 69 ms to a drawn frame.
+- **`flat-150k` misses on the engine**: 140 to 180 ms for the command and 140 to 150 ms for the delta. Both are
+  O(the model's own entities): the undo step copies the model (always did), and the delta compares it with a second copy and
+  works out which edges a changed face shows or hides. A changed-set kept by the commands would make it O(change).
+- **The nested models in this page measure software GL, not the delta.** The page's thread is blocked for seconds after every
+  scene change in this headless, GPU-less browser: the same 10 ms command takes 3.7 s from `await` to answer, and the File
+  menu takes 18 s after the model is first drawn and still after an edit. The profile of an edit shows 21 s of "(program)"
+  (native time: the software rasteriser drawing 611 k triangles and 983 k lines, and React's development build) against 42
+  to 156 ms for the viewport's own patch. The delta takes edit-to-frame for nested-1m from 49 s to 10 s here and removes the
+  whole-scene read, but a number under 100 ms needs a GPU, as the desktop app has; it was not measured here.
+- **#457 (React's dev-only prop diff after a big scene arrives)**: partly. With a delta the new scene shares every list that
+  did not change with the old, so there is nothing to compare there: `flat-150k`'s edit to frame went from 13.2 s to 1.1 s
+  and the menu after an edit from 12.6 s to 0.1 s. `nested-1m`'s menu is no better (18 s after load, 18 s after an edit): the
+  profile points at native drawing, not React. The first load still hands React a whole new scene.
+- **Not smooth at the join**: after a delta the shading of a triangle next to an untouched one is not re-averaged until the
+  next full build, and a list that changes size makes new buffers (the card gets them whole).

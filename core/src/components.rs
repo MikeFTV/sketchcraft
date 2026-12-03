@@ -37,6 +37,22 @@ pub struct WFace {
     pub tag: Option<std::sync::Arc<str>>,
 }
 
+/// One chunk of the world geometry, for a scene delta (#34): a block of the model's own faces or edges (by id), or one
+/// placement with everything inside it. What a chunk draws is what it draws in the whole (same code), so a scene made
+/// of its chunks is the same as `world_faces` / `world_edges`.
+#[derive(Clone, Copy)]
+pub enum Only<'a> {
+    /// the model's own faces with ids in `lo..hi`
+    Faces(Id, Id),
+    /// the model's own edges with ids in `lo..hi`; `used` is `edge_use` of the model
+    Edges(Id, Id, &'a EdgeUse),
+    /// one placement of the model
+    Inst(Id),
+}
+
+/// Which edges (by their two vertices) a visible face uses: `world_edges` draws an edge when something visible uses it.
+pub type EdgeUse = HashMap<(Id, Id), bool>;
+
 pub struct WEdge {
     pub owner: Id,
     pub a: DVec3,
@@ -99,8 +115,38 @@ impl Model {
 
     pub fn world_faces(&self) -> Vec<WFace> {
         let mut out = Vec::new();
-        self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0);
+        self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, None);
         out
+    }
+
+    /// Part of `world_faces`: one chunk (see `Only`).
+    pub fn world_faces_of(&self, only: Only) -> Vec<WFace> {
+        let mut out = Vec::new();
+        self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, Some(only));
+        out
+    }
+
+    /// Part of `world_edges`: one chunk (see `Only`).
+    pub fn world_edges_of(&self, only: Only) -> Vec<WEdge> {
+        let mut out = Vec::new();
+        self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0, Some(only));
+        out
+    }
+
+    /// Which edges a visible face uses (what `world_edges` works out first).
+    pub fn edge_use(&self) -> EdgeUse {
+        let mut used: EdgeUse = HashMap::new();
+        for f in self.faces.values() {
+            let vis = !f.hidden && self.group_visible(f.group);
+            for l in f.loops() {
+                for (a, b) in crate::model::pairs(l) {
+                    let k = (a.min(b), a.max(b));
+                    let e = used.entry(k).or_insert(false);
+                    *e |= vis;
+                }
+            }
+        }
+        used
     }
 
     pub(crate) fn placed_loop(&self, vertices: &[Id], t: DMat4, mirrored: bool) -> Vec<DVec3> {
@@ -116,7 +162,7 @@ impl Model {
     /// Component lengths.
     fn def_size(root: &Model, def: &crate::model::Definition) -> DVec3 {
         let mut fs = Vec::new();
-        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, &Default::default(), &mut fs, 1);
+        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, &Default::default(), &mut fs, 1, None);
         let mut it = fs.iter().flat_map(|f| f.outer.iter());
         let Some(first) = it.next() else { return DVec3::ZERO };
         let (lo, hi) = it.fold((*first, *first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
@@ -142,7 +188,7 @@ impl Model {
     ///
     /// `inh` is the innermost tagged owner around this model (see `WFace::cut`), passed down into components.
     #[allow(clippy::too_many_arguments)]
-    fn collect_faces(&self, root: &Model, t: DMat4, owner: Option<Id>, fill: Option<[f32; 3]>, inh: Option<&(Id, std::sync::Arc<str>)>, scope: &BTreeMap<String, f64>, out: &mut Vec<WFace>, depth: usize) {
+    fn collect_faces(&self, root: &Model, t: DMat4, owner: Option<Id>, fill: Option<[f32; 3]>, inh: Option<&(Id, std::sync::Arc<str>)>, scope: &BTreeMap<String, f64>, out: &mut Vec<WFace>, depth: usize, only: Option<Only>) {
         // a second line behind the checks at import, open and every command: a model that nests too deep, loops or
         // expands to more than the limit still draws (what fits), it never overflows the stack or the memory
         if depth > crate::nesting::MAX_NEST {
@@ -151,7 +197,12 @@ impl Model {
         let mirrored = t.determinant() < 0.0;
         // each group's innermost tagged owner, worked out once per group (the tag shared, not copied per face)
         let mut by_group: HashMap<Option<Id>, Option<(Id, std::sync::Arc<str>)>> = HashMap::new();
-        for (&id, f) in &self.faces {
+        let faces: Box<dyn Iterator<Item = (&Id, &crate::model::Face)> + '_> = match only {
+            None => Box::new(self.faces.iter()),
+            Some(Only::Faces(lo, hi)) => Box::new(self.faces.range(lo..hi)),
+            Some(_) => Box::new(std::iter::empty()),
+        };
+        for (&id, f) in faces {
             if out.len() >= crate::nesting::MAX_EXPANDED {
                 return;
             }
@@ -218,7 +269,12 @@ impl Model {
                 place: if owner.is_none() { f.tex.clone() } else { None },
             });
         }
-        for (&iid, inst) in &self.instances {
+        let insts: Box<dyn Iterator<Item = (&Id, &Instance)> + '_> = match only {
+            None => Box::new(self.instances.iter()),
+            Some(Only::Inst(i)) => Box::new(self.instances.get_key_value(&i).into_iter()),
+            Some(_) => Box::new(std::iter::empty()),
+        };
+        for (&iid, inst) in insts {
             if inst.hidden || !self.tag_visible(&inst.tag) || !self.group_visible(inst.parent) {
                 continue;
             }
@@ -234,7 +290,7 @@ impl Model {
                     None => self.tagged_group(inst.parent).map(|(g, tag)| (owner.unwrap_or(g), tag)).or_else(|| inh.cloned()),
                 };
                 for p in &d.placements {
-                    def.model.collect_faces(root, t * *p, Some(here), d.color.or(fill), tagged.as_ref(), &d.scope, out, depth + 1);
+                    def.model.collect_faces(root, t * *p, Some(here), d.color.or(fill), tagged.as_ref(), &d.scope, out, depth + 1, None);
                     if out.len() >= crate::nesting::MAX_EXPANDED {
                         return;
                     }
@@ -270,27 +326,29 @@ impl Model {
 
     pub fn world_edges(&self) -> Vec<WEdge> {
         let mut out = Vec::new();
-        self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0);
+        self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0, None);
         out
     }
 
-    fn collect_edges(&self, root: &Model, t: DMat4, owner: Option<Id>, scope: &BTreeMap<String, f64>, path: &std::sync::Arc<[Id]>, itag: Option<&str>, out: &mut Vec<WEdge>, depth: usize) {
+    #[allow(clippy::too_many_arguments)]
+    fn collect_edges(&self, root: &Model, t: DMat4, owner: Option<Id>, scope: &BTreeMap<String, f64>, path: &std::sync::Arc<[Id]>, itag: Option<&str>, out: &mut Vec<WEdge>, depth: usize, only: Option<Only>) {
         if depth > crate::nesting::MAX_NEST {
             return;
         }
         // an edge shows if it isn't hidden and something visible uses it (or it's a free line)
-        let mut used: HashMap<(Id, Id), bool> = HashMap::new();
-        for f in self.faces.values() {
-            let vis = !f.hidden && self.group_visible(f.group);
-            for l in f.loops() {
-                for (a, b) in crate::model::pairs(l) {
-                    let k = (a.min(b), a.max(b));
-                    let e = used.entry(k).or_insert(false);
-                    *e |= vis;
-                }
+        let own_use;
+        let (used, edges): (&EdgeUse, Box<dyn Iterator<Item = (&Id, &crate::model::Edge)> + '_>) = match only {
+            None => {
+                own_use = self.edge_use();
+                (&own_use, Box::new(self.edges.iter()))
             }
-        }
-        for (&id, e) in &self.edges {
+            Some(Only::Edges(lo, hi, u)) => (u, Box::new(self.edges.range(lo..hi))),
+            Some(_) => {
+                own_use = EdgeUse::new();
+                (&own_use, Box::new(std::iter::empty()))
+            }
+        };
+        for (&id, e) in edges {
             if out.len() >= crate::nesting::MAX_EXPANDED {
                 return;
             }
@@ -310,7 +368,12 @@ impl Model {
                 draft: e.draft.clone(),
             });
         }
-        for (&iid, inst) in &self.instances {
+        let insts: Box<dyn Iterator<Item = (&Id, &Instance)> + '_> = match only {
+            None => Box::new(self.instances.iter()),
+            Some(Only::Inst(i)) => Box::new(self.instances.get_key_value(&i).into_iter()),
+            Some(_) => Box::new(std::iter::empty()),
+        };
+        for (&iid, inst) in insts {
             if inst.hidden || !self.tag_visible(&inst.tag) || !self.group_visible(inst.parent) {
                 continue;
             }
@@ -321,7 +384,7 @@ impl Model {
                 }
                 let inner: std::sync::Arc<[Id]> = path.iter().copied().chain(std::iter::once(iid)).collect();
                 for p in &d.placements {
-                    def.model.collect_edges(root, t * *p, Some(owner.unwrap_or(iid)), &d.scope, &inner, inst.tag.as_deref().or(itag), out, depth + 1);
+                    def.model.collect_edges(root, t * *p, Some(owner.unwrap_or(iid)), &d.scope, &inner, inst.tag.as_deref().or(itag), out, depth + 1, None);
                     if out.len() >= crate::nesting::MAX_EXPANDED {
                         return;
                     }

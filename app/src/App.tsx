@@ -465,7 +465,9 @@ function ModelingApp() {
     if (!import.meta.env.DEV) return;
     Object.assign(window as unknown as Record<string, unknown>, {
       __sketchcraftRun: async (cmd: Record<string, unknown>) => {
+        const t0 = performance.now();
         const r = await exec(cmd);
+        (window as unknown as Record<string, unknown>).__execMs = performance.now() - t0;
         await refresh();
         return r;
       },
