@@ -30,6 +30,8 @@ const OUT = flag('out', 'stories-results.json');
 const TIMEOUT = Number(flag('timeout', 300)) * 1000;
 const TAG = flag('tag', 'stories');
 const only = flag('only', '') ? new Set(flag('only').split(',')) : null;
+/** what a turn left, for the scale table: total floor area, levels, rooms */
+const built = (C) => ({ area_m2: C.rooms?.total_area_m2 ?? 0, levels: C.rooms?.levels ?? 0, rooms: C.rooms?.count ?? 0 });
 const all = JSON.parse(fs.readFileSync(flag('stories', path.join(here, 'stories.json')), 'utf8')).stories.filter((s) => !only || only.has(s.id));
 
 async function appRun() {
@@ -98,7 +100,7 @@ async function appRun() {
       }
       const C = await measure();
       const g = scoreProject({ score: turn.score }, C, B, { sigBefore, sigAfter: JSON.stringify(C), replies: [], reply: null });
-      turns.push({ say: turn.say, ...shown, pass: g.pass, score: g.score, errs: g.errs });
+      turns.push({ say: turn.say, ...shown, built: built(C), pass: g.pass, score: g.score, errs: g.errs });
       console.log(`  ${g.pass ? 'ok  ' : 'FAIL'} ${i + 1}. "${turn.say}" (${(shown.ms / 1000).toFixed(1)} s)${shown.error ? `\n       error: ${shown.error}` : ''}${g.errs.map((x) => `\n       ${x}`).join('')}`);
     }
     results.push({ id: st.id, persona: st.persona, pass: turns.every((t) => t.pass), turns });
@@ -152,7 +154,7 @@ async function engineRun() {
         shown.ms = Date.now() - t0;
         const C = await measure();
         const g = scoreProject({ score: turn.score }, C, B, { sigBefore: JSON.stringify(B), sigAfter: JSON.stringify(C), replies: [], reply: null });
-        turns.push({ say: turn.say, ...shown, pass: g.pass, score: g.score, errs: g.errs });
+        turns.push({ say: turn.say, ...shown, built: built(C), pass: g.pass, score: g.score, errs: g.errs });
         console.log(`  ${g.pass ? "ok  " : "FAIL"} ${i + 1}. "${turn.say}" (${(shown.ms / 1000).toFixed(1)} s)${shown.error ? `\n       error: ${shown.error}` : ""}${g.errs.map((x) => `\n       ${x}`).join("")}`);
       }
       results.push({ id: st.id, persona: st.persona, pass: turns.every((t) => t.pass), turns });
@@ -175,5 +177,17 @@ const summary = {
   mean_score: +(turnsAll.reduce((a, t) => a + t.score, 0) / Math.max(1, turnsAll.length)).toFixed(3),
   mean_ms: Math.round(turnsAll.reduce((a, t) => a + t.ms, 0) / Math.max(1, turnsAll.length)),
 };
+// scale: the same type asked at several sizes (stories with a family and ask_m2): what was asked against what was built
+const families = {};
+for (const st of all.filter((x) => x.family)) {
+  const r = results.find((x) => x.id === st.id);
+  const b = r?.turns.at(-1)?.built;
+  (families[st.family] ??= []).push({ id: st.id, ask_m2: st.ask_m2, built_m2: b?.area_m2 ?? 0, ratio: b?.area_m2 ? +(b.area_m2 / st.ask_m2).toFixed(2) : 0, levels: b?.levels ?? 0, rooms: b?.rooms ?? 0, pass: !!r?.pass });
+}
+for (const [f, rows] of Object.entries(families)) {
+  console.log(`\nscale, ${f}:`);
+  for (const x of rows) console.log(`  ${x.id.padEnd(24)} asked ${String(x.ask_m2).padStart(6)} m2  built ${String(+x.built_m2.toFixed(1)).padStart(6)} m2  (x${x.ratio})  ${x.levels} levels, ${x.rooms} rooms  ${x.pass ? "ok" : "FAIL"}`);
+}
+summary.scale = families;
 fs.writeFileSync(OUT, JSON.stringify({ summary: { ...summary, mode: args.includes("--engine") ? "engine" : "app" }, results }, null, 1));
 console.log(`\n${summary.stories_passed}/${summary.stories} stories, ${summary.turns_passed}/${summary.turns} turns, mean score ${(100 * summary.mean_score).toFixed(1)}%, ${(summary.mean_ms / 1000).toFixed(1)} s a turn -> ${OUT}`);
