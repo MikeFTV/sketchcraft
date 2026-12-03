@@ -40,6 +40,14 @@ fn main() {
     out["definitions"] = json!(model.definitions.len());
     let path = dir.join(format!("{name}-{seed}.sketchcraft"));
 
+    // #32: cut the model's triangles and measure what that did
+    if let Some(ratio) = flag("--decimate").and_then(|r| r.parse::<f64>().ok()) {
+        decimate_stage(&mut out, model, ratio, &path, args.iter().any(|a| a == "--no-scene"));
+        println!("{out}");
+        std::fs::remove_file(&path).ok();
+        return;
+    }
+
     // save
     let mut e = Engine::new();
     e.model = model;
@@ -115,5 +123,88 @@ fn main() {
 fn cleanup(path: &std::path::Path, keep: bool) {
     if !keep {
         std::fs::remove_file(path).ok();
+    }
+}
+
+/// The scene the page would be sent, and what the file costs to write and read back (no size check: as a build with the
+/// limit raised would).
+fn scene_stats(e: Engine, path: &std::path::Path) -> (Value, Engine) {
+    let mut v = json!({});
+    let mut e = e;
+    let t = Instant::now();
+    // the model's own JSON, as Save writes it (Save itself refuses a model past the size limit)
+    std::fs::write(path, serde_json::to_vec(&e.model).unwrap()).unwrap();
+    v["save_ms"] = json!(ms(t));
+    v["file_bytes"] = json!(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0));
+    let t = Instant::now();
+    let text = std::fs::read_to_string(path).unwrap();
+    let back: sketchcraft::model::Model = serde_json::from_str(&text).unwrap();
+    v["load_ms"] = json!(ms(t));
+    v["load_entities"] = json!(back.entity_count());
+    drop((text, back));
+    v["entities"] = json!(e.model.entity_count());
+    let mut live = Live::memory(e);
+    let t = Instant::now();
+    let scene: Value = live.scene();
+    v["scene_build_ms"] = json!(ms(t));
+    let len = |k: &str| scene[k].as_array().map_or(0, |a| a.len());
+    v["viewport_triangles"] = json!(len("positions") / 9);
+    v["viewport_edge_segments"] = json!(len("edges") / 6);
+    let t = Instant::now();
+    v["scene_json_bytes"] = json!(scene.to_string().len());
+    v["scene_json_ms"] = json!(ms(t));
+    drop(scene);
+    let t = Instant::now();
+    v["scene_bin_bytes"] = json!(live.scene_binary().len());
+    v["scene_bin_ms"] = json!(ms(t));
+    let e = std::mem::replace(&mut live.engine, Engine::new());
+    (v, e)
+}
+
+/// `--decimate 0.05` (with `--no-scene`: only the cut and the measuring, so the peak memory is theirs, not the scene's): the model, then the same model cut to that share of its triangles; the time, the sizes and how
+/// far the shape moved (surface distance and silhouette overlap from six sides).
+fn decimate_stage(out: &mut Value, model: sketchcraft::model::Model, ratio: f64, path: &std::path::Path, lean: bool) {
+    use sketchcraft::shapecheck as sc;
+    let group = model.groups.keys().next().copied();
+    let before = sc::triangles(&model, None);
+    out["triangles_before"] = json!(before.len());
+    let mut e = Engine::new();
+    e.model = model;
+    let mut e = e;
+    if !lean {
+        let (b, e0) = scene_stats(e, path);
+        out["before"] = b;
+        e = e0;
+    }
+    let ids: Vec<u32> = group.into_iter().collect();
+    let t = Instant::now();
+    let r = e.exec_json(&json!({"cmd": "decimate", "ids": ids, "ratio": ratio}).to_string());
+    out["decimate_ms"] = json!(ms(t));
+    out["decimate_ok"] = r["ok"].clone();
+    out["decimate_reply"] = r.clone();
+    if r["ok"] != true {
+        return;
+    }
+    let after = sc::triangles(&e.model, None);
+    out["triangles_after"] = json!(after.len());
+    out["faces_after"] = json!(e.model.faces.len());
+    let t = Instant::now();
+    let err = sc::surface_error(&before, &after, 20_000, 7);
+    out["error_ms"] = json!(ms(t));
+    out["shape_error"] = serde_json::to_value(err).unwrap();
+    let iou = sc::silhouette_iou(&before, &after, 1024);
+    out["silhouette_iou"] = json!(iou);
+    out["silhouette_iou_min"] = json!(iou.iter().cloned().fold(f64::MAX, f64::min));
+    let t = Instant::now();
+    let u = e.exec_json(&json!({"cmd": "undo"}).to_string());
+    out["undo_ms"] = json!(ms(t));
+    out["undo_ok"] = u["ok"].clone();
+    let t = Instant::now();
+    e.exec_json(&json!({"cmd": "redo"}).to_string());
+    out["redo_ms"] = json!(ms(t));
+    drop(before);
+    if !lean {
+        let (a, _) = scene_stats(e, path);
+        out["after"] = a;
     }
 }

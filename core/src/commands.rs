@@ -109,7 +109,7 @@ fn hex_rgb(s: &str) -> Result<[f32; 3]> {
 
 impl Command {
     pub fn mutates(&self) -> bool {
-        if let Command::FixModel { dry_run: true, .. } = self {
+        if let Command::FixModel { dry_run: true, .. } | Command::Decimate { dry_run: true, .. } = self {
             return false;
         }
         !matches!(
@@ -1279,7 +1279,7 @@ impl Engine {
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } | Command::RoundCorner { .. } |
                 Command::Deform(..) | Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
-                Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. }
+                Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::Decimate { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. }
             ) => self.run_shape(c),
             c @ (
                 Command::RaiseWalls { .. } | Command::DoorSwing { .. } | Command::TerrainFromContours { .. } |

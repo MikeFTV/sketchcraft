@@ -42,7 +42,7 @@ townhouse, a row of houses, a retail center and the asset lineup.
 | Area | Commands |
 | --- | --- |
 | Draw | `rect`, `polygon`, `polygons` (many at once), `line`, `circle`, `arc`, `offset`, `text_3d` |
-| Shape | `pushpull`, `follow_me`, `loft`, `bevel`, `round_corner`, `divide`, `slice`, `subd`, `subdivide`, `cage_edit` |
+| Shape | `pushpull`, `follow_me`, `loft`, `bevel`, `round_corner`, `divide`, `slice`, `subd`, `subdivide`, `cage_edit`, `decimate` |
 | Transform | `move` (faces, edges, groups, components or single points), `rotate`, `scale`, `duplicate`, `array`, `copy`, `flip` |
 | Solids | `solid` (union, subtract, intersect, trim, split, outer shell), `intersect` |
 | Organize | `begin_group` / `end_group`, `group`, `ungroup`, `set_parent`, `lock`, `edit` / `close`, `make_component`, `place`, `explode`, `make_unique`, `components`, `rename`, `connected`, `same_as` |
@@ -86,6 +86,33 @@ the minimodel eval and the AI box test claims against ("three bedrooms", "every 
 Rooms are the groups on the "Rooms" tag with a floor (`floorplan_build` and Room mode make them). A doorway is where a short
 walk through the wall touches no face at knee height and at head height; walls not along x or y are not seen, and the roof is
 not considered. Lists are capped (200 items) and past 2000 shells the parts are whole groups (`caps`).
+
+### `decimate`: fewer triangles, the same shape
+
+`{"cmd":"decimate","ids":[...],"ratio":0.05}` (or `"triangles":N` for a count over everything named) cuts the triangles
+of heavy imported meshes (furniture, scans, entourage) by quadric error metric edge collapse (Garland and Heckbert), in one
+undo step. `ids` are groups (with what is nested in them), faces, placed components or component definitions: a definition
+is simplified once and every placement of it gets the result. `dry_run: true` only counts (`triangles_before`, and the
+count it would aim for as `triangles_after`). Agents and plugins may run it.
+
+- **Kept:** open boundaries, material borders and texture seams (a plane across each is added to the points' quadrics, so
+  leaving one costs a lot), sharp edges and corners (two planes meet there, so the quadrics hold them), faces' sides (nothing
+  turns over: a collapse that would turn a triangle by more than about 78 degrees is not done, and one that would pinch the
+  surface is not either), texture coordinates and vertex colours (read off each old triangle's own plane at the new place),
+  and the model around it: points shared with faces or lines outside the selection never move or disappear.
+- **Faces come back as polygons.** The model keeps planar polygons, so neighbouring triangles in one plane (and one picture
+  mapping and material) are joined again wherever they make one outline; anything else stays triangles. A faceted table of
+  18,432 triangles comes back as 36 faces.
+- **Reply:** `triangles_before`, `triangles_after`, `faces_before`, `faces_after`, `pieces` (meshes simplified: one per group,
+  per component definition, or per set of faces), `definitions`, `max_error` (the largest collapse's error, as a distance in
+  metres: how far the new point sat from the planes around the two it replaced) and `skipped` (what was left alone and why: locked groups, groups a building tool made, subdivision objects, meshes
+  under 12 triangles).
+- **Limits:** a collapse stops short of the target when nothing more may be collapsed (borders, seams and pinned points
+  hold), so `triangles_after` can be above the target; non-manifold edges (three faces on one edge) pin their points; a mesh
+  with texture seams everywhere keeps them (each is an edge the surface must keep), so a heavily seamed scan reaches the
+  target less far than a smooth one. Hidden faces and each material stay as they were; a face's `tex` placement stays only
+  where the face still lies in the same plane. The measurement tools are `core/src/shapecheck.rs` (surface distance and
+  silhouette overlap) and `docs/dev/big-models-benchmark.md` ("After #32").
 
 The engine's own list (and each command's fields) lives in
 [core/src/commands/command.rs](../../core/src/commands/command.rs): every command is one

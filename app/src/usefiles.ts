@@ -1,5 +1,6 @@
 // File actions: New, Open, Save, the imports and the exports. Each runs engine commands and
 // says what happened.
+import { isHeavyImport } from "./simplify";
 import { type ExampleData, exampleText } from "./templates";
 import { stopWatching as stopPhotoCraft } from "./photocraft";
 import { stopWatching as stopTextureCraft } from "./texturecraft";
@@ -79,7 +80,7 @@ const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .fbx, .
 /** The model's name without its folder or extension (what a saved file is called after). */
 export const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
 
-export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport }: {
+export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport, onHeavy }: {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;
   say: (text: string, bad?: boolean) => void;
   refresh: () => Promise<void>;
@@ -91,6 +92,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   setSel: (s: Sel) => void;
   /** a SketchUp import finished: what came across and what did not */
   onReport?: (r: NamedReport) => void;
+  /** an import brought in a heavy mesh as one component (its id): offer to simplify it (#32) */
+  onHeavy?: (instance: number) => void;
 }) {
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
@@ -137,6 +140,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     const left = report && report.skipped.length > 0;
     say(`${r.layers != null ? cadSummary(name, r) : `Imported ${name}: ${r.faces} faces`}${importedSkips(r)}${report ? ` (${reportHeadline(report)})` : ""}`, importedSkips(r) !== "" || !!left);
     if (report && onReport && shouldShow(report, readReportWhen())) onReport({ ...report, name });
+    if (isHeavyImport(r)) onHeavy?.(r.instance as number);
     const cam = r.camera as { eye: Vec3; target: Vec3; fov: number } | undefined;
     if (opened && cam) {
       await refresh();

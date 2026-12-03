@@ -7,6 +7,13 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Simplify: cut a heavy mesh's triangles and keep its shape.** **Tools › Simplify…** (and **Simplify…** in the right-click
+  menu) takes the picked groups, components or faces, shows how many triangles they have, and keeps the share you choose
+  (a slider, a field or a quick 50 / 25 / 10 / 5 % button) with the count it will aim for. Borders, sharp edges, texture
+  seams and the pictures on the faces are kept, nothing turns inside out, and flat sides come back as single polygons. A
+  component is simplified once, so every copy of it gets the result. It is one Undo. The command is `decimate` (see
+  docs/dev/scripting.md); a scanned 2-million-triangle torus cut to 5% stays within 0.02% of its size from the original, with
+  its outline unchanged from six sides (docs/dev/big-models-benchmark.md, "After #32"). Refs #32.
 - **`check`, a read-only report on the model, for scripts and AI agents.** `{"cmd":"check"}` (or `{"group": id}` for one
   group) measures rather than assumes: each room's floor area, whether its walls are closed all round, which rooms connect
   through doorways and whether every room can be reached from an exterior door; whether each solid is closed or open;

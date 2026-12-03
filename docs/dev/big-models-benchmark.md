@@ -26,6 +26,9 @@ the end. `sketchcraft fixture NAME --out FILE` writes any of the models on its o
 | `nested-8m` | placed 4,100 times: the size of #296, over the limit | 8.06 M |
 | `site-1k` | a ground and 1,000 placements of one tree (a trunk and three cones, 112 triangles), turned and scaled | 181 k |
 | `site-10k` | the same with 10,000 trees: the case #33 is about | 1.81 M |
+| `scan-2m` | one welded, closed torus of 1,000 x 1,000 quads (2 M triangles), bumpy at three scales with a little noise, like a laser scan (#32) | 6.0 M (2 M faces, 3 M edges, 1 M points) |
+| `sharp-2m` | a faceted table (top, four legs, a shelf), every side of every box laid out in flat triangles (2.0 M), sharp edges everywhere (#32) | 6.0 M |
+| `scan-20k`, `sharp-20k` | the same two at 20,000 triangles, for the unit tests | 60 k |
 
 ## The columns
 
@@ -253,3 +256,87 @@ ratio, and that the work scales with what is drawn.
   page's own work on the scene's header (the 10,000 placements as JSON objects, which the outliner and selection need) and React's
   development build; an edit to a tree sends the whole 3.5 MB scene and takes 0.9 s to the first frame in software GL (no
   delta). Follow-ups: a delta for placements, and the placements as columns, as the faces and edges are.
+
+## After #32 (Simplify: fewer triangles, the same shape)
+
+`decimate` (core/src/decimate.rs, docs/dev/scripting.md) cuts the triangles of a mesh by quadric error metric edge collapse,
+keeping borders, seams, sharp edges and pictures, and brings flat sides back as single polygons. This section is its
+benchmark: a 2-million-triangle import cut to 5%.
+
+```sh
+cargo build --release -p sketchcraft-core --example big_models
+node tools/bench/big-models.mjs --models scan-2m,sharp-2m --decimate 0.05     # the table below (engine only: no bridge, no page)
+node tools/bench/big-models.mjs --models scan-2m,sharp-2m --decimate 0.05 --no-scene   # the cut alone, for its memory
+cargo test -p sketchcraft-core --test decimate                                   # the same checks at 20,000 triangles
+```
+
+The run exits non-zero when a model falls under the thresholds. **Thresholds (set before measuring, kept):** the outline
+seen from six directions (the three axes and three diagonals, filled and drawn at 1024 x 1024) overlaps the original's
+by at least **0.98** (intersection over union, the lowest of the six), and no point sampled on either surface (20,000
+on each, both ways) is further than **1%** of the bounding box diagonal from the other surface. The mean distance is
+reported too (the unit tests hold it to 0.2%). `core/src/shapecheck.rs` does the measuring.
+
+Apple M1, 8 GB, release build, **one run under a machine load of 3 to 12** (other sessions were building and testing at the
+same time, so the times are an upper bound; the cut is one thread):
+
+| model | triangles before | after | faces after | time to cut | largest distance / diagonal | mean distance / diagonal | silhouette IoU (lowest of 6) |
+|---|---|---|---|---|---|---|---|
+| scan-2m | 2,000,000 | 100,000 | 99,823 | 18.1 s | **0.018%** (0.73 mm of 4.13 m) | 0.0018% | **0.9998** |
+| sharp-2m | 2,008,008 | 49,740 (36 faces) | 36 | 14.9 s | 0.0000007% (a rounding error) | 0 | **1.0000** |
+
+- **The scan** is cut to exactly 5% and its shape moved by less than a thousandth of a percent of its size in the mean
+  and two hundredths of a percent at the worst point: 50 times under the 1% threshold, and the outline overlaps the
+  original by 99.98% or more from every side.
+- **The table** shows what the quadrics are for: the flat sides collapse for free, the edges and corners cost something, so
+  the 2,008,008 triangles of 6 boxes become 36 faces (each box side one polygon, with the points along its edges kept so
+  the neighbouring side still meets it edge to edge) and nothing moves. The engine draws those 36 faces as 49,740
+  triangles because it cuts a polygon at every point that lies on one of its sides; the points are kept on purpose,
+  and the number is what the viewport is sent. (Taking them out of the polygons would leave T-junctions with the
+  neighbours.)
+- **Where the time goes** (scan-2m, seconds, from one trace on a busy machine): gathering the faces into triangles 2.1, finding what
+  the rest of the model holds 1.9, collapsing 9.8, joining flat triangles into polygons 0.1, putting the result back in the
+  model's maps 6.0. The maps are now cut in one pass each instead of one key at a time (the whole command went from about 21 s
+  to about 17 s, noisy). The command is one call, so the page waits for it (the dialog says "Simplifying…"); an agent's or
+  plugin's time limit applies as to any command.
+- **Undo** is one step and takes 0.4 to 5 ms (the engine keeps the whole model it replaced; a component's definition is
+  shared, not copied, until it is changed).
+
+The scene and the files, before and after (the engine alone, as File > Open and the page would meet them; a model this
+size is over the 2,000,000-entity limit, so these are measured with the limit raised as in #296, and the cut works on it:
+a model over the limit may only get smaller):
+
+| model | entities | file MB | open (read + parse) ms | scene build ms | scene bin MB | JSON scene MB | triangles drawn |
+|---|---|---|---|---|---|---|---|
+| scan-2m before | 6,000,000 | 370 | 2,317 | 12,795 | 627 | 1,680 | 2,000,000 |
+| **scan-2m after** | 299,646 | **20** | **115** | **505** | **32** | **95** | 100,000 |
+| sharp-2m before | 6,024,036 | 358 | 2,381 | 7,361 | 430 | 1,095 | 0: too heavy to draw, the scene is left empty |
+| **sharp-2m after** | 52,954 | **3.5** | **17** | **70** | **4.0** | **5.7** | 49,740 |
+
+So the scan, which the page could only be sent as a 627 MB scene, opens in a tenth of a second instead of two and a third,
+builds a 32 MB scene in half a second instead of 13, and is 18 times smaller on disk; the table, which was over the viewport's
+2,000,000-triangle drawing limit (its scene is left empty) draws.
+
+**Memory.** The cut works on its own copy of every triangle and point (positions, a quadric of ten numbers per point,
+neighbour lists, the queue of edges), and the engine keeps the model it replaced for undo. `--no-scene` (the cut and the
+measuring only; the original's triangles are also kept, for the measuring) peaks at **4.2 GB** of footprint (macOS's
+"peak memory footprint") for either model, including the model made in memory. With the scene built before and after, the 1.7 GB
+JSON scene dominates and the peak is 8.6 to 10.8 GB (macOS compresses it: it ran on this 8 GB machine, slowly). Cutting a
+2-million-triangle model on an 8 GB machine works; the memory of a bigger one was not measured.
+
+**Limits, measured and read from the code:**
+- **A 2-million-triangle model cannot be imported in the first place**: the engine holds at most 2,000,000 points, edges and
+  faces, which is about 660,000 triangles of a closed, welded mesh (each triangle is a face, 1.5 edges and half a point: 3 in all).
+  These numbers are from a model made in memory or opened with the limit raised. A mesh of 2 million triangles is refused by
+  the importer today, so it has to be cut before it is imported (in Blender, say) until the importer cuts as it reads; Simplify
+  works on what is in the model, and on a model already over the limit (which may only get smaller). Mesh imports of 50,000 faces and more open the
+  Simplify dialog on the imported component as soon as they arrive (not covered by a browser test).
+- **A mesh with texture seams everywhere** (a scan unwrapped into hundreds of islands) keeps every seam, so it stops short of the
+  target (`triangles_after` is above it); a smooth scan with one or two islands does not.
+- **Non-manifold meshes** (three faces on one edge, a point where two surfaces touch) are left as they were around those
+  places: the points are pinned. **Open meshes** keep their borders (a plane across every border edge is part of the cost),
+  so a thin sheet keeps its outline and loses its middle.
+- **Hidden faces and each material** stay as they were (a hidden face and a visible one never join into one polygon), and a
+  face's own picture placement (`tex`) stays only where the face still faces the same way.
+- **Not measured**: a mesh with real texture coordinates at this size (the unit tests check that corners keep the mapping to
+  0.0003 tiles on a bumpy sheet), the in-browser (`/try`) engine on 2 million triangles (the code is the same; the page's memory
+  is not), and a GPU.

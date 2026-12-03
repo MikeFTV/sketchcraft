@@ -109,6 +109,8 @@ import { LoftPanel } from "./loftpanel";
 import { EDIT_LOFT_EVENT } from "./loft";
 import { RoundCornerDialog } from "./roundcornerdialog";
 import { canRound } from "./roundcorner";
+import { SimplifyDialog } from "./simplifydialog";
+import { canSimplify } from "./simplify";
 import { JoineryDialog } from "./joinerydialog";
 import { jointBoards, type JointKind } from "./joinery";
 import { stockUnits } from "./cutplan";
@@ -323,6 +325,7 @@ function ModelingApp() {
     return () => window.removeEventListener(EDIT_LOFT_EVENT, open);
   }, []);
   const [showRoundCorner, setShowRoundCorner] = useState(false);
+  const [showSimplify, setShowSimplify] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { preference, setPreference, t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
@@ -511,7 +514,7 @@ function ModelingApp() {
     keymap.setExtra(pluginCommandDefs);
   });
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
-  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport });
+  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport, onHeavy: (id) => { setSel({ ...EMPTY, instances: [id] }); setShowSimplify(true); } });
 
   // a .sketchcraft file double-clicked in Explorer or Finder (or "Open with", or a second launch): the backend queues
   // it and the page opens it like File > Open, so the title, currentFile and ⌘S all follow the loaded document (#377)
@@ -631,6 +634,8 @@ function ModelingApp() {
   };
   // Round corner: edges or faces picked, then radius, segments and mode
   const askRoundCorner = () => (canRound(sel) ? setShowRoundCorner(true) : say(tr("round.pick"), true));
+  // Simplify: cut the triangles of the picked groups, components or faces (#32)
+  const askSimplify = () => (canSimplify(sel) ? setShowSimplify(true) : say(tr("simplify.pick"), true));
   // Railing and Profile sweep (#30): along the picked edges, with the settings in the Arch panel; each keeps its settings
   const askRailing = async () => {
     if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
@@ -1046,6 +1051,7 @@ function ModelingApp() {
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
       { id: "tools.loft", label: tr("menu.loft"), hint: hn("menu.tools", "palette.d.loft"), run: () => setLoftPanel({}) },
       { id: "tools.cutplan", label: tr("menu.cutPlan"), hint: hn("menu.tools", "palette.d.cutPlan"), run: () => setShowCutPlan(true) },
+      { id: "tools.simplify", label: tr("menu.simplify"), hint: hn("menu.tools", "palette.d.simplify"), run: askSimplify },
       { id: "tools.roundcorner", label: tr("menu.roundCorner"), hint: hn("menu.tools", "palette.d.roundCorner"), run: askRoundCorner },
       { id: "tools.dado", label: tr("menu.dado"), hint: hn("menu.tools", "menu.joinery", "palette.d.dado"), run: () => askJoint("dado") },
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
@@ -1210,6 +1216,7 @@ function ModelingApp() {
       deform: () => setShowDeform(true),
       cutPlan: () => setShowCutPlan(true),
       roundCorner: askRoundCorner,
+      simplify: askSimplify,
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
       tenon: () => askJoint("tenon"),
@@ -2207,6 +2214,7 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
+        {showSimplify && <SimplifyDialog sel={sel} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
         {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
@@ -2267,7 +2275,7 @@ function ModelingApp() {
             }}
           />
         )}
-        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition }, menuActions, tr)} />}
+        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify }, menuActions, tr)} />}
       </main>
 
       {!merged && <aside className="panel right">{trayOn && !inLayout ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
