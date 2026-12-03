@@ -9,6 +9,10 @@
 //   node tools/minimodel/stories/run_stories.mjs --cdp http://127.0.0.1:9222 --url http://127.0.0.1:11437 --out stories.json
 // Options: --only builder-cabin,woodworker-bookshelf   --timeout 300 (seconds per turn)   --tag NAME (goes in the results)
 // Needs playwright-core (no browser download: it attaches to the app's own WebView2). PLAYWRIGHT_MODULE overrides where from.
+//
+// --engine: no window. The box's own prompt, parsing and repair (app/src/ai.ts) and a port of what ai.rs does around them
+// (engine_box.mjs) on the eval's engine session, for a machine that won't run an unsigned app (pc-11: Smart App Control).
+//   MINIMODEL_ENGINE=wasm MINIMODEL_WASM=...sketchcraft_web.wasm node run_stories.mjs --engine --url http://127.0.0.1:11437
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,77 +32,138 @@ const TAG = flag('tag', 'stories');
 const only = flag('only', '') ? new Set(flag('only').split(',')) : null;
 const all = JSON.parse(fs.readFileSync(flag('stories', path.join(here, 'stories.json')), 'utf8')).stories.filter((s) => !only || only.has(s.id));
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
-const browser = await chromium.connectOverCDP(CDP);
-const page = browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().startsWith('devtools')) ?? null;
-if (!page) throw new Error(`no app window at ${CDP}`);
-if (!(await page.evaluate(() => typeof window.__sketchcraftRun === 'function'))) throw new Error('this build has no test hooks: build it with VITE_TEST_HOOKS=1');
+async function appRun() {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
+  const browser = await chromium.connectOverCDP(CDP);
+  const page = browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().startsWith('devtools')) ?? null;
+  if (!page) throw new Error(`no app window at ${CDP}`);
+  if (!(await page.evaluate(() => typeof window.__sketchcraftRun === 'function'))) throw new Error('this build has no test hooks: build it with VITE_TEST_HOOKS=1');
 
-const run = (cmd) => page.evaluate((c) => window.__sketchcraftRun(c), cmd);
-/** what `check` measures, without the reply's own bookkeeping (`rev` moves on every edit, even one that changes nothing) */
-const measure = async () => {
-  const { ok, rev, ...c } = await run({ cmd: 'check' });
-  if (ok !== true) throw new Error(`check failed: ${JSON.stringify(c).slice(0, 200)}`);
-  return c;
-};
-
-async function openBox() {
-  if (!(await page.locator('[data-testid=ai-input]').isVisible().catch(() => false))) await page.locator('[data-testid=ai-btn]').first().click();
-  await page.locator('[data-testid=ai-input]').waitFor({ timeout: 15_000 });
-  if (URL_) {
-    const addr = page.locator('.aibox-url input');
-    if ((await addr.inputValue()) !== URL_) await addr.fill(URL_);
-  }
-}
-
-/** type one request, wait for its answer; the answer's claim, notes and error as shown */
-async function ask(text) {
-  const answers = page.locator('[data-testid=ai-answer]');
-  const n0 = await answers.count();
-  const input = page.locator('[data-testid=ai-input]');
-  await input.fill(text);
-  await input.press('Enter');
-  const t0 = Date.now();
-  await page.waitForFunction((n) => document.querySelectorAll('[data-testid=ai-answer]').length > n && !document.querySelector('[data-testid=ai-input]')?.disabled, n0, { timeout: TIMEOUT, polling: 500 });
-  const last = answers.nth(n0);
-  return {
-    ms: Date.now() - t0,
-    claim: (await last.locator('[data-testid=ai-claim]').textContent().catch(() => null)) ?? null,
-    notes: await last.locator('[data-testid=ai-note]').allTextContents(),
-    error: (await last.locator('.aibox-err').textContent().catch(() => null)) ?? null,
+  const run = (cmd) => page.evaluate((c) => window.__sketchcraftRun(c), cmd);
+  /** what `check` measures, without the reply's own bookkeeping (`rev` moves on every edit, even one that changes nothing) */
+  const measure = async () => {
+    const { ok, rev, ...c } = await run({ cmd: 'check' });
+    if (ok !== true) throw new Error(`check failed: ${JSON.stringify(c).slice(0, 200)}`);
+    return c;
   };
-}
 
-// a fresh install opens with help and lessons that could cover the box: off, as the UI tests have them
-if (await page.evaluate(() => localStorage.getItem('sketchcraft.help') !== 'off')) {
-  await page.evaluate(() => (localStorage.setItem('sketchcraft.help', 'off'), localStorage.setItem('sketchcraft.lessonsDone', '[]')));
-  await page.reload();
-  await page.waitForFunction(() => typeof window.__sketchcraftRun === 'function', null, { timeout: 60_000 });
-}
-await openBox();
-const results = [];
-for (const st of all) {
-  console.log(`\n== ${st.id}: ${st.persona}`);
-  await run({ cmd: 'new' });
-  for (const s of st.setup ?? []) await run(s);
-  const turns = [];
-  for (const [i, turn] of st.turns.entries()) {
-    const B = await measure();
-    const sigBefore = JSON.stringify(B);
-    let shown;
-    try {
-      shown = await ask(turn.say);
-    } catch (e) {
-      shown = { ms: TIMEOUT, error: `no answer: ${String(e.message).split('\n')[0]}` };
+  async function openBox() {
+    if (!(await page.locator('[data-testid=ai-input]').isVisible().catch(() => false))) await page.locator('[data-testid=ai-btn]').first().click();
+    await page.locator('[data-testid=ai-input]').waitFor({ timeout: 15_000 });
+    if (URL_) {
+      const addr = page.locator('.aibox-url input');
+      if ((await addr.inputValue()) !== URL_) await addr.fill(URL_);
     }
-    const C = await measure();
-    const g = scoreProject({ score: turn.score }, C, B, { sigBefore, sigAfter: JSON.stringify(C), replies: [], reply: null });
-    turns.push({ say: turn.say, ...shown, pass: g.pass, score: g.score, errs: g.errs });
-    console.log(`  ${g.pass ? 'ok  ' : 'FAIL'} ${i + 1}. "${turn.say}" (${(shown.ms / 1000).toFixed(1)} s)${shown.error ? `\n       error: ${shown.error}` : ''}${g.errs.map((x) => `\n       ${x}`).join('')}`);
   }
-  results.push({ id: st.id, persona: st.persona, pass: turns.every((t) => t.pass), turns });
+
+  /** type one request, wait for its answer; the answer's claim, notes and error as shown */
+  async function ask(text) {
+    const answers = page.locator('[data-testid=ai-answer]');
+    const n0 = await answers.count();
+    const input = page.locator('[data-testid=ai-input]');
+    await input.fill(text);
+    await input.press('Enter');
+    const t0 = Date.now();
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid=ai-answer]').length > n && !document.querySelector('[data-testid=ai-input]')?.disabled, n0, { timeout: TIMEOUT, polling: 500 });
+    const last = answers.nth(n0);
+    return {
+      ms: Date.now() - t0,
+      claim: (await last.locator('[data-testid=ai-claim]').textContent().catch(() => null)) ?? null,
+      notes: await last.locator('[data-testid=ai-note]').allTextContents(),
+      error: (await last.locator('.aibox-err').textContent().catch(() => null)) ?? null,
+    };
+  }
+
+  // a fresh install opens with help and lessons that could cover the box: off, as the UI tests have them
+  if (await page.evaluate(() => localStorage.getItem('sketchcraft.help') !== 'off')) {
+    await page.evaluate(() => (localStorage.setItem('sketchcraft.help', 'off'), localStorage.setItem('sketchcraft.lessonsDone', '[]')));
+    await page.reload();
+    await page.waitForFunction(() => typeof window.__sketchcraftRun === 'function', null, { timeout: 60_000 });
+  }
+  await openBox();
+  const results = [];
+  for (const st of all) {
+    console.log(`\n== ${st.id}: ${st.persona}`);
+    await run({ cmd: 'new' });
+    for (const s of st.setup ?? []) await run(s);
+    const turns = [];
+    for (const [i, turn] of st.turns.entries()) {
+      const B = await measure();
+      const sigBefore = JSON.stringify(B);
+      let shown;
+      try {
+        shown = await ask(turn.say);
+      } catch (e) {
+        shown = { ms: TIMEOUT, error: `no answer: ${String(e.message).split('\n')[0]}` };
+      }
+      const C = await measure();
+      const g = scoreProject({ score: turn.score }, C, B, { sigBefore, sigAfter: JSON.stringify(C), replies: [], reply: null });
+      turns.push({ say: turn.say, ...shown, pass: g.pass, score: g.score, errs: g.errs });
+      console.log(`  ${g.pass ? 'ok  ' : 'FAIL'} ${i + 1}. "${turn.say}" (${(shown.ms / 1000).toFixed(1)} s)${shown.error ? `\n       error: ${shown.error}` : ''}${g.errs.map((x) => `\n       ${x}`).join('')}`);
+    }
+    results.push({ id: st.id, persona: st.persona, pass: turns.every((t) => t.pass), turns });
+  }
+  await browser.close();
+  return results;
 }
 
+/** the same stories without the window: the box's code around the model, on an engine session */
+async function engineRun() {
+  if (!URL_) throw new Error("--engine needs --url (the model server)");
+  const ai = await import("../../../app/src/ai.ts");
+  const { state, apply, modelAllow } = await import("./engine_box.mjs");
+  const { Session } = await import("../lib/engine.mjs");
+  const allow = modelAllow();
+  const results = [];
+  for (const st of all) {
+    console.log(`\n== ${st.id}: ${st.persona}`);
+    const s = await new Session().init();
+    const made = new Set();
+    const measure = async () => {
+      const { ok, rev, ...c } = (await s.run([{ cmd: "check" }])).replies[0] ?? {};
+      if (ok !== true) throw new Error(`check failed: ${JSON.stringify(c).slice(0, 200)}`);
+      return c;
+    };
+    try {
+      for (const c of st.setup ?? []) await s.run([c]);
+      const turns = [];
+      for (const [i, turn] of st.turns.entries()) {
+        const B = await measure();
+        const t0 = Date.now();
+        let shown = { error: null, notes: [], claim: null };
+        try {
+          const desc = await state(s);
+          // what ai_chat sends (ai.rs `chat`)
+          const res = await fetch(`${URL_.replace(/\/$/, "")}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "sketchcraft-ai", messages: ai.chatMessages(desc.text, turn.say), stream: false, options: { temperature: 0, num_predict: 900 } }), signal: AbortSignal.timeout(TIMEOUT) });
+          const j = await res.json();
+          if (j.error) throw new Error(`the model server said: ${j.error}`);
+          const raw = j.message?.content ?? "";
+          const parsed = ai.parseAnswer(raw);
+          if (!parsed) shown.error = `not commands: ${raw.slice(0, 200)}`;
+          else {
+            const sent = ai.repair(parsed, ai.knownNames(desc.text));
+            const done = await apply(s, sent, desc.names, allow, made);
+            const v = ai.verdict(done.rows, done.rows.some((r) => r.status === "ok"));
+            shown = { error: done.ok ? null : done.error, notes: done.notes, claim: JSON.stringify(v).slice(0, 200), sent };
+          }
+        } catch (e) {
+          shown.error = `no answer: ${String(e.message).split("\n")[0]}`;
+        }
+        shown.ms = Date.now() - t0;
+        const C = await measure();
+        const g = scoreProject({ score: turn.score }, C, B, { sigBefore: JSON.stringify(B), sigAfter: JSON.stringify(C), replies: [], reply: null });
+        turns.push({ say: turn.say, ...shown, pass: g.pass, score: g.score, errs: g.errs });
+        console.log(`  ${g.pass ? "ok  " : "FAIL"} ${i + 1}. "${turn.say}" (${(shown.ms / 1000).toFixed(1)} s)${shown.error ? `\n       error: ${shown.error}` : ""}${g.errs.map((x) => `\n       ${x}`).join("")}`);
+      }
+      results.push({ id: st.id, persona: st.persona, pass: turns.every((t) => t.pass), turns });
+    } finally {
+      s.close();
+    }
+  }
+  return results;
+}
+
+const results = args.includes("--engine") ? await engineRun() : await appRun();
 const turnsAll = results.flatMap((r) => r.turns);
 const summary = {
   tag: TAG,
@@ -110,6 +175,5 @@ const summary = {
   mean_score: +(turnsAll.reduce((a, t) => a + t.score, 0) / Math.max(1, turnsAll.length)).toFixed(3),
   mean_ms: Math.round(turnsAll.reduce((a, t) => a + t.ms, 0) / Math.max(1, turnsAll.length)),
 };
-fs.writeFileSync(OUT, JSON.stringify({ summary, results }, null, 1));
+fs.writeFileSync(OUT, JSON.stringify({ summary: { ...summary, mode: args.includes("--engine") ? "engine" : "app" }, results }, null, 1));
 console.log(`\n${summary.stories_passed}/${summary.stories} stories, ${summary.turns_passed}/${summary.turns} turns, mean score ${(100 * summary.mean_score).toFixed(1)}%, ${(summary.mean_ms / 1000).toFixed(1)} s a turn -> ${OUT}`);
-await browser.close();
