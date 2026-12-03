@@ -291,6 +291,111 @@
    ]
   },
   {
+   "id": "style-modern-3000",
+   "persona": "A modern family home, sized in square feet.",
+   "turns": [
+    {
+     "say": "Design a modern two-storey house, about 3000 square feet.",
+     "score": [
+      {
+       "name": "two levels",
+       "kind": "levels",
+       "n": 2
+      },
+      {
+       "name": "stairs",
+       "kind": "stairs",
+       "min": 1
+      },
+      {
+       "name": "about 3000 sq ft (279 m2)",
+       "kind": "total_area",
+       "range": [
+        245,
+        312
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 6
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "roof (style: modern, not scored)",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "style-craftsman-1600",
+   "persona": "A craftsman bungalow, sized in square feet.",
+   "turns": [
+    {
+     "say": "Design a craftsman style one-storey house, 1600 sq ft.",
+     "score": [
+      {
+       "name": "one level",
+       "kind": "levels",
+       "n": 1
+      },
+      {
+       "name": "about 1600 sq ft (149 m2)",
+       "kind": "total_area",
+       "range": [
+        131,
+        166
+       ]
+      },
+      {
+       "name": "rooms",
+       "kind": "rooms",
+       "min": 5
+      },
+      {
+       "name": "reachable",
+       "kind": "reachable"
+      },
+      {
+       "name": "front door",
+       "kind": "exterior_door"
+      },
+      {
+       "name": "enclosed",
+       "kind": "enclosed"
+      },
+      {
+       "name": "front porch (craftsman)",
+       "kind": "has",
+       "match": "porch|veranda",
+       "soft": true
+      },
+      {
+       "name": "roof",
+       "kind": "has",
+       "match": "roof",
+       "soft": true
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "outbuilding-garage",
    "persona": "I need a detached garage next to the house.",
    "turns": [
