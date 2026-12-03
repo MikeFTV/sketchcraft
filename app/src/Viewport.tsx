@@ -241,7 +241,7 @@ export default function Viewport(props: Props) {
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
   // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftApi: props.api });
+  if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === "1") Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftApi: props.api });
 
   // ---------------------------------------------------------------- setup
   // a dimension picked or let go: its label shows it

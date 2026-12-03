@@ -462,7 +462,7 @@ function ModelingApp() {
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
   // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
+    if (!import.meta.env.DEV && import.meta.env.VITE_TEST_HOOKS !== "1") return;
     Object.assign(window as unknown as Record<string, unknown>, {
       __sketchcraftRun: async (cmd: Record<string, unknown>) => {
         const r = await exec(cmd);

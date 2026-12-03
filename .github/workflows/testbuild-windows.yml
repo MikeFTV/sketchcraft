@@ -1,0 +1,44 @@
+# A Windows test build of a testbuild/* branch, for trying unreleased work on a Windows PC (the AI box on pc-11).
+# Only the portable app (SketchCraft.exe in a ZIP) as a run artifact: no installer, no release, no tag, no secrets.
+# Built with VITE_TEST_HOOKS=1, so the window exposes the dev-build hooks (window.__sketchcraft*) that scripted
+# stories read the scene through (with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222).
+name: Test build (Windows)
+on:
+  push:
+    branches: ["testbuild/**"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # rust 1.99.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci --ignore-scripts
+      - name: Build (no bundle)
+        working-directory: app
+        shell: bash
+        env:
+          VITE_TEST_HOOKS: "1"
+        run: npx --no-install tauri build --no-bundle -- --locked
+      - name: Portable ZIP
+        shell: pwsh
+        run: |
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          New-Item -ItemType Directory -Force portable/SketchCraft | Out-Null
+          Copy-Item target/release/sketchcraft-app.exe portable/SketchCraft/SketchCraft.exe
+          Set-Content portable/SketchCraft/PORTABLE.txt "SketchCraft test build $sha (not a release). Runs from this folder."
+          Compress-Archive -Path portable/SketchCraft -DestinationPath "SketchCraft_test_$sha.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sketchcraft-windows-test
+          path: SketchCraft_test_*.zip
+          if-no-files-found: error
+          retention-days: 14
