@@ -1079,6 +1079,7 @@ export default {
   "aibox.building": "Construction…",
   "aibox.intro": "Demandez une modification ou posez une question sur le modèle. Un seul Annuler reprend toute une réponse. L'IA ne sait pas encore lire les plans en image.",
   "aibox.desktopOnly": "SketchCraft AI fonctionne dans l'application de bureau.",
+  "aibox.notInBuild": "SketchCraft AI n'est pas disponible dans cette version.",
   "aibox.notCommands": "La réponse du modèle n'était pas une liste de commandes.",
   "aibox.addedPicture": "Matière image \"{name}\" ajoutée. Vous pouvez demander à l'IA de l'utiliser par son nom. Elle ne voit jamais le fichier, seulement le nom. L'IA ne sait pas encore lire les plans en image ; pour décalquer une image, utilisez une image de référence.",
   "aibox.imported": "{name} importé de la manière habituelle. La prochaine requête de l'IA saura ce qu'il y a maintenant dans le modèle.",

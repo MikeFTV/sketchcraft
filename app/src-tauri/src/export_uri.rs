@@ -7,6 +7,9 @@
 //! given no fs permission). The page can name only a file this module staged and only a `content://` target, so it
 //! gains no way to read or write other files.
 
+// the commands below are Android's: the desktop program does not carry them (lib.rs); what is left there is what tests run
+#![cfg_attr(not(mobile), allow(dead_code))]
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -15,6 +18,8 @@ use std::sync::Mutex;
 #[derive(Default)]
 pub struct Staged(Mutex<HashSet<PathBuf>>);
 
+/// The most exports that may wait to be delivered at once.
+const MAX_STAGED: usize = 16;
 const MAX_URI: usize = 4096;
 const MAX_NAME: usize = 120;
 
@@ -66,12 +71,33 @@ pub fn copy_into(src: &Path, out: &mut impl std::io::Write) -> std::io::Result<u
     Ok(n)
 }
 
-fn forget(staged: &Mutex<HashSet<PathBuf>>, src: &Path) {
-    staged.lock().unwrap_or_else(|p| p.into_inner()).remove(src);
-    if let Some(dir) = src.parent() {
-        // the export's own folder (the engine may have put pictures beside the file)
-        let _ = std::fs::remove_dir_all(dir);
+/// Drop a staged file and the folder it was staged in. Only a file that was staged is looked at, and only a folder
+/// that is one of the staging folder's own (`root/<id>`) is removed: a path from the page that was never staged
+/// changes nothing.
+fn forget(staged: &Mutex<HashSet<PathBuf>>, root: &Path, src: &Path) {
+    let was_staged = staged.lock().unwrap_or_else(|p| p.into_inner()).remove(src);
+    if !was_staged {
+        return;
     }
+    if let Some(dir) = src.parent() {
+        let plain = !dir.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir));
+        // the export's own folder (the engine may have put pictures beside the file)
+        if plain && dir.parent() == Some(root) {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// Make the staging folder for one export and remember its file, unless too many are waiting.
+pub fn stage(staged: &Mutex<HashSet<PathBuf>>, root: &Path, id: u128, name: &str) -> Result<PathBuf, String> {
+    let path = stage_path(root, id, name);
+    let mut set = staged.lock().unwrap_or_else(|p| p.into_inner());
+    if set.len() >= MAX_STAGED {
+        return Err("too many exports are waiting to be saved".into());
+    }
+    std::fs::create_dir_all(path.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+    set.insert(path.clone());
+    Ok(path)
 }
 
 /// Clear what an earlier run left behind (it staged files and was closed before delivering them).
@@ -79,33 +105,37 @@ pub fn sweep(cache: &Path) {
     let _ = std::fs::remove_dir_all(staging_root(cache));
 }
 
+#[cfg(mobile)]
 #[tauri::command]
 pub fn export_stage(app: tauri::AppHandle, state: tauri::State<Staged>, name: String) -> Result<String, String> {
     use tauri::Manager;
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let path = stage_path(&staging_root(&cache), id, &name);
-    std::fs::create_dir_all(path.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
-    state.0.lock().unwrap_or_else(|p| p.into_inner()).insert(path.clone());
+    let path = stage(&state.0, &staging_root(&cache), id, &name)?;
     Ok(path.to_string_lossy().into_owned())
 }
 
 /// The export failed or was not wanted: drop the staged file.
+#[cfg(mobile)]
 #[tauri::command]
-pub fn export_discard(state: tauri::State<Staged>, src: String) {
-    forget(&state.0, Path::new(&src));
+pub fn export_discard(app: tauri::AppHandle, state: tauri::State<Staged>, src: String) {
+    use tauri::Manager;
+    if let Ok(cache) = app.path().app_cache_dir() {
+        forget(&state.0, &staging_root(&cache), Path::new(&src));
+    }
 }
 
 /// Write the staged file into the document the person picked. Always drops the staged file afterwards.
+#[cfg(mobile)]
 #[tauri::command]
 pub async fn export_deliver(app: tauri::AppHandle, state: tauri::State<'_, Staged>, src: String, uri: String) -> Result<u64, String> {
     use tauri::Manager;
     let src = PathBuf::from(src);
+    let root = app.path().app_cache_dir().map(|c| staging_root(&c)).map_err(|e| e.to_string())?;
     let checked = (|| {
         check_uri(&uri)?;
-        let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
         let staged = state.0.lock().unwrap_or_else(|p| p.into_inner());
-        check_source(&src, &staging_root(&cache), &staged)
+        check_source(&src, &root, &staged)
     })();
     let result = match checked {
         Err(e) => Err(e),
@@ -114,7 +144,7 @@ pub async fn export_deliver(app: tauri::AppHandle, state: tauri::State<'_, Stage
             tauri::async_runtime::spawn_blocking(move || write_uri(&handle, &real, &uri)).await.map_err(|e| e.to_string())?
         }
     };
-    forget(&state.0, &src);
+    forget(&state.0, &root, &src);
     result
 }
 
@@ -225,10 +255,53 @@ mod tests {
         assert_eq!(copy_into(&p, &mut out).unwrap(), data.len() as u64);
         assert_eq!(out, data);
         let staged = Mutex::new(HashSet::from([p.clone()]));
-        forget(&staged, &p);
-        assert!(!p.exists() && staged.lock().unwrap().is_empty());
+        forget(&staged, &root, &p);
+        assert!(!p.exists() && !p.parent().unwrap().exists() && staged.lock().unwrap().is_empty());
         sweep(&cache);
         assert!(!root.exists());
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn a_path_that_was_never_staged_deletes_nothing() {
+        let cache = scratch("forget");
+        let root = staging_root(&cache);
+        // somebody's own folder, named by the page
+        let victim = cache.join("Documents").join("House");
+        std::fs::create_dir_all(victim.join("sub")).unwrap();
+        std::fs::write(victim.join("x"), b"x").unwrap();
+        std::fs::write(victim.join("sub").join("doc.txt"), b"x").unwrap();
+        let staged = Mutex::new(HashSet::new());
+        forget(&staged, &root, &victim.join("x"));
+        assert!(victim.join("sub").join("doc.txt").exists() && victim.join("x").exists());
+        // staged, but not in a folder of the staging folder's own (an entry that climbs out, or a folder elsewhere)
+        let climbing = root.join("1").join("..").join("..").join("Documents").join("House").join("x");
+        staged.lock().unwrap().insert(climbing.clone());
+        forget(&staged, &root, &climbing);
+        assert!(victim.join("sub").join("doc.txt").exists(), "a path that climbs out is not removed");
+        let elsewhere = victim.join("x");
+        staged.lock().unwrap().insert(elsewhere.clone());
+        forget(&staged, &root, &elsewhere);
+        assert!(victim.join("sub").join("doc.txt").exists(), "a folder that is not the staging folder's own is not removed");
+        // a staged one is removed with its folder, and nothing else
+        let ok = stage(&staged, &root, 9, "a.stl").unwrap();
+        let other = stage(&staged, &root, 10, "b.stl").unwrap();
+        std::fs::write(&ok, b"solid").unwrap();
+        forget(&staged, &root, &ok);
+        assert!(!ok.parent().unwrap().exists() && other.parent().unwrap().exists());
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn only_so_many_exports_wait_at_once() {
+        let cache = scratch("cap");
+        let root = staging_root(&cache);
+        let staged = Mutex::new(HashSet::new());
+        for i in 0..MAX_STAGED as u128 {
+            assert!(stage(&staged, &root, i, "m.png").is_ok());
+        }
+        assert!(stage(&staged, &root, 99, "m.png").is_err());
+        assert!(!root.join("63").exists(), "a refused one makes no folder");
         let _ = std::fs::remove_dir_all(&cache);
     }
 }

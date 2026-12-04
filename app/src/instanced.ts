@@ -44,6 +44,23 @@ export interface SceneLists {
 const NAMES = ["positions", "colors", "backColors", "pbr", "triFace", "triTex", "uvs", "vcolors", "triUv", "edges", "edgeIds", "edgeStyle", "softEdges"] as const;
 const PARTS = ["positions", "colors", "backColors", "pbr", "edges", "softEdges", "ids", "mats"] as const;
 
+/** The most triangles and line segments the placements may expand to (the engine draws no model past 2 million triangles). */
+export const MAX_INSTANCED_TRIANGLES = 2_000_000;
+export const MAX_INSTANCED_SEGMENTS = 8_000_000;
+
+/** Throw unless each group has a matrix for each placement and the placements do not multiply into more than can be drawn. */
+export function checkInstanced(groups: InstancedGroup[]): void {
+  let tris = 0;
+  let segs = 0;
+  for (const g of groups) {
+    if (!g.ids || !g.mats || !g.positions || !g.edges || !g.softEdges) throw new Error("the engine's scene has a component that is cut short");
+    if (g.mats.length !== 16 * g.ids.length) throw new Error("the engine's scene has placements that do not match their transforms");
+    tris += (g.positions.length / 9) * g.ids.length;
+    segs += ((g.edges.length + g.softEdges.length) / 6) * g.ids.length;
+    if (tris > MAX_INSTANCED_TRIANGLES || segs > MAX_INSTANCED_SEGMENTS) throw new Error("the engine's scene has more copies of components than can be drawn");
+  }
+}
+
 /** how many times the groups were expanded (the dev page and tests read it: drawing and orbiting must not) */
 export const expansions = { count: 0, /** where the last one was asked for (development: find what reads a flat list) */ last: "" };
 
@@ -157,6 +174,7 @@ export function attachInstanced(scene: Record<string, unknown>) {
     }
     return g as unknown as InstancedGroup;
   });
+  checkInstanced(groups);
   const rest = {} as Record<string, unknown>;
   for (const n of NAMES) rest[n] = scene[n];
   scene.instanced = groups;
