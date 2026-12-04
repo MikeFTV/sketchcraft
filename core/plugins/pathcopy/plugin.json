@@ -1,0 +1,20 @@
+{
+  "name": "Copy along a path",
+  "version": "1.0.0",
+  "requires": "0.3.16",
+  "author": "SketchCraft",
+  "description": "Place copies of a component along a line, arc, curve or closed loop, by spacing or by count, turned to follow the path if you like. Grouped, one Undo.",
+  "commands": [
+    {
+      "id": "copy-along-path",
+      "label": "Copy along a path…",
+      "hint": "Select a component and a path, then place copies along it",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 18C8 18 8 7 13 7s5 6 8 6\"/><rect x=\"3\" y=\"15\" width=\"3\" height=\"3\"/><rect x=\"8\" y=\"11\" width=\"3\" height=\"3\"/><rect x=\"13\" y=\"5\" width=\"3\" height=\"3\"/><rect x=\"18\" y=\"10\" width=\"3\" height=\"3\"/></svg>"
+    },
+    {
+      "id": "copy-along-path-sample",
+      "label": "Copy along a path: sample fence",
+      "hint": "Draw a post and a curve to try Copy along a path on"
+    }
+  ]
+}

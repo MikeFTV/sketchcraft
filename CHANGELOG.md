@@ -6,6 +6,17 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Copy along a path (a plugin download).** Select a component (or a group) and a path of connected edges (a line, an
+  arc, a curve or a closed loop), then **File › Plugins › Copy along a path…** places copies along it: every distance
+  you give, or a number of copies spread evenly, with a start and an end offset and a choice of a copy at either end.
+  Copies can turn to follow the path (with an extra turn if you want a rail across it) or keep the way the original
+  faces, and can tip up and down with a sloping path. A second form tells you how many copies there will be and how far
+  apart before anything is built; they come out as instances of one component, grouped, and one Undo takes them all
+  away. **Copy along a path: sample fence** draws a post and a curve to try it on. For plugins, the engine gains
+  `path_points` (the ordered points of connected edges) and `place` takes `center` and `tilt`; the plugin needs
+  SketchCraft 0.3.16. Refs #484.
+
 ### Fixed
 - **A small length you type or drag is no longer thrown away.** Typing `0.8mm` into the Offset tool made nothing, because
   every tool that takes a length treated anything under 1 mm as no length at all. Offset, Inset, Push/Pull, Wall pull,

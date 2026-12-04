@@ -584,9 +584,23 @@ impl Model {
     }
 
     pub fn place(&mut self, def: Id, at: DVec3, rotate_deg: f64, name: Option<String>) -> Result<Id> {
+        self.place_at(def, at, rotate_deg, name, false, 0.0)
+    }
+
+    /// `place`, optionally with the middle of the component's footprint (its box's centre, at its lowest point) on
+    /// `at` instead of its origin, and tipped up along its own red axis by `tilt_deg` about that point.
+    pub fn place_at(&mut self, def: Id, at: DVec3, rotate_deg: f64, name: Option<String>, center: bool, tilt_deg: f64) -> Result<Id> {
         let d = self.definitions.get(&def).ok_or_else(|| anyhow!("no component {def}"))?;
         let name = name.unwrap_or_else(|| d.name.clone());
-        let t = DMat4::from_translation(at) * DMat4::from_rotation_z(rotate_deg.to_radians());
+        let mut t = DMat4::from_translation(at) * DMat4::from_rotation_z(rotate_deg.to_radians());
+        if tilt_deg != 0.0 {
+            t *= DMat4::from_rotation_y(-tilt_deg.to_radians());
+        }
+        if center {
+            if let Some((lo, hi)) = d.model.bounds() {
+                t *= DMat4::from_translation(-DVec3::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, lo.z));
+            }
+        }
         let id = self.new_id();
         self.instances.insert(id, Instance { parent: self.active_group, def, name, transform: t, tag: None, hidden: false, attrs: Default::default() });
         Ok(id)

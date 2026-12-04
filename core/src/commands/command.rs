@@ -329,7 +329,17 @@ pub enum Command {
         /// the face it's placed on: a component that cuts openings cuts one there
         #[serde(default)]
         host: Option<Id>,
+        /// put the middle of the component's footprint (its bounding box's centre, at its lowest point) on `at`,
+        /// instead of its origin
+        #[serde(default)]
+        center: bool,
+        /// tip it up along its own red axis by this many degrees (after `rotate`), about the point on `at`
+        #[serde(default)]
+        tilt: f64,
     },
+    /// The points of a chain of connected edges, in order (an arc or a curve is many short edges), and whether the
+    /// chain comes back to its start.
+    PathPoints { path: Vec<Id> },
     /// Whether a component cuts an opening in the face it's placed on.
     ComponentCuts { id: Id, cuts: bool },
     /// Whether a component always turns to face the camera (flat figures).

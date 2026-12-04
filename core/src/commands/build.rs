@@ -119,6 +119,16 @@ impl Engine {
                 }
                 out
             }
+            Command::PathPoints { path } => {
+                if path.len() > 2000 {
+                    bail!("that path has more than 2000 edges");
+                }
+                let (pts, closed) = m.edge_path(&path)?;
+                // the length counts the closing edge of a loop
+                let n = pts.len();
+                let length: f64 = (1..n).map(|i| pts[i - 1].distance(pts[i])).sum::<f64>() + if closed && n > 1 { pts[n - 1].distance(pts[0]) } else { 0.0 };
+                json!({"points": pts.iter().map(|p| p.to_array()).collect::<Vec<_>>(), "closed": closed, "length": length})
+            }
             Command::Roof { face, kind, pitch, overhang, thickness } => {
                 let outline = m.pts(&m.face(face)?.outer.clone()).iter().map(|p| p.to_array()).collect();
                 json!({"group": m.build_part(Part::Roof { outline, style: kind, pitch, overhang, thickness })?.0})
