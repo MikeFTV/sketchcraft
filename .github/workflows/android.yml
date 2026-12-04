@@ -1,0 +1,178 @@
+# The Android APK (arm64, for tablets): built with no secrets, then signed with the release key in a job that
+# compiles nothing. Runs two ways:
+#   - From release.yml (workflow_call), for every v* tag: the signed APK is handed on as the `extras-android`
+#     artifact, and release.yml's `assets` job puts it on the draft release with the CLI zips (and in SHA256SUMS.txt).
+#   - By hand (workflow_dispatch, Actions > Android APK > Run workflow, tag e.g. v0.3.15), for a release that is
+#     already out without one: builds that tag, uploads the APK to its release and refreshes SHA256SUMS.txt.
+#     (0.3.14 and 0.3.15 went out without an APK, #478; before this the 0.3.13 one was built by hand.)
+#
+# Signing key: a GitHub secret, never in a job that compiles.
+#   ANDROID_KEYSTORE_BASE64   base64 of the release keystore (the key 0.3.13 was signed with, so an install updates in place)
+#   ANDROID_KEYSTORE_PASSWORD its password
+#   ANDROID_KEY_ALIAS         optional: only needed if the keystore holds more than one key
+#   ANDROID_KEY_PASSWORD      optional: only needed if the key's password differs from the keystore's
+name: Android APK
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release tag (v0.3.16)"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach the APK to (e.g. v0.3.15)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Compiles the engine for arm64 Android and packages an unsigned release APK. No secrets, read-only token.
+  build-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      TAG: ${{ inputs.tag }}
+      NDK_VERSION: "27.3.13750724"
+    steps:
+      - name: The tag names a release
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' isn't a release tag like v0.3.15."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: Tag matches the app version
+        id: version
+        run: |
+          v=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          [ "$TAG" = "v${v}" ] || { echo "::error::$TAG doesn't match app version ${v}."; exit 1; }
+          echo "version=${v}" >> "$GITHUB_OUTPUT"
+      # The engine's Android build is large; the runner's preinstalled extras aren't needed.
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # rust 1.99.1 (its version branch)
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # Java 17 and the Android SDK come with the runner; the NDK is installed at the version docs/dev/android.md names.
+      - name: Java 17 and the NDK
+        run: |
+          echo "JAVA_HOME=${JAVA_HOME_17_X64}" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;${NDK_VERSION}" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci --ignore-scripts
+      - name: Build the APK (unsigned)
+        working-directory: app
+        run: npx --no-install tauri android build --apk --target aarch64
+      - name: Collect the APK
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          apk=app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          [ -f "$apk" ] || { echo "::error::no release APK at $apk"; find app/src-tauri/gen/android/app/build/outputs -name '*.apk'; exit 1; }
+          cp "$apk" "out/SketchCraft_${V}_arm64-unsigned.apk"
+          ls -la out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  # Aligns and signs the APK with the release key. It checks out no code and compiles nothing: only the Android
+  # SDK's own zipalign and apksigner run next to the key.
+  sign-apk:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      V: ${{ needs.build-apk.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android
+          path: in
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # A release without its APK is the bug this job exists for (#478): no key, no release.
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD aren't set (see .github/workflows/android.yml)."
+            exit 1
+          fi
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          ks="$RUNNER_TEMP/release.jks"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          mkdir -p out
+          "$bt/zipalign" -p -f 4 "in/SketchCraft_${V}_arm64-unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          args=(--ks "$ks" --ks-pass env:ANDROID_KEYSTORE_PASSWORD)
+          [ -n "$ANDROID_KEY_ALIAS" ] && args+=(--ks-key-alias "$ANDROID_KEY_ALIAS")
+          [ -n "$ANDROID_KEY_PASSWORD" ] && args+=(--key-pass env:ANDROID_KEY_PASSWORD)
+          "$bt/apksigner" sign "${args[@]}" --out "out/SketchCraft_${V}_arm64.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$ks"
+          "$bt/apksigner" verify --print-certs "out/SketchCraft_${V}_arm64.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extras-android
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only when run by hand: puts the APK on a release that's already out, refreshes its SHA256SUMS.txt and
+  # attests the APK. (From release.yml, the `assets` and `attest` jobs there do this for the draft.)
+  backfill:
+    needs: [build-apk, sign-apk]
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag }}
+      V: ${{ needs.build-apk.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extras-android
+          path: out
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*.apk
+      - name: Upload to the release, and its checksums
+        run: |
+          set -euo pipefail
+          apk="SketchCraft_${V}_arm64.apk"
+          gh release upload "$TAG" "out/$apk" --clobber --repo "$GITHUB_REPOSITORY"
+          if gh release download "$TAG" -p SHA256SUMS.txt -D sums --repo "$GITHUB_REPOSITORY"; then
+            grep -vF -- "  $apk" sums/SHA256SUMS.txt > SHA256SUMS.txt || true
+          else
+            : > SHA256SUMS.txt
+          fi
+          (cd out && sha256sum -- "$apk") >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
