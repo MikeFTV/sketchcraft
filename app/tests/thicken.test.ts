@@ -36,7 +36,7 @@ describe("Thicken (#28)", () => {
   it("has its words in all 8 languages", () => {
     const keys = ["menu.thicken", "thicken.none", "thicken.ask", "thicken.hint", "thicken.bothWord", "thicken.bad", "thicken.done", "joint.done", "palette.d.thicken"];
     const langs = Object.keys(LANGUAGE_TABLE);
-    expect(langs.length).toBe(8);
+    expect(langs.length).toBe(15);
     for (const l of langs) {
       const cat = (LANGUAGE_TABLE as Record<string, { catalog: Record<string, string> }>)[l].catalog;
       for (const k of keys) expect(cat[k], `${l} ${k}`).toBeTruthy();

@@ -43,6 +43,10 @@ sends only what changed, a component placed thousands of times is drawn as insta
 and the engine's heavy work uses every core.
 
 ### Added
+- **Seven more languages.** **Bahasa Indonesia**, **Nederlands**, **ไทย**, **Tiếng Việt**, **한국어**, **Polski** and **Türkçe**
+  are in the Language menu, and the app picks them from your system language on first run (Malay systems get Bahasa
+  Indonesia). Thai, Vietnamese and Korean text has its own font fallbacks, and Turkish capitals follow Turkish rules. All of
+  the text is machine translated, so some wording will be off. Corrections are welcome: open an issue on GitHub. (Refs #487)
 - **Simplify: cut a heavy mesh's triangles and keep its shape.** **Tools › Simplify…** (and **Simplify…** in the right-click
   menu) takes the picked groups, components or faces, shows how many triangles they have, and keeps the share you choose
   (a slider, a field or a quick 50 / 25 / 10 / 5 % button) with the count it will aim for. Borders, sharp edges, texture
