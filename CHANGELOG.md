@@ -18,6 +18,10 @@ What changed in each SketchCraft release, newest first. The format follows
   SketchCraft 0.3.16. Refs #484.
 
 ### Fixed
+- **A hardware keyboard can type sizes on Android and Chromebooks.** With a keyboard on the Android build, R started a
+  Rectangle but typing `600,400` and Enter did nothing. Android can report a key without saying which one it is, so the
+  Value box now reads digits, `.`, `,`, `-`, `'`, `"`, unit letters, Backspace and Enter by the physical key and edits
+  itself. Desktop typing is unchanged, and the on-screen keyboard on a phone works as before. Refs #489.
 - **A small length you type or drag is no longer thrown away.** Typing `0.8mm` into the Offset tool made nothing, because
   every tool that takes a length treated anything under 1 mm as no length at all. Offset, Inset, Push/Pull, Wall pull,
   Rectangle and Circle now accept anything down to 0.01 mm (10 micrometers), and what they send to the engine is kept to a

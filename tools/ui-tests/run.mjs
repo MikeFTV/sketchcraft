@@ -76,6 +76,7 @@ const SUITES = [
   ['feel-drafter', 'tools/ui-tests/feel-drafter.mjs', 300],
   ['feel-sheeter', 'tools/ui-tests/feel-sheeter.mjs', 300],
   ['feel-small-lengths', 'tools/ui-tests/feel-small-lengths.mjs', 300],
+  ['android-keyboard', 'tools/ui-tests/android-keyboard.mjs', 300],
   ['plugin-sandbox', 'tools/security-tests/plugin-sandbox.mjs', 240],
   ['ruby', 'tools/ruby-tests/run.mjs', 300],
   ['visual', 'tools/ui-tests/visual.mjs', 600],
