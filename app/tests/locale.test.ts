@@ -32,15 +32,16 @@ it("covers every English message in every catalog, with the same placeholders", 
   }
 });
 
-it("translates everything in French, Spanish, German, Portuguese, Simplified Chinese and Japanese", () => {
-  for (const lang of ["fr", "es", "de", "pt", "zh", "ja"] as const) {
+it("translates everything in every language but English and Italian", () => {
+  for (const lang of ["fr", "es", "de", "pt", "zh", "ja", "id", "nl", "th", "vi", "ko", "pl", "tr"] as const) {
     expect(Object.values(LANGUAGE_TABLE[lang].catalog).every((text) => text !== null), lang).toBe(true);
   }
 });
 
 it("starts from the system locale and honors the selected language", () => {
   expect(resolveLanguage("system", "it-IT")).toBe("it");
-  expect(resolveLanguage(null, "ko-KR")).toBe("en");
+  expect(resolveLanguage(null, "ko-KR")).toBe("ko");
+  expect(resolveLanguage(null, "sv-SE")).toBe("en");
   expect(resolveLanguage("en", "it-IT")).toBe("en");
   expect(resolveLanguage("it", "en-GB")).toBe("it");
   expect(resolveLanguage("system", "zh-CN")).toBe("zh");
@@ -58,7 +59,12 @@ it("starts from the system locale and honors the selected language", () => {
   expect(resolveLanguage("system", "de-AT")).toBe("de");
   expect(resolveLanguage("fr", "es-MX")).toBe("fr");
   expect(resolveLanguage("de", "es-MX")).toBe("de");
-  expect(resolveLanguage("ko", "es-MX")).toBe("es");
+  expect(resolveLanguage("system", "es-MX")).toBe("es");
+  expect(resolveLanguage("ko", "es-MX")).toBe("ko");
+  for (const [system, lang] of [["id-ID", "id"], ["ms-MY", "id"], ["nl-NL", "nl"], ["nl-BE", "nl"], ["th-TH", "th"], ["vi-VN", "vi"], ["ko-KR", "ko"], ["pl-PL", "pl"], ["tr-TR", "tr"], ["tr", "tr"]] as const) {
+    expect(resolveLanguage("system", system), system).toBe(lang);
+  }
+  expect(LANGUAGE_IDS.length).toBe(15);
   expect(guide("select", { selected: 3, op: null }, "it").step).toContain("3");
   for (const lang of LANGUAGE_IDS) expect(guide("select", { selected: 3, op: null }, lang).step).toContain("3");
 });

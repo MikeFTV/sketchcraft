@@ -45,7 +45,7 @@ townhouse, a row of houses, a retail center and the asset lineup.
 | Shape | `pushpull`, `follow_me`, `loft`, `bevel`, `round_corner`, `divide`, `slice`, `subd`, `subdivide`, `cage_edit`, `decimate` |
 | Transform | `move` (faces, edges, groups, components or single points), `rotate`, `scale`, `duplicate`, `array`, `copy`, `flip` |
 | Solids | `solid` (union, subtract, intersect, trim, split, outer shell), `intersect` |
-| Organize | `begin_group` / `end_group`, `group`, `ungroup`, `set_parent`, `lock`, `edit` / `close`, `make_component`, `place`, `explode`, `make_unique`, `components`, `rename`, `connected`, `same_as` |
+| Organize | `begin_group` / `end_group`, `group`, `ungroup`, `set_parent`, `lock`, `edit` / `close`, `make_component`, `place` (`center`, `tilt`), `path_points` (the ordered points of connected edges), `explode`, `make_unique`, `components`, `rename`, `connected`, `same_as` |
 | Components | `component_cuts`, `component_face_me`, `set_attrs`, `options` |
 | Library | `insert` (door, window, garage_door, tree, palm, car, streetlight, bench, hydrant, person, beaver; the texturing test set dice, can, globe, crate, soccer_ball; scale figures walker, shopper, jogger, child, dog_walker, stroller, wheelchair, cyclist, car_flat, suv_flat), `assets`, `wall`, `stairs`, `roof`, `column`, `library`, `save_to_library` |
 | Paint | `paint` (a color or material), `material` (color, texture, roughness, metalness, glass, emission), `texture`, `opacity`, `finish` |

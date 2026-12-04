@@ -8,8 +8,8 @@ name in **Shift+S**.
 Two plugins come with the app (Cut list and Map region). The rest are free
 downloads: **File › Plugins ▸ Get more plugins…** opens
 [trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser;
-download one, then **Manage plugins… › Install from file…**. Trace a GIF, Shelf unit
-and Stud wall are downloads, described below. A downloaded plugin may come with a
+download one, then **Manage plugins… › Install from file…**. Trace a GIF, Shelf unit,
+Stud wall and Copy along a path are downloads, described below. A downloaded plugin may come with a
 sample file of its own (Trace a GIF has a dancing bird).
 
 ## The plugins
@@ -25,6 +25,16 @@ sample file of its own (Trace a GIF has a dancing bird).
   for the cut list.
 - **Stud wall** (a download): click where a wall starts and ends; plates and studs at your
   spacing, every board its own group, ready for the cut list.
+- **Copy along a path** (a download): select a component (or a group) and a path of connected
+  edges (a line, an arc, a curve or a closed loop), then **File › Plugins › Copy along a path…**.
+  Place copies **every distance** or as a **number of copies** spread evenly, with a start and end
+  offset and a choice of a copy at either end (on a closed loop the copies go all the way round).
+  Each copy can **turn to follow the path** (its red axis along it), with an extra turn if the part
+  should sit across the path, and can **tip up and down with a sloping path**. A second form shows
+  how many copies there will be and how far apart before anything is built; **Build** places them as
+  instances of the same component, grouped together, in one Undo. A group you pick is made into a
+  component first, and **Remove the original** takes the one you picked away. **Copy along a path:
+  sample fence** draws a post and a curve to try it on.
 - **Map region:** a real place from OpenStreetMap. Drag the map so the square
   sits over the place you want (or paste a latitude and longitude from any map
   app), size the square (50 m to 1 km) and pick what to bring in: buildings pushed up to their height

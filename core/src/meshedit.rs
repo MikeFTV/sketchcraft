@@ -331,6 +331,9 @@ impl Model {
         if !(distance.is_finite() && distance > 0.0) || !depth.is_finite() {
             bail!("the inset distance is a length greater than 0 (got {distance})");
         }
+        if distance < crate::model::MIN_SIZE {
+            bail!("too small: below 0.01 mm");
+        }
         let mut uniq: Vec<Id> = faces.to_vec();
         uniq.sort_unstable();
         uniq.dedup();

@@ -89,10 +89,13 @@ export function parseLength(raw: string, units: Units | string): number {
 
 /** Split typed text into lengths: "8,12", "8' 12'", "10'6\" 12'". */
 export function parseLengths(text: string, units: Units | string): number[] {
-  // a decimal comma, as European keyboards type it: "0,8", "0,8mm", "2,5m" (a unit on the right of the only comma).
-  // "8,12" and "8m,12m" stay two lengths.
-  const dc = /^\s*(-?\d*),(\d+)\s*(mm|cm|m|in|")?\s*$/i.exec(text);
-  if (dc && (dc[1] === "" || dc[1] === "-0" || dc[1] === "0" || dc[3])) {
+  // a typed value is short; parseLength refuses anything over 200 characters too
+  if (text.length > 200) return [];
+  text = text.replace(/\s+/g, " ");
+  // a decimal comma, as a European keyboard types it, only where SketchUp reads one too: "0,8", ",8", "-0,8", "0,8mm".
+  // Anything else with a comma ("8,12", "2,5m", "8m,12m") is a list of two lengths.
+  const dc = /^ ?(-?0?),(\d+) ?(mm|cm|m|in|")? ?$/i.exec(text);
+  if (dc) {
     const v = parseLength(`${dc[1]}.${dc[2]}${dc[3] ?? ""}`, units);
     return Number.isNaN(v) ? [] : [v];
   }

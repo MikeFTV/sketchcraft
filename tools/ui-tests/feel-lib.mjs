@@ -1,7 +1,7 @@
 // Shared by the feel-* user stories: a page driven with the mouse and keyboard like a SketchUp user would.
 import { IN_PAGE_ENGINE, launch, PAGE, pageExec, pageScene } from '../demos/lib.mjs';
 
-export async function feel() {
+export async function feel(contextOptions = {}) {
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let failed = 0;
@@ -11,7 +11,7 @@ export async function feel() {
   };
 
   const b = await launch();
-  const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1500, height: 950 } });
+  const ctx = await b.newContext({ locale: 'en-US', viewport: { width: 1500, height: 950 }, ...contextOptions });
   await ctx.addInitScript(() => localStorage.setItem('sketchcraft.help', 'off'));
   const p = await ctx.newPage();
   const problems = [];

@@ -72,7 +72,7 @@ edit it in layers, paint a model in TextureCraft and bring the textures back, an
 
 **Make it yours.** A SketchUp-like Classic look by default, or SketchCraft's own
 themes, docked or floating tool bars, and your own shortcuts. In English,
-Italiano, Français, Español, Deutsch, Português, 简体中文 and 日本語.
+Italiano, Français, Español, Deutsch, Português, 简体中文, 日本語, Bahasa Indonesia, Nederlands, ไทย, Tiếng Việt, 한국어, Polski and Türkçe.
 
 <p align="center"><img src="docs/demos/themes-layouts.gif" alt="Switching themes and layouts" width="860"></p>
 
@@ -174,7 +174,7 @@ and build or measure geometry. They run sandboxed (no network, no files). A
 subset of SketchUp's Ruby API runs too (`.rb` and `.rbz`).
 [Writing a plugin](docs/PLUGINS.md), with the built-in
 [Cut list](core/plugins/cutlist/main.js) and [Shelf unit](core/plugins/shelves/main.js)
-as examples. Cut list and Map region come with the app; Trace a GIF, Shelf unit and Stud wall are free
+as examples. Cut list and Map region come with the app; Trace a GIF, Shelf unit, Stud wall and Copy along a path are free
 downloads at [trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) (**File › Plugins ▸ Get more plugins…**).
 
 ## Building from source
