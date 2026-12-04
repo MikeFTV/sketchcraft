@@ -12,4 +12,5 @@ export function labsOn(key: string, store: Pick<Storage, "getItem"> | undefined 
   }
 }
 
-export const labsAi = () => labsOn(LABS_AI_KEY);
+/** Test builds made with VITE_LABS_AI=1 start with the AI on, since a release build has no console to set the key. */
+export const labsAi = () => import.meta.env.VITE_LABS_AI === "1" || labsOn(LABS_AI_KEY);
