@@ -20,7 +20,7 @@ the next time you open the Plugins menu, and in Shift+S.
 Only two plugins ship inside the app: **Cut list** and **Map region**. Every other plugin is a
 download: **File › Plugins ▸ Get more plugins…** (also in Manage plugins… and Shift+S) opens the
 library at <https://trysketchcraft.com/plugins/>, and **Manage plugins… › Install from file…** installs
-the `.zip` you downloaded. Trace a GIF, Shelf unit and Stud wall are downloads; their source stays in
+the `.zip` you downloaded. Trace a GIF, Shelf unit, Stud wall and Copy along a path are downloads; their source stays in
 `core/plugins/`, and the website zips it from there (everything in the folder at the top of the zip).
 
 ```json

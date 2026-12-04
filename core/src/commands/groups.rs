@@ -75,7 +75,7 @@ impl Engine {
                 let inst = m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.make_component(&ids, n))?;
                 json!({"instance": inst, "component": m.instances[&inst].def})
             }
-            Command::Place { component, at, rotate, name, host } => {
+            Command::Place { component, at, rotate, name, host, center, tilt } => {
                 if self.ctx.is_some() {
                     bail!("Close the component you're editing first: a component can't be placed while another one is open for editing");
                 }
@@ -85,7 +85,7 @@ impl Engine {
                 };
                 let Some(def) = m.find_definition(&key) else { bail!("no component {key}") };
                 let (instance, opening) = m.keep_closed(|m| {
-                    let i = m.place(def, v3(at), rotate, name)?;
+                    let i = m.place_at(def, v3(at), rotate, name, center, tilt)?;
                     Ok((i, place_cut(m, i, host)))
                 })?;
                 json!({"instance": instance, "opening": opening})
