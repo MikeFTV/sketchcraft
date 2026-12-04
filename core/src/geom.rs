@@ -103,20 +103,36 @@ pub fn triangulate(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec
         hole_idx.push(all.len());
         all.extend_from_slice(h);
     }
-    let flat: Vec<f64> = to2d(&all, u, v).iter().flat_map(|p| [p.x, p.y]).collect();
+    // the points that only continue a straight line add nothing to the triangles (the triangulator takes them out itself,
+    // slowly when there are thousands): a long ring is handed over without them, and the pass below puts them back
+    let mut cut: Vec<DVec3> = Vec::new();
+    let mut cut_holes: Vec<usize> = Vec::new();
+    if all.len() > LONG_RING_POINTS {
+        let o = drop_flat(outer);
+        let hs: Vec<Vec<DVec3>> = holes.iter().map(|h| drop_flat(h)).collect();
+        if o.len() >= 3 && hs.iter().all(|h| h.len() >= 3) {
+            cut = o;
+            for h in &hs {
+                cut_holes.push(cut.len());
+                cut.extend_from_slice(h);
+            }
+        }
+    }
+    let (pts, hole_at) = if cut.is_empty() { (&all, &hole_idx) } else { (&cut, &cut_holes) };
+    let flat: Vec<f64> = to2d(pts, u, v).iter().flat_map(|p| [p.x, p.y]).collect();
     // a loop that has collapsed (a placement scaled to nothing, points on one line) can make the triangulator give up with a
     // panic inside it: such a face has no area to draw, so it comes out empty rather than taking the whole drawing down
     if flat.iter().any(|x| !x.is_finite()) {
         return Vec::new();
     }
-    let idx = match std::panic::catch_unwind(|| earcutr::earcut(&flat, &hole_idx, 2)) {
+    let idx = match std::panic::catch_unwind(|| earcutr::earcut(&flat, hole_at, 2)) {
         Ok(Ok(i)) => i,
         _ => return Vec::new(),
     };
     let tris: Vec<[DVec3; 3]> = idx
         .chunks_exact(3)
         .map(|t| {
-            let (a, b, c) = (all[t[0]], all[t[1]], all[t[2]]);
+            let (a, b, c) = (pts[t[0]], pts[t[1]], pts[t[2]]);
             if (b - a).cross(c - a).dot(n) < 0.0 { [a, c, b] } else { [a, b, c] }
         })
         .collect();
@@ -125,11 +141,14 @@ pub fn triangulate(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec
     if holes.is_empty() && !has_flat_vertex(outer) {
         return tris;
     }
-    split_t_junctions(tris, &all, u)
+    split_t_junctions(tris, &all, u, v)
 }
 
 /// Rings (with their holes) of more points than this are triangulated without the T-junction pass.
 const MAX_T_JUNCTION_POINTS: usize = 5_000;
+
+/// Rings of more points than this are triangulated without their straight-run points (an ordinary face has far fewer).
+const LONG_RING_POINTS: usize = 300;
 
 /// The ring without the points that only continue a straight line (the ones `has_flat_vertex` finds).
 fn drop_flat(ring: &[DVec3]) -> Vec<DVec3> {
@@ -154,15 +173,44 @@ fn has_flat_vertex(ring: &[DVec3]) -> bool {
 
 /// Make every vertex of the face that lies inside a triangle edge an endpoint of it: the triangle is cut into a fan
 /// from its opposite corner, so neighbouring triangles (and the neighbouring face) meet edge to edge.
-fn split_t_junctions(tris: Vec<[DVec3; 3]>, all: &[DVec3], u: DVec3) -> Vec<[DVec3; 3]> {
+fn split_t_junctions(tris: Vec<[DVec3; 3]>, all: &[DVec3], u: DVec3, v: DVec3) -> Vec<[DVec3; 3]> {
     const EPS: f64 = 1e-7;
     // the pass looks at every point near every triangle edge: for a ring this long it would take longer than it is
     // worth, so the plain triangles are kept
     if all.len() > MAX_T_JUNCTION_POINTS {
         return tris;
     }
-    let mut pts: Vec<(f64, DVec3)> = all.iter().map(|p| (p.dot(u), *p)).collect();
-    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // the points are kept in a grid (about one point to a cell), so an edge only looks at the cells it passes through
+    // (a face whose points all lie along one line, or an edge across it, no longer meets every point)
+    let pu: Vec<DVec2> = all.iter().map(|p| DVec2::new(p.dot(u), p.dot(v))).collect();
+    let (mut lo, mut hi) = (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN));
+    for p in &pu {
+        lo = lo.min(*p);
+        hi = hi.max(*p);
+    }
+    let (ex, ey) = (hi.x - lo.x, hi.y - lo.y);
+    let n = all.len() as f64;
+    let cell = (ex * ey / n).sqrt().max(ex.max(ey) / n).max(EPS * 4.0);
+    let (gx, gy) = (((ex / cell) as usize + 1).min(1 << 20), ((ey / cell) as usize + 1).min(1 << 20));
+    let cell_of = |p: DVec2| -> (usize, usize) { ((((p.x - lo.x) / cell).max(0.0) as usize).min(gx - 1), (((p.y - lo.y) / cell).max(0.0) as usize).min(gy - 1)) };
+    // cell contents as one array, a cell's points being starts[c]..starts[c + 1]
+    let mut starts = vec![0u32; gx * gy + 1];
+    for p in &pu {
+        let (cx, cy) = cell_of(*p);
+        starts[cy * gx + cx + 1] += 1;
+    }
+    for i in 0..gx * gy {
+        starts[i + 1] += starts[i];
+    }
+    let mut fill = starts.clone();
+    let mut slots = vec![0u32; all.len()];
+    for (i, p) in pu.iter().enumerate() {
+        let (cx, cy) = cell_of(*p);
+        let c = cy * gx + cx;
+        slots[fill[c] as usize] = i as u32;
+        fill[c] += 1;
+    }
+    let to2 = |p: DVec3| DVec2::new(p.dot(u), p.dot(v));
     // vertices strictly inside segment a-b, ordered from a to b
     let on_edge = |a: DVec3, b: DVec3| -> Vec<DVec3> {
         let ab = b - a;
@@ -170,20 +218,51 @@ fn split_t_junctions(tris: Vec<[DVec3; 3]>, all: &[DVec3], u: DVec3) -> Vec<[DVe
         if len2 < EPS * EPS {
             return Vec::new();
         }
-        let (ka, kb) = (a.dot(u), b.dot(u));
-        let (lo, hi) = (ka.min(kb) - EPS, ka.max(kb) + EPS);
-        let start = pts.partition_point(|q| q.0 < lo);
         let len = len2.sqrt();
+        let (a2, b2) = (to2(a), to2(b));
+        let (cx0, cy0) = cell_of(a2.min(b2) - DVec2::splat(EPS));
+        let (cx1, cy1) = cell_of(a2.max(b2) + DVec2::splat(EPS));
         let mut hits: Vec<(f64, DVec3)> = Vec::new();
-        for &(k, p) in &pts[start..] {
-            if k > hi {
-                break;
+        let mut look = |c: usize| {
+            for &i in &slots[starts[c] as usize..starts[c + 1] as usize] {
+                let p = all[i as usize];
+                let t = (p - a).dot(ab) / len2;
+                if t * len <= EPS || (1.0 - t) * len <= EPS || (a + ab * t).distance(p) >= EPS {
+                    continue;
+                }
+                hits.push((t, p));
             }
-            let t = (p - a).dot(ab) / len2;
-            if t * len <= EPS || (1.0 - t) * len <= EPS || (a + ab * t).distance(p) >= EPS {
-                continue;
+        };
+        // walk the longer side of the segment's box, a column or a row at a time, over the cells the segment can touch
+        let d = b2 - a2;
+        if cx1 - cx0 >= cy1 - cy0 {
+            for cx in cx0..=cx1 {
+                let (x0, x1) = (lo.x + cx as f64 * cell - EPS, lo.x + (cx + 1) as f64 * cell + EPS);
+                let (ya, yb) = if d.x.abs() < 1e-300 { (a2.y.min(b2.y), a2.y.max(b2.y)) } else {
+                    let (t0, t1) = (((x0 - a2.x) / d.x).clamp(0.0, 1.0), ((x1 - a2.x) / d.x).clamp(0.0, 1.0));
+                    let (y0, y1) = (a2.y + d.y * t0, a2.y + d.y * t1);
+                    (y0.min(y1), y0.max(y1))
+                };
+                let (_, r0) = cell_of(DVec2::new(a2.x, ya - EPS));
+                let (_, r1) = cell_of(DVec2::new(a2.x, yb + EPS));
+                for cy in r0..=r1 {
+                    look(cy * gx + cx);
+                }
             }
-            hits.push((t, p));
+        } else {
+            for cy in cy0..=cy1 {
+                let (y0, y1) = (lo.y + cy as f64 * cell - EPS, lo.y + (cy + 1) as f64 * cell + EPS);
+                let (xa, xb) = if d.y.abs() < 1e-300 { (a2.x.min(b2.x), a2.x.max(b2.x)) } else {
+                    let (t0, t1) = (((y0 - a2.y) / d.y).clamp(0.0, 1.0), ((y1 - a2.y) / d.y).clamp(0.0, 1.0));
+                    let (x0, x1) = (a2.x + d.x * t0, a2.x + d.x * t1);
+                    (x0.min(x1), x0.max(x1))
+                };
+                let (c0, _) = cell_of(DVec2::new(xa - EPS, a2.y));
+                let (c1, _) = cell_of(DVec2::new(xb + EPS, a2.y));
+                for cx in c0..=c1 {
+                    look(cy * gx + cx);
+                }
+            }
         }
         // sorted along the edge, a repeat of a vertex is next to the one it repeats
         hits.sort_by(|x, y| x.0.total_cmp(&y.0));

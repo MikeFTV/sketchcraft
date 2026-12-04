@@ -55,6 +55,10 @@ export function checkInstanced(groups: InstancedGroup[]): void {
   for (const g of groups) {
     if (!g.ids || !g.mats || !g.positions || !g.edges || !g.softEdges) throw new Error("the engine's scene has a component that is cut short");
     if (g.mats.length !== 16 * g.ids.length) throw new Error("the engine's scene has placements that do not match their transforms");
+    // each triangle of the component has a colour, a back colour (3 numbers) and roughness and metalness (2), as the scene's own
+    const n = g.positions.length / 9;
+    if (!g.colors || !g.backColors || !g.pbr) throw new Error("the engine's scene has a component that is cut short");
+    if (g.colors.length !== 3 * n || g.backColors.length !== 3 * n || g.pbr.length !== 2 * n) throw new Error("the engine's scene has a component whose colours do not match its triangles");
     tris += (g.positions.length / 9) * g.ids.length;
     segs += ((g.edges.length + g.softEdges.length) / 6) * g.ids.length;
     if (tris > MAX_INSTANCED_TRIANGLES || segs > MAX_INSTANCED_SEGMENTS) throw new Error("the engine's scene has more copies of components than can be drawn");

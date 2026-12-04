@@ -174,8 +174,8 @@ pub fn write_obj_report(m: &Model, path: &str) -> Result<ObjReport> {
     for t in texts {
         obj.push_str(&t?);
     }
-    crate::safety::write_output(p, obj)?;
-    crate::safety::write_output(&mtl_path, mtl)?;
+    crate::safety::write_output_atomic(p, obj)?;
+    crate::safety::write_output_atomic(&mtl_path, mtl)?;
     let images = tex_mats.len();
     Ok(ObjReport { triangles: count, mtl: mtl_name, textures_dir: (images > 0).then_some(tex_dir_name), images, skipped })
 }
@@ -522,6 +522,6 @@ pub fn write_stl(m: &Model, path: &str, scale: f64) -> Result<usize> {
     if let Some(dir) = Path::new(path).parent() {
         std::fs::create_dir_all(dir).ok();
     }
-    crate::safety::write_output(path, out)?;
+    crate::safety::write_output_atomic(path, out)?;
     Ok(total)
 }

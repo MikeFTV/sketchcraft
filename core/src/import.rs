@@ -72,7 +72,8 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
                 let c: Vec<f64> = it.take(3).filter_map(|x| x.parse().ok()).collect();
                 Num::V((c.len() >= 3).then(|| [c[0], c[1], c[2]]))
             }
-            Some("f") => Num::F(it.filter_map(|t| t.split('/').next()?.parse::<i64>().ok()).collect()),
+            // a face of more corners than the program works with is refused below; the line is not read past that
+            Some("f") => Num::F(it.filter_map(|t| t.split('/').next()?.parse::<i64>().ok()).take(crate::model::MAX_FACE_CORNERS + 1).collect()),
             _ => Num::Other,
         }
     });
@@ -105,6 +106,9 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
             Some("f") => {
                 let n = verts.len() as i64;
                 let Num::F(raw) = num else { continue };
+                if raw.len() > crate::model::MAX_FACE_CORNERS {
+                    bail!("a face in this OBJ file has more than {} corners, and SketchCraft works with faces of up to that many: split it into smaller faces in the program that made it, so it was not imported", crate::model::MAX_FACE_CORNERS);
+                }
                 let idx: Vec<u32> = raw
                     .into_iter()
                     .map(|i| if i < 0 { n + i } else { i - 1 })
