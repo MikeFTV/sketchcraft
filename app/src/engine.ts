@@ -408,6 +408,7 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   const dv = new DataView(buf);
   if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x53434e31) throw new Error("the engine's scene is not in a form this page knows");
   const hlen = dv.getUint32(4, true);
+  if (hlen > buf.byteLength - 8) throw new Error("the engine's scene is cut short");
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen))) as { scene: Record<string, unknown>; arrays: { name: string; type: string; offset: number; length: number }[]; materials: string[]; drafts: [number, EdgeDraft][] };
   const base = Math.ceil((8 + hlen) / 8) * 8;
   const scene = head.scene;
@@ -427,6 +428,15 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   const none = (v: number) => (v < 0 ? null : v);
   const faceId = col["faces:id"] ?? [];
   const { "faces:normal": fn, "faces:start": fs, "faces:outer": fo, "faces:group": fg, "faces:area": fa, "faces:material": fm, "faces:hidden": fh } = col;
+  // the columns say how many faces there are and where each one's corners are: they must agree before they are walked
+  const nf = faceId.length;
+  if (nf > 0) {
+    const short = (c: ArrayLike<number> | undefined, n: number) => !c || c.length < n;
+    if (short(fs, nf + 1) || short(fo, 0) || short(fn, nf * 3) || short(fg, nf) || short(fa, nf) || short(fm, nf) || short(fh, nf)) throw new Error("the engine's scene has faces that do not add up");
+    if (fs[0] !== 0 || fs[nf] * 3 > fo.length) throw new Error("the engine's scene has faces that do not add up");
+    for (let i = 0; i < nf; i++) if (!(fs[i + 1] >= fs[i])) throw new Error("the engine's scene has faces that do not add up");
+    for (let i = 0; i < nf; i++) if (fm[i] >= head.materials.length) throw new Error("the engine's scene names a material that is not there");
+  }
   const faces: FaceInfo[] = new Array(faceId.length);
   for (let i = 0; i < faceId.length; i++) {
     const outer: Vec3[] = [];
@@ -436,11 +446,16 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   scene.faces = faces;
   const edgeId = col["edges:id"] ?? [];
   const { "edges:ab": ea, "edges:v": ev, "edges:group": eg, "edges:curve": ec, "edges:flags": ef } = col;
+  const ne = edgeId.length;
+  if (ne > 0 && [[ea, 6], [ev, 2], [eg, 1], [ec, 1], [ef, 1]].some(([c, k]) => !c || (c as ArrayLike<number>).length < ne * (k as number))) throw new Error("the engine's scene has lines that do not add up");
   const edgeList: EdgeInfo[] = new Array(edgeId.length);
   for (let i = 0; i < edgeId.length; i++) {
     edgeList[i] = { seam: (ef[i] & 2) !== 0, draft: null, id: edgeId[i], a: [ea[i * 6], ea[i * 6 + 1], ea[i * 6 + 2]], b: [ea[i * 6 + 3], ea[i * 6 + 4], ea[i * 6 + 5]], va: ev[i * 2], vb: ev[i * 2 + 1], soft: (ef[i] & 1) !== 0, group: none(eg[i]), curve: none(ec[i]) };
   }
-  for (const [i, d] of head.drafts) edgeList[i].draft = d;
+  for (const [i, d] of head.drafts) {
+    if (!Number.isInteger(i) || i < 0 || i >= edgeList.length) throw new Error("the engine's scene has a line style for a line that is not there");
+    edgeList[i].draft = d;
+  }
   scene.edgeList = edgeList;
   if (scene.delta) return applyDelta(prev, scene);
   attachInstanced(scene);

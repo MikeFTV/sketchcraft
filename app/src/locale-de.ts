@@ -1079,6 +1079,7 @@ export default {
   "aibox.building": "Wird gebaut…",
   "aibox.intro": "Bitten Sie um eine Änderung oder stellen Sie eine Frage zum Modell. Ein einziges Rückgängig nimmt eine ganze Antwort zurück. Die KI kann Bildpläne noch nicht lesen.",
   "aibox.desktopOnly": "SketchCraft AI läuft in der Desktop-App.",
+  "aibox.notInBuild": "SketchCraft AI ist in dieser Version nicht verfügbar.",
   "aibox.notCommands": "Die Antwort des Modells war keine Befehlsliste.",
   "aibox.addedPicture": "Bildmaterial \"{name}\" hinzugefügt. Sie können die KI bitten, es per Namen zu verwenden. Sie sieht nie die Datei, nur den Namen. Die KI kann Bildpläne noch nicht lesen; zum Nachzeichnen eines Bildes verwenden Sie ein Referenzbild.",
   "aibox.imported": "{name} auf normalem Weg importiert. Die nächste Anfrage an die KI erfährt, was jetzt im Modell ist.",

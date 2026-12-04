@@ -17,7 +17,12 @@ use serde_json::Value;
 use std::sync::Mutex;
 use tauri::Manager;
 
+// the AI box's commands are in builds made with the `ai-box` feature only (the box is not shipping); the rest of the
+// module is what its tests run
+#[cfg_attr(not(feature = "ai-box"), allow(dead_code))]
 mod ai;
+// Android's save-to-a-chosen-document commands; desktop carries none of it (tests still run on what is shared)
+#[cfg(any(mobile, test))]
 mod export_uri;
 #[cfg(desktop)]
 mod handoff;
@@ -101,6 +106,7 @@ fn exec(state: tauri::State<App>, cmd: Value, source: Option<String>, plugin: Op
 }
 
 /// SketchCraft AI box: what the model is told about the model (and the group names it may use as @name).
+#[cfg(feature = "ai-box")]
 #[tauri::command(async)]
 fn ai_state(state: tauri::State<App>) -> String {
     let mut live = engine(&state);
@@ -108,6 +114,7 @@ fn ai_state(state: tauri::State<App>) -> String {
 }
 
 /// SketchCraft AI box: ask the local model server (loopback only). Runs off the UI thread; takes no engine lock.
+#[cfg(feature = "ai-box")]
 #[tauri::command]
 async fn ai_chat(messages: Value, url: Option<String>) -> Result<Value, String> {
     let u = ai::endpoint(url.as_deref());
@@ -118,6 +125,7 @@ async fn ai_chat(messages: Value, url: Option<String>) -> Result<Value, String> 
 }
 
 /// SketchCraft AI box: run the model's answer as an untrusted agent (policy allowlist), one undo step.
+#[cfg(feature = "ai-box")]
 #[tauri::command(async)]
 fn ai_apply(state: tauri::State<App>, commands: Value) -> Value {
     let mut live = engine(&state);
@@ -127,6 +135,7 @@ fn ai_apply(state: tauri::State<App>, commands: Value) -> Value {
 /// SketchCraft AI box debugger: append one turn (request, what the model was told, its raw answer, what ran, every
 /// result and error, timing) as a JSON line to `AI debug/<date>.jsonl` beside the model. Local only; nothing is sent.
 /// Only the hidden labs AI box calls this; the log is capped (size per day, number of days).
+#[cfg(feature = "ai-box")]
 #[tauri::command(async)]
 fn ai_log(state: tauri::State<App>, entry: Value) -> Result<String, String> {
     let doc = engine(&state).doc.clone();
@@ -464,8 +473,10 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().default_version_comparator(|current, release| release.version > current && release_files_ok(&release)).build());
     builder
         .manage(OpenQueue::default())
-        .manage(export_uri::Staged::default())
         .setup(move |app| {
+            // Android saves into a document the system picker chose through files staged here
+            #[cfg(mobile)]
+            app.manage(export_uri::Staged::default());
             // exports an earlier run staged and never delivered
             #[cfg(mobile)]
             if let Ok(cache) = app.path().app_cache_dir() {
@@ -506,7 +517,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, export_uri::export_stage, export_uri::export_discard, export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(feature = "ai-box")] ai_state, #[cfg(feature = "ai-box")] ai_chat, #[cfg(feature = "ai-box")] ai_apply, #[cfg(feature = "ai-box")] ai_log, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {

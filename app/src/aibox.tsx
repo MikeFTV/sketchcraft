@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri, type Reply, type Scene } from "./engine";
 import { prepareImage } from "./textures";
-import { chatMessages, knownNames, parseAnswer, repair, verdict } from "./ai";
+import { chatMessages, commandMissing, knownNames, parseAnswer, repair, verdict } from "./ai";
 import { useLocale } from "./locale";
 
 type Row = { cmd: string; command: unknown; status: "ok" | "refused" | "error" | "skipped" | "pending"; error?: string; reply?: Record<string, unknown> };
@@ -110,7 +110,7 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
         if (!done.ok) error = done.error;
       }
     } catch (e) {
-      error = String(e);
+      error = commandMissing(e) ? t("aibox.notInBuild") : String(e);
     }
     // the debugger: every turn, whole, one JSON line (src-tauri ai_log; "AI debug" folder beside the model)
     const ms = Date.now() - t0;

@@ -19,6 +19,11 @@ export const chatMessages = (state: string, request: string): Msg[] => [
 
 type Cmd = Record<string, unknown>;
 
+/** The window's answer when a command is not in this build of the app (the AI box's commands are built only into test builds). */
+export function commandMissing(e: unknown): boolean {
+  return /command\s+ai_\w+\s+not found/i.test(String(e));
+}
+
 /** the model's text -> a command list (run_eval.mjs parseFree), or null */
 export function parseAnswer(text: string): Cmd[] | null {
   const t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");

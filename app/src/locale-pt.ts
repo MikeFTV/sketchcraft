@@ -1079,6 +1079,7 @@ export default {
   "aibox.building": "Construindo…",
   "aibox.intro": "Peça uma alteração ou faça uma pergunta sobre o modelo. Um único Desfazer reverte uma resposta inteira. A IA ainda não consegue ler plantas em imagem.",
   "aibox.desktopOnly": "O SketchCraft AI funciona no aplicativo para desktop.",
+  "aibox.notInBuild": "O SketchCraft AI não está disponível nesta versão.",
   "aibox.notCommands": "A resposta do modelo não era uma lista de comandos.",
   "aibox.addedPicture": "Material de imagem \"{name}\" adicionado. Você pode pedir à IA que o use pelo nome. Ela nunca vê o arquivo, só o nome. A IA ainda não consegue ler plantas em imagem; para decalcar uma imagem, use uma imagem de referência.",
   "aibox.imported": "{name} importado da maneira normal. O próximo pedido à IA saberá o que há agora no modelo.",
