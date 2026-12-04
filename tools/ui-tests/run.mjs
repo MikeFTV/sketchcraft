@@ -161,17 +161,35 @@ const stop = () => {
 };
 let tripped = false;
 // memory watchdog: the processes this run started and their children
+// What each suite cost: the peak total for the suite running at the time, and what each kind of process held then.
+// SKETCHCRAFT_RSS_LOG=<file> also appends a line per tick (seconds, suite, total, kinds).
+const rssLog = process.env.SKETCHCRAFT_RSS_LOG;
+const t00 = Date.now();
+let nowSuite = '-';
+const peaks = new Map();
+const showPeaks = () => {
+  console.error('\nmemory by suite (peak MB, and the process kinds at that moment):');
+  for (const [n, [t, kinds]] of peaks) console.error(`  ${n.padEnd(22)} ${String(Math.round(t)).padStart(5)}  ${kinds}`);
+};
 const rssMb = () => {
   try {
     const out = execFileSync('ps', ['-axo', 'pid=,ppid=,rss='], { encoding: 'utf8' });
     const rows = out.trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number));
+    const names = new Map(execFileSync('ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().match(/^(\d+)\s+(.*)$/)).filter(Boolean).map(([, p, c]) => [+p, path.basename(c)]));
     const mine = new Set([process.pid, ...kids.map((k) => k.pid)]);
     let grew = true;
     while (grew) {
       grew = false;
       for (const [pid, ppid] of rows) if (mine.has(ppid) && !mine.has(pid)) (mine.add(pid), (grew = true));
     }
-    return rows.filter(([pid]) => mine.has(pid)).reduce((a, [, , r]) => a + r, 0) / 1024;
+    const used = rows.filter(([pid]) => mine.has(pid));
+    const total = used.reduce((a, [, , r]) => a + r, 0) / 1024;
+    const by = {};
+    for (const [pid, , r] of used) by[names.get(pid) ?? '?'] = (by[names.get(pid) ?? '?'] ?? 0) + r / 1024;
+    const kinds = Object.entries(by).map(([n, v]) => `${n}:${Math.round(v)}`).join(' ');
+    if (total > (peaks.get(nowSuite)?.[0] ?? 0)) peaks.set(nowSuite, [total, kinds]);
+    if (rssLog) fs.appendFileSync(rssLog, `${Math.round((Date.now() - t00) / 1000)}s [${nowSuite}] ${Math.round(total)} ${kinds}\n`);
+    return total;
   } catch {
     return 0;
   }
@@ -182,6 +200,7 @@ const dog = setInterval(() => {
   if (m > limit) {
     console.error(`memory watchdog: ${Math.round(m)} MB is over ${limit} MB; stopping`);
     tripped = true;
+    showPeaks();
     stop();
     process.exit(3);
   }
@@ -210,6 +229,7 @@ const results = [];
 for (const [name, file, secs] of chosen) {
   const t0 = Date.now();
   console.log(`\n=== ${name} ===`);
+  nowSuite = name;
   const code = await new Promise((resolve) => {
     const k = spawn('node', [path.join(ROOT, file), ...extra], { env, stdio: 'inherit' });
     kids.push(k);
@@ -222,5 +242,6 @@ for (const [name, file, secs] of chosen) {
   results.push([name, code, Math.round((Date.now() - t0) / 1000)]);
   // a suite that fails to start the page leaves nothing stale: each one makes a new model
 }
+showPeaks();
 console.log('\n' + results.map(([n, c, s]) => `${c === 0 ? 'ok  ' : 'FAIL'} ${n} (${s}s)`).join('\n'));
 done(tripped || results.some(([, c]) => c !== 0) ? 1 : 0);
