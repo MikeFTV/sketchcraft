@@ -6,7 +6,17 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-04
+
+Your language: the app speaks seven more languages (Bahasa Indonesia, Nederlands, ไทย, Tiếng Việt, 한국어, Polski and
+Türkçe), a new Copy along a path plugin, and fixes from your reports: small lengths, Offset's direction, corners that
+wouldn't close, and typing sizes with a keyboard on Android and Chromebooks.
+
 ### Added
+- **Seven more languages.** **Bahasa Indonesia**, **Nederlands**, **ไทย**, **Tiếng Việt**, **한국어**, **Polski** and **Türkçe**
+  are in the Language menu, and the app picks them from your system language on first run (Malay systems get Bahasa
+  Indonesia). Thai, Vietnamese and Korean text has its own font fallbacks, and Turkish capitals follow Turkish rules. All of
+  the text is machine translated, so some wording will be off. Corrections are welcome: open an issue on GitHub. Refs #487.
 - **Copy along a path (a plugin download).** Select a component (or a group) and a path of connected edges (a line, an
   arc, a curve or a closed loop), then **File › Plugins › Copy along a path…** places copies along it: every distance
   you give, or a number of copies spread evenly, with a start and an end offset and a choice of a copy at either end.
@@ -47,10 +57,6 @@ sends only what changed, a component placed thousands of times is drawn as insta
 and the engine's heavy work uses every core.
 
 ### Added
-- **Seven more languages.** **Bahasa Indonesia**, **Nederlands**, **ไทย**, **Tiếng Việt**, **한국어**, **Polski** and **Türkçe**
-  are in the Language menu, and the app picks them from your system language on first run (Malay systems get Bahasa
-  Indonesia). Thai, Vietnamese and Korean text has its own font fallbacks, and Turkish capitals follow Turkish rules. All of
-  the text is machine translated, so some wording will be off. Corrections are welcome: open an issue on GitHub. (Refs #487)
 - **Simplify: cut a heavy mesh's triangles and keep its shape.** **Tools › Simplify…** (and **Simplify…** in the right-click
   menu) takes the picked groups, components or faces, shows how many triangles they have, and keeps the share you choose
   (a slider, a field or a quick 50 / 25 / 10 / 5 % button) with the count it will aim for. Borders, sharp edges, texture
@@ -1658,7 +1664,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...HEAD
+[0.3.16]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...v0.3.13
