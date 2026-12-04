@@ -3296,6 +3296,8 @@ pub fn sane3(v: DVec3) -> bool {
 /// models are far below it (a 360,000-line site plan is under 1 million).
 pub const MAX_GROWTH: usize = 500_000;
 pub const MAX_ENTITIES: usize = 2_000_000;
+/// The most corners one face (its outer ring and holes) may have in a model that is opened or imported.
+pub const MAX_FACE_CORNERS: usize = 100_000;
 /// The most bulk data (textures, photos on views, scan points) a model may hold, and the most one command may add:
 /// the person's (imports of photos or scans) and an agent's or a plugin's. The geometry limits above don't see these,
 /// and every one of them is rewritten on each save, read by each program and copied into each backup.
@@ -3352,6 +3354,9 @@ impl Model {
         }
         if !self.vertices.values().all(|v| sane3(v.p)) {
             return bad("a point");
+        }
+        if let Some((id, n)) = self.faces.iter().map(|(id, f)| (*id, f.outer.len() + f.holes.iter().map(Vec::len).sum::<usize>())).find(|&(_, n)| n > MAX_FACE_CORNERS) {
+            bail!("face {id} has {n} corners, and SketchCraft works with faces of up to {MAX_FACE_CORNERS}: split it into smaller faces in the program that made it, so it was not done");
         }
         if let Some(id) = self.faces.iter().find(|(_, f)| !f.data_sane()).map(|(id, _)| *id) {
             return bad(&format!("the texture coordinates or vertex colours of face {id}"));
@@ -3489,6 +3494,18 @@ impl Model {
     }
 
     fn drop_oversize_pictures(&mut self) -> Vec<String> {
+        self.drop_oversize_pictures_at(0)
+    }
+
+    /// Whether this model, or a component inside it at any depth (up to `MAX_NEST`), holds a picture over the limits.
+    fn has_oversize_picture(&self, depth: usize) -> bool {
+        let bad = |d: &str| crate::safety::picture_too_big(d).is_some();
+        self.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data)))
+            || self.views.iter().any(|v| v.photo.as_deref().is_some_and(bad))
+            || (depth < crate::nesting::MAX_NEST && self.definitions.values().any(|d| d.model.has_oversize_picture(depth + 1)))
+    }
+
+    fn drop_oversize_pictures_at(&mut self, depth: usize) -> Vec<String> {
         let mut out = vec![];
         let bad = |d: &str| crate::safety::picture_too_big(d);
         for (k, m) in self.materials.iter_mut() {
@@ -3503,11 +3520,12 @@ impl Model {
                 out.push(format!("photo of view {}: {w} x {h} pixels", v.name));
             }
         }
-        for d in self.definitions.values_mut() {
-            // look first: a shared component model is only copied if it holds a picture to take out
-            let any = d.model.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data).is_some())) || d.model.views.iter().any(|v| v.photo.as_deref().is_some_and(|p| bad(p).is_some())) || d.model.definitions.values().any(|x| x.model.materials.values().any(|m| m.texture.is_some()));
-            if any {
-                out.extend(std::sync::Arc::make_mut(&mut d.model).drop_oversize_pictures());
+        if depth < crate::nesting::MAX_NEST {
+            for d in self.definitions.values_mut() {
+                // look first: a shared component model is only copied if it holds a picture to take out, at any depth
+                if d.model.has_oversize_picture(depth + 1) {
+                    out.extend(std::sync::Arc::make_mut(&mut d.model).drop_oversize_pictures_at(depth + 1));
+                }
             }
         }
         out.truncate(20);

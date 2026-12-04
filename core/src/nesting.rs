@@ -14,6 +14,9 @@ pub const MAX_NEST: usize = 64;
 /// agent's or a plugin's (who may not make a model bigger than this; what is already there is left alone).
 pub const MAX_EXPANDED: usize = MAX_ENTITIES;
 pub const MAX_EXPANDED_UNTRUSTED: usize = MAX_GROWTH;
+/// The most corners (of faces and their holes) the placements may expand to before the world lists
+/// (`world_faces`, `world_edges`) refuse to build: each one is cloned per copy, about 100 bytes.
+pub const MAX_EXPANDED_CORNERS: usize = 20_000_000;
 
 /// What goes wrong with how components are placed in each other.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +98,11 @@ fn own_triangles(m: &Model) -> usize {
     m.faces.values().map(|f| (f.outer.len() + f.holes.iter().map(|h| h.len() + 2).sum::<usize>()).saturating_sub(2)).sum()
 }
 
+/// The corners a model's own faces have (outer rings and holes).
+fn own_corners(m: &Model) -> usize {
+    m.faces.values().map(|f| f.outer.len() + f.holes.iter().map(|h| h.len()).sum::<usize>()).sum()
+}
+
 /// A model's placements, resolved the way drawing does: the root's table first, then the model's own.
 fn kids<'a>(m: &'a Model, root: &'a Model) -> Vec<(&'a Model, usize, &'a str)> {
     m.instances
@@ -118,6 +126,12 @@ impl Model {
     /// is n - 2 triangles, each hole adds 2 more. Counts hidden geometry too. Same cost as `expanded_count`.
     pub fn expanded_triangles(&self) -> Result<usize, NestProblem> {
         self.expanded_by(own_triangles)
+    }
+
+    /// True when the model's faces, once every placement is expanded, have more corners than `MAX_EXPANDED_CORNERS`
+    /// (a model with a problem in how it nests is not counted here: drawing stops it on its own).
+    pub fn over_corner_budget(&self) -> bool {
+        self.expanded_by(own_corners).is_ok_and(|n| n > MAX_EXPANDED_CORNERS)
     }
 
     /// The walk both counts share: each component is worked out once, whatever `own` counts in one of its own.
@@ -169,7 +183,17 @@ impl Model {
         if n > limit {
             return Err(self.too_big_text(n, limit));
         }
+        // a face with many corners and no edges counts as one entry but draws as many triangles
+        let t = self.expanded_triangles().map_err(|p| p.to_string())?;
+        if t > limit {
+            return Err(self.too_many_triangles_text(t, limit));
+        }
         Ok(n)
+    }
+
+    /// Why a model whose faces expand to `t` triangles (past `limit`) is too big.
+    pub fn too_many_triangles_text(&self, t: usize, limit: usize) -> String {
+        format!("its components add up to about {} triangles once every copy is counted, and SketchCraft can draw up to {}. To open it, make the components with the most corners lighter in the program that made it, such as SketchUp (simpler shapes, or fewer copies), or save its parts as separate files and open them one at a time", about(t), about(limit))
     }
 
     /// What the person is told when the model is too heavy to draw (the scene is left empty, the document is open and unchanged).

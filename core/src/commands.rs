@@ -1159,7 +1159,18 @@ impl Engine {
                     _ => Some(anyhow::anyhow!("{}. It was not done, and the model is as it was.", self.model.too_big_text(n, limit))),
                 }
             }
-            Ok(_) => None,
+            Ok(_) => {
+                // the same limit on what the faces draw as: a face with many corners and no edges is one entry
+                let t = self.model.expanded_triangles().unwrap_or(0);
+                if t <= limit {
+                    return None;
+                }
+                let was = if is_open { None } else { before.and_then(|b| b.expanded_triangles().ok()) };
+                match was {
+                    Some(w) if t <= w => None,
+                    _ => Some(anyhow::anyhow!("{}. It was not done, and the model is as it was.", self.model.too_many_triangles_text(t, limit))),
+                }
+            }
         }
     }
 

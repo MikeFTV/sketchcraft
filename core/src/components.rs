@@ -117,6 +117,9 @@ impl Model {
 
     pub fn world_faces(&self) -> Vec<WFace> {
         let mut out = Vec::new();
+        if self.over_corner_budget() {
+            return out;
+        }
         self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, None);
         out
     }
@@ -124,6 +127,9 @@ impl Model {
     /// Part of `world_faces`: one chunk (see `Only`).
     pub fn world_faces_of(&self, only: Only) -> Vec<WFace> {
         let mut out = Vec::new();
+        if self.over_corner_budget() {
+            return out;
+        }
         self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, Some(only));
         out
     }
@@ -146,6 +152,9 @@ impl Model {
     /// Part of `world_edges`: one chunk (see `Only`).
     pub fn world_edges_of(&self, only: Only) -> Vec<WEdge> {
         let mut out = Vec::new();
+        if self.over_corner_budget() {
+            return out;
+        }
         self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0, Some(only));
         out
     }
@@ -387,6 +396,9 @@ impl Model {
 
     pub fn world_edges(&self) -> Vec<WEdge> {
         let mut out = Vec::new();
+        if self.over_corner_budget() {
+            return out;
+        }
         self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0, None);
         out
     }

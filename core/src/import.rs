@@ -57,7 +57,14 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
         F(Vec<i64>),
         Other,
     }
-    let lines: Vec<&str> = text.lines().collect();
+    // read in blocks of lines, so the numbers waiting for the in-order pass are a block's worth, not the whole file's
+    const BLOCK: usize = 100_000;
+    let mut all_lines = text.lines();
+    loop {
+    let lines: Vec<&str> = all_lines.by_ref().take(BLOCK).collect();
+    if lines.is_empty() {
+        break;
+    }
     let nums: Vec<Num> = crate::par::map(&lines, 4096, |line| {
         let mut it = line.split_whitespace();
         match it.next() {
@@ -115,6 +122,7 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
             }
             _ => {}
         }
+    }
     }
     objects.retain(|(_, f)| !f.is_empty());
     if objects.is_empty() {

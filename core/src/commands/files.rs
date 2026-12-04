@@ -134,7 +134,17 @@ impl Engine {
             Command::ImportObj { path, text, up, scale, at, name } => {
                 let text = match (text, &path) {
                     (Some(t), _) => t,
-                    (None, Some(p)) => std::fs::read_to_string(p)?,
+                    (None, Some(p)) => {
+                        // the file is read whole, and a model takes several times its size once imported
+                        let len = std::fs::metadata(p)?.len();
+                        if len > MAX_OPEN_BYTES {
+                            bail!("{p} is {} MB; SketchCraft imports OBJ files up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
+                        }
+                        if self.untrusted && len > MAX_OPEN_BYTES_UNTRUSTED {
+                            bail!("{p} is {} MB; an agent or a plugin can import OBJ files up to {} MB (the person can import larger ones)", len >> 20, MAX_OPEN_BYTES_UNTRUSTED >> 20);
+                        }
+                        std::fs::read_to_string(p)?
+                    }
                     _ => bail!("import_obj needs a path or text"),
                 };
                 let p = path.as_deref().map(std::path::Path::new);
