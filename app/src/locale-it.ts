@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Tenone e mortasa creati: {cm3} cm³ rimossi dalla mortasa.",
   "cut.exportCnc": "Esporta file CNC…",
   "cut.view.cnc": "File CNC",
-  "cut.cnc.note": "Un file DXF per pezzo, in millimetri, numerato come il piano di taglio. Livelli: OUTLINE, INSIDE (fori), POCKET_<profondità> (scanalature e battute).",
+  "cut.cnc.note": "Un file DXF per pezzo, in millimetri, numerato come il piano di taglio. Livelli: OUTLINE, INSIDE (fori), POCKET_<depth> (scanalature e battute).",
   "cut.cnc.tool": "Diametro dell’utensile",
   "cut.cnc.dogbones": "Angoli a osso di cane",
   "cut.cnc.dogbonesNote": "Aggiunge uno scarico tondo a ogni angolo interno così una fresa tonda lo raggiunge.",

@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Pen en gat gemaakt: {cm3} cm³ uit het gat weggenomen.",
   "cut.exportCnc": "CNC-bestanden exporteren…",
   "cut.view.cnc": "CNC-bestanden",
-  "cut.cnc.note": "Eén DXF-bestand per onderdeel, in millimeters, genummerd zoals het zaagplan. Lagen: OUTLINE, INSIDE (gaten), POCKET_<diepte> (groeven en sponningen).",
+  "cut.cnc.note": "Eén DXF-bestand per onderdeel, in millimeters, genummerd zoals het zaagplan. Lagen: OUTLINE, INSIDE (gaten), POCKET_<depth> (groeven en sponningen).",
   "cut.cnc.tool": "Gereedschapsdiameter",
   "cut.cnc.dogbones": "Hondenbothoeken",
   "cut.cnc.dogbonesNote": "Voegt in elke binnenhoek een ronde uitsparing toe zodat een ronde frees erbij kan.",

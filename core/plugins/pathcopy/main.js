@@ -146,6 +146,7 @@ function planCopies(path, o) {
     const room = total;
     const n = o.mode === "A number of copies" ? o.count : Math.floor(room / o.spacing + 1e-9);
     spacing = o.mode === "A number of copies" ? room / Math.max(1, n) : o.spacing;
+    if (n > MAX_COPIES) return { error: `That would be ${n} copies; the most in one go is ${MAX_COPIES}. Try a bigger spacing.` };
     for (let k = 0; k < n; k++) at.push(s0 + k * spacing);
   } else {
     const s1 = total - o.end;
@@ -153,6 +154,7 @@ function planCopies(path, o) {
     const span = s1 - s0;
     if (o.mode === "A number of copies") {
       const n = o.count;
+      if (n > MAX_COPIES) return { error: `That would be ${n} copies; the most in one go is ${MAX_COPIES}. Try a bigger spacing.` };
       // n copies, so the gaps depend on which ends are used
       const gaps = n - 1 + (o.first ? 0 : 1) + (o.last ? 0 : 1);
       spacing = gaps > 0 ? span / gaps : 0;
@@ -160,7 +162,9 @@ function planCopies(path, o) {
       for (let k = 0; k < n; k++) at.push(s0 + (k0 + k) * spacing);
     } else {
       spacing = o.spacing;
-      for (let s = s0; s <= s1 + 1e-9; s += spacing) at.push(Math.min(s, s1));
+      if (!(spacing > 0)) return { error: "The spacing must be more than zero." };
+      // stop as soon as the cap is passed, so a tiny spacing never builds a huge list
+      for (let s = s0; s <= s1 + 1e-9 && at.length <= MAX_COPIES; s += spacing) at.push(Math.min(s, s1));
       if (!o.first) at.shift();
       const lastAt = at.length ? at[at.length - 1] : -Infinity;
       if (o.last && s1 - lastAt > 1e-6) at.push(s1);

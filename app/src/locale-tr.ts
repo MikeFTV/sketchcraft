@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Zıvana ve yuva yapıldı: yuvadan {cm3} cm³ alındı.",
   "cut.exportCnc": "CNC dosyalarını dışa aktar…",
   "cut.view.cnc": "CNC dosyaları",
-  "cut.cnc.note": "Parça başına bir DXF dosyası, milimetre cinsinden, kesim planı gibi numaralanmış. Katmanlar: OUTLINE, INSIDE (delikler), POCKET_<derinlik> (kanallar ve rabbetler).",
+  "cut.cnc.note": "Parça başına bir DXF dosyası, milimetre cinsinden, kesim planı gibi numaralanmış. Katmanlar: OUTLINE, INSIDE (delikler), POCKET_<depth> (kanallar ve rabbetler).",
   "cut.cnc.tool": "Takım çapı",
   "cut.cnc.dogbones": "Köpek kemiği köşeler",
   "cut.cnc.dogbonesNote": "Yuvarlak bir ucun ulaşabilmesi için her iç köşeye yuvarlak bir boşluk ekler.",

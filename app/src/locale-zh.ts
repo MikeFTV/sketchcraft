@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "已做榫头和榫眼：榫眼移除 {cm3} cm³。",
   "cut.exportCnc": "导出 CNC 文件…",
   "cut.view.cnc": "CNC 文件",
-  "cut.cnc.note": "每个零件一个 DXF 文件，单位毫米，编号与切割计划一致。图层：OUTLINE、INSIDE（孔）、POCKET_<深度>（槽和台阶）。",
+  "cut.cnc.note": "每个零件一个 DXF 文件，单位毫米，编号与切割计划一致。图层：OUTLINE、INSIDE（孔）、POCKET_<depth>（槽和台阶）。",
   "cut.cnc.tool": "刀具直径",
   "cut.cnc.dogbones": "狗骨拐角",
   "cut.cnc.dogbonesNote": "在每个内角加一个圆形让位，使圆刀能够切到。",

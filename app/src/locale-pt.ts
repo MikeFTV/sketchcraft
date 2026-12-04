@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Espiga e mortise feitas: {cm3} cm³ removidos da mortise.",
   "cut.exportCnc": "Exportar arquivos CNC…",
   "cut.view.cnc": "Arquivos CNC",
-  "cut.cnc.note": "Um arquivo DXF por peça, em milímetros, numerado como o plano de corte. Camadas: OUTLINE, INSIDE (furos), POCKET_<profundidade> (ranhuras e rebaixos).",
+  "cut.cnc.note": "Um arquivo DXF por peça, em milímetros, numerado como o plano de corte. Camadas: OUTLINE, INSIDE (furos), POCKET_<depth> (ranhuras e rebaixos).",
   "cut.cnc.tool": "Diâmetro da ferramenta",
   "cut.cnc.dogbones": "Cantos osso de cachorro",
   "cut.cnc.dogbonesNote": "Adiciona um alívio redondo em cada canto interno para uma fresa redonda alcançá-lo.",
