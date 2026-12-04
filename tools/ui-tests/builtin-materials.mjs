@@ -43,7 +43,10 @@ await story('searching by name, then a click paints with the picture at its real
   const m = s.materials.find((m) => m.name === 'Bricks 060');
   check(!!m?.texture, 'the model now has the material with its picture');
   check(Math.abs(m.texture.width - 1.05) < 0.01, `at its real-world size (${m?.texture?.width} m)`);
-  const tool = await p.locator('nav.toolbar button.tool.on').first().getAttribute('aria-label').catch(() => '');
+  // the tool switch can land a frame after the material does (#474): wait for it rather than read it once
+  const onTool = () => p.locator('nav.toolbar button.tool.on').first().getAttribute('aria-label', { timeout: 500 }).catch(() => '');
+  let tool = await onTool();
+  for (let i = 0; i < 30 && !/paint/i.test(tool || ''); i++) { await wait(100); tool = await onTool(); }
   check(/paint/i.test(tool || ''), `and the paint bucket is up (${tool})`);
 });
 
