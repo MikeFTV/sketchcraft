@@ -530,7 +530,7 @@ export default {
   "round.apply": "Yuvarla",
   "round.pick": "Önce bir grubun içinde kenar veya yüzey seçin",
   "round.done": "{outside} dış ve {inside} iç kenar, {corners} köşe yuvarlandı.",
-  "round.err.radius": "Sıfırdan büyük bir yarıçap yazın, 0,05 veya 2\" gibi",
+  "round.err.radius": "Sıfırdan büyük bir yarıçap yazın, 0.05 veya 2\" gibi",
   "round.err.segments": "Bölümler 1 ile 32 arasında bir tam sayıdır",
   "round.err.pick": "Önce bir grubun içinde kenar veya yüzey seçin",
   "round.err.generic": "Bu yuvarlanamadı",
