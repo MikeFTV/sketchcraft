@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Purus dan lubang purus dibuat: {cm3} cm³ terbuang dari lubang purus.",
   "cut.exportCnc": "Ekspor berkas CNC…",
   "cut.view.cnc": "Berkas CNC",
-  "cut.cnc.note": "Satu berkas DXF per bagian, dalam milimeter, bernomor seperti rencana potong. Layer: OUTLINE, INSIDE (lubang), POCKET_<kedalaman> (dado dan rabbet).",
+  "cut.cnc.note": "Satu berkas DXF per bagian, dalam milimeter, bernomor seperti rencana potong. Layer: OUTLINE, INSIDE (lubang), POCKET_<depth> (dado dan rabbet).",
   "cut.cnc.tool": "Diameter alat",
   "cut.cnc.dogbones": "Sudut dog-bone",
   "cut.cnc.dogbonesNote": "Menambah kelonggaran bulat di setiap sudut dalam agar mata bor bulat bisa menjangkaunya.",

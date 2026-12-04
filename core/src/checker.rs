@@ -26,6 +26,7 @@
 //! * **sizes**: the bounding box of everything, of every named group (with its subgroups) and of every part.
 //! * **counts**: groups and components by name, doors and windows placed, stairs and their steps.
 
+use crate::geom;
 use crate::model::{Id, Model};
 use crate::rectpoly as rp;
 use anyhow::{bail, Result};
@@ -39,6 +40,8 @@ pub const DEFAULT_TOLERANCE: f64 = 0.01;
 const MAX_PARTS: usize = 2000;
 /// Longest lists in the reply.
 const MAX_LISTED: usize = 200;
+/// A face smaller than this (square metres) is reported as having no area.
+const MIN_FACE_AREA: f64 = 1e-12;
 const MAX_PAIRS_LISTED: usize = 50;
 /// Pairs given the precise surface test, and the work (face tests) all of them may use.
 const MAX_PRECISE_PAIRS: usize = 150;
@@ -344,6 +347,12 @@ impl Model {
             problems.push(format!("{} room(s) cannot be reached from an exterior door: {}", u.len(), u.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")));
         }
 
+        // faces with no real area (a sliver collapsed to a line or a point)
+        let tiny: Vec<Id> = self.faces.iter().filter(|(_, f)| in_scope(f.group) && geom::area(&self.pts(&f.outer)) < MIN_FACE_AREA).map(|(&id, _)| id).collect();
+        if !tiny.is_empty() {
+            problems.push(format!("{} face(s) have no area: {}", tiny.len(), tiny.iter().take(3).map(|i| i.to_string()).collect::<Vec<_>>().join(", ")));
+        }
+
         let listed = |v: &[Value], n: usize| v.iter().take(n).cloned().collect::<Vec<_>>();
         Ok(json!({
             "units": if self.units.is_empty() { "m" } else { self.units.as_str() },
@@ -366,6 +375,7 @@ impl Model {
             "floating": {"count": floating.len(), "parts": floating.iter().take(MAX_LISTED).map(|p| json!({"id": p.id(), "name": p.name, "bottom_z": r3(p.min.z)})).collect::<Vec<_>>()},
             "overlaps": {"count": confirmed.len(), "bbox_only": bbox_only.len(), "pairs": listed(&confirmed, MAX_PAIRS_LISTED), "bbox_only_pairs": listed(&bbox_only, MAX_PAIRS_LISTED),
                          "pairs_tested": cand.len().min(MAX_PRECISE_PAIRS)},
+            "zero_area_faces": {"count": tiny.len(), "faces": tiny.iter().take(MAX_LISTED).collect::<Vec<_>>()},
             "caps": {"parts_truncated": truncated, "max_parts": MAX_PARTS, "lists_capped_at": MAX_LISTED},
             "problems": problems,
             "clean": problems.is_empty(),
@@ -871,4 +881,21 @@ fn point_inside(c: DVec3, faces: &[Poly3]) -> bool {
         let t = f.n.dot(f.outer[0] - c) / d;
         t > 1e-9 && in_face(c + dir * t, f)
     }).count() % 2 == 1
+}
+
+#[cfg(test)]
+mod tiny_face_tests {
+    use crate::model::{Face, Model};
+    use glam::DVec3;
+
+    #[test]
+    fn check_lists_a_face_with_no_area() {
+        let mut m = Model::default();
+        let ids: Vec<_> = [DVec3::ZERO, DVec3::new(1e-8, 0.0, 0.0), DVec3::new(0.0, 1e-8, 0.0)].iter().map(|&p| m.vertex_in(p, None)).collect();
+        let f = m.new_id();
+        m.faces.insert(f, Face { outer: ids, ..Default::default() });
+        let r = m.check(None, None).unwrap();
+        assert_eq!(r["clean"], false, "{r}");
+        assert_eq!(r["zero_area_faces"]["count"], 1, "{r}");
+    }
 }

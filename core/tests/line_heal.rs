@@ -39,3 +39,17 @@ fn a_short_line_is_not_collapsed_onto_its_own_start() {
     let r = run(&mut e, json!({"cmd": "info"}));
     assert_eq!(r["vertices"], 2, "{r}");
 }
+
+#[test]
+fn a_long_polyline_heals_its_ends() {
+    let mut e = Engine::new();
+    // a corner at (1, 0, 0) already exists
+    run(&mut e, json!({"cmd": "line", "points": [[1, 0, 0], [1, 1, 0]]}));
+    // 1,000 points along a gentle curve, the first a hair off that corner
+    let mut pts: Vec<[f64; 3]> = (0..1000).map(|i| [1.0 + i as f64 * 0.001, -0.5 - (i as f64 * 0.003).sin() * 0.1, 0.0]).collect();
+    pts[0] = [1.00003, 0.0, 0.0];
+    run(&mut e, json!({"cmd": "line", "points": pts}));
+    // the first point joined the corner: 2 old vertices + 999 new ones, not 1001
+    let info = run(&mut e, json!({"cmd": "info"}));
+    assert_eq!(info["vertices"], 2 + 999, "{info}");
+}

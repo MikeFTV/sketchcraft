@@ -50,6 +50,17 @@ wouldn't close, and typing sizes with a keyboard on Android and Chromebooks.
   key and attaches it with the other downloads (and its checksum). 0.3.14 and 0.3.15 went out without one (#478); 0.3.15's
   is added to its release.
 
+### Security
+- **Hardening for 0.3.16.**
+  - A very long pasted value no longer stalls the Value box: anything over 200 characters is ignored at once. A comma
+    is a decimal comma only after nothing, `0` or `-0` (`0,8`, `0,8mm`); `2,5m` is two lengths, as in SketchUp.
+  - A line with thousands of points no longer spends time snapping every point to existing corners first; its two ends
+    snap, which is what closes a loop.
+  - Inset, Offset, Circle, Arc, Rectangle and Push/Pull refuse a size under 0.01 mm with a message instead of drawing a
+    face with no area, and Check lists any face with no area as a problem.
+  - Copy along a path stops counting as soon as it passes its 2,000-copy limit.
+  - The export note in the seven new languages keeps the layer name `POCKET_<depth>` as the file writes it.
+
 ## [0.3.15] - 2026-12-03
 
 Big models: very large models open, draw and edit without freezing. The viewport gets the scene as bytes, an edit

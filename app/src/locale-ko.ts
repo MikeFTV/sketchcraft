@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "장부와 장부구멍 완료: 장부구멍에서 {cm3} cm³ 제거.",
   "cut.exportCnc": "CNC 파일 내보내기…",
   "cut.view.cnc": "CNC 파일",
-  "cut.cnc.note": "부품당 DXF 파일 하나, 밀리미터 단위, 재단 계획과 같은 번호. 레이어: OUTLINE, INSIDE (구멍), POCKET_<깊이> (다도와 래빗).",
+  "cut.cnc.note": "부품당 DXF 파일 하나, 밀리미터 단위, 재단 계획과 같은 번호. 레이어: OUTLINE, INSIDE (구멍), POCKET_<depth> (다도와 래빗).",
   "cut.cnc.tool": "공구 지름",
   "cut.cnc.dogbones": "도그본 모서리",
   "cut.cnc.dogbonesNote": "둥근 비트가 닿을 수 있도록 모든 안쪽 모서리에 둥근 여유를 추가합니다.",

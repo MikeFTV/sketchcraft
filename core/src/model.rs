@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub type Id = u32;
 pub const WELD: f64 = 1e-6;
+/// The smallest length a drawing command accepts (0.01 mm): anything shorter would draw a face with no area.
+pub const MIN_SIZE: f64 = 10.0 * WELD;
 /// How near an existing vertex a drawn line end must be to land on it (see `Model::heal_point`).
 pub const HEAL: f64 = 1e-4;
 const PLANAR: f64 = 1e-5;
@@ -1616,6 +1618,9 @@ impl Model {
         let f = self.face(fid)?.clone();
         if d.abs() < WELD {
             return Ok(vec![fid]);
+        }
+        if d.abs() < MIN_SIZE {
+            bail!("too small: below 0.01 mm");
         }
         let n = self.normal(fid);
         let dir = n * d;

@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Espiga y mortaja hechas: {cm3} cm³ retirados de la mortaja.",
   "cut.exportCnc": "Exportar archivos CNC…",
   "cut.view.cnc": "Archivos CNC",
-  "cut.cnc.note": "Un archivo DXF por pieza, en milímetros, numerado como el plan de corte. Capas: OUTLINE, INSIDE (agujeros), POCKET_<profundidad> (ranuras y rebajes).",
+  "cut.cnc.note": "Un archivo DXF por pieza, en milímetros, numerado como el plan de corte. Capas: OUTLINE, INSIDE (agujeros), POCKET_<depth> (ranuras y rebajes).",
   "cut.cnc.tool": "Diámetro de la herramienta",
   "cut.cnc.dogbones": "Esquinas de hueso de perro",
   "cut.cnc.dogbonesNote": "Añade un alivio redondo en cada esquina interior para que una fresa redonda llegue.",

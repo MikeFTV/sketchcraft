@@ -32,6 +32,9 @@ impl Engine {
                 if d[i].abs() < 1e-9 || d[j].abs() < 1e-9 {
                     bail!("rect has zero width");
                 }
+                if d[i].abs() < crate::model::MIN_SIZE || d[j].abs() < crate::model::MIN_SIZE {
+                    bail!("too small: below 0.01 mm");
+                }
                 let mut p1 = a;
                 p1[i] = b[i];
                 let mut p3 = a;
@@ -76,7 +79,9 @@ impl Engine {
                 }
                 let mut pts: Vec<DVec3> = points.into_iter().map(v3).collect();
                 // ends a hair off an existing vertex land on it (but never so that a segment collapses to nothing)
-                for i in 0..pts.len() {
+                // (only the two ends: a loop closes at its ends, and each look-up scans the group's vertices)
+                let last = pts.len() - 1;
+                for i in [0, last] {
                     let q = m.heal_point(pts[i]);
                     let collapses = [i.wrapping_sub(1), i + 1].iter().any(|&j| pts.get(j).is_some_and(|o| o.distance(q) < crate::model::WELD));
                     if !collapses {

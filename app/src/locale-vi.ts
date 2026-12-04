@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Đã tạo mộng và lỗ mộng: lấy đi {cm3} cm³ khỏi lỗ mộng.",
   "cut.exportCnc": "Xuất tệp CNC…",
   "cut.view.cnc": "Tệp CNC",
-  "cut.cnc.note": "Mỗi chi tiết một tệp DXF, tính bằng milimét, đánh số như kế hoạch cắt. Lớp: OUTLINE, INSIDE (lỗ), POCKET_<độ sâu> (dado và rãnh bậc).",
+  "cut.cnc.note": "Mỗi chi tiết một tệp DXF, tính bằng milimét, đánh số như kế hoạch cắt. Lớp: OUTLINE, INSIDE (lỗ), POCKET_<depth> (dado và rãnh bậc).",
   "cut.cnc.tool": "Đường kính dao",
   "cut.cnc.dogbones": "Góc xương chó",
   "cut.cnc.dogbonesNote": "Thêm một chỗ nới tròn ở mọi góc trong để mũi dao tròn chạm tới được.",

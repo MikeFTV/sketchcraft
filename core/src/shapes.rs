@@ -1,7 +1,7 @@
 //! Shape tools: circle / regular polygon, arc, offset, follow-me.
 
 use crate::geom;
-use crate::model::{Face, Id, Model};
+use crate::model::{Face, Id, Model, MIN_SIZE};
 use anyhow::{bail, Result};
 use glam::{DVec2, DVec3};
 use std::f64::consts::TAU;
@@ -11,6 +11,9 @@ impl Model {
     pub fn circle(&mut self, center: DVec3, normal: DVec3, radius: f64, segments: usize) -> Result<Id> {
         if radius <= 0.0 {
             bail!("radius must be positive");
+        }
+        if radius < MIN_SIZE {
+            bail!("too small: below 0.01 mm");
         }
         let n = normal.normalize_or_zero();
         if n == DVec3::ZERO {
@@ -34,6 +37,9 @@ impl Model {
         let l = chord.length();
         if l < 1e-9 {
             bail!("arc ends are the same point");
+        }
+        if l < MIN_SIZE {
+            bail!("too small: below 0.01 mm");
         }
         let n = normal.normalize();
         let side = n.cross(chord / l);
@@ -73,6 +79,9 @@ impl Model {
     /// Offset a face's outline: positive = inward (a new face inside it, like
     /// a window frame), negative = outward (a ring around it, like a curb).
     pub fn offset(&mut self, fid: Id, d: f64) -> Result<Id> {
+        if d.abs() < MIN_SIZE {
+            bail!("too small: below 0.01 mm");
+        }
         let f = self.face(fid)?.clone();
         let pts = self.pts(&f.outer);
         let n = geom::newell(&pts);
