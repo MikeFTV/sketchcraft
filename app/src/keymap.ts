@@ -110,6 +110,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName.toUpperCase()) || el.isContentEditable === true || el.getAttribute?.("role") === "textbox";
 }
 
+/** Text is selected on the page (an AI answer, a message): Copy should copy that text, not the model. */
+export function hasTextSelection(sel: { toString(): string; isCollapsed?: boolean } | null = typeof window !== "undefined" ? window.getSelection() : null): boolean {
+  return !!sel && sel.isCollapsed !== true && sel.toString().trim().length > 0;
+}
+
 export const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 const GLYPH: Record<string, string> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Backspace: "⌫", Enter: "↵", Escape: "Esc" };

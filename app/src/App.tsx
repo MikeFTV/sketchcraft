@@ -40,7 +40,7 @@ import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
-import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
+import { comboFromEvent, commandForCombo, hasTextSelection, isTypingTarget } from "./keymap";
 import { keymap, keyText, useKeymap } from "./keymapstore";
 import { Textures } from "./materialspanel";
 import { Views } from "./views";
@@ -902,6 +902,8 @@ function ModelingApp() {
     const onKey = async (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
       const combo = comboFromEvent(e);
+      // selected page text (an AI answer, a note): let the browser copy it
+      if (combo && keymap.resolved().byCombo.get(combo) === "edit.copy" && hasTextSelection()) return;
       // SubD mode has its own keys (the viewport handles them); only Undo and Redo work from here
       if (api.current?.inCage()) {
         const id = combo ? keymap.resolved().byCombo.get(combo) : undefined;
