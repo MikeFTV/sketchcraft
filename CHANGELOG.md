@@ -21,6 +21,9 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Offset: a typed distance goes the side the mouse is on.** Typed before the mouse had moved,
   `5mm` went inside and `-5mm` outside, the reverse of SketchUp. A typed distance goes the way the preview goes (in or out)
   and a minus sign turns it round; with no mouse side yet, a plain value goes out and a minus goes in. Refs #476.
+- **Every release has its Android APK again.** The release workflow now builds the arm64 APK, signs it with the release
+  key and attaches it with the other downloads (and its checksum). 0.3.14 and 0.3.15 went out without one (#478); 0.3.15's
+  is added to its release.
 
 ## [0.3.15] - 2026-12-03
 

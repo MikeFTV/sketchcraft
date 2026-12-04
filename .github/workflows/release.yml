@@ -1,4 +1,4 @@
-# Push a tag like v0.2.0 to build SketchCraft for macOS, Windows and Linux (x64 and arm64)
+# Push a tag like v0.2.0 to build SketchCraft for macOS, Windows and Linux (x64 and arm64), and Android (arm64)
 # and attach the installers (plus the headless CLI, the portable ZIP and
 # SHA-256 checksums) to a DRAFT GitHub release. Nothing is public until you
 # review it and click "Publish release".
@@ -436,8 +436,8 @@ jobs:
   # <owner>/<repo>` (docs/SIGNING.md). Only this job gets `id-token` and `attestations` write; it names no
   # secret, compiles nothing, and attests the artifacts exactly as the build jobs made them.
   attest:
-    needs: [publish, cli]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.cli.result == 'success' }}
+    needs: [publish, cli, android]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.cli.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -463,6 +463,22 @@ jobs:
             attest/bundles/*/*.deb
             attest/bundles/*/*.rpm
             attest/extras/*/*.zip
+            attest/extras/*/*.apk
+
+  # The Android APK (android.yml): built with no secrets, signed in a job that compiles nothing, handed on as
+  # `extras-android` for the `assets` job. A release without its APK (0.3.14, 0.3.15: #478) can't happen again.
+  android:
+    needs: [checks, guard]
+    # Its build and signing jobs only read. The write, id-token and attestations grants are for its by-hand
+    # `backfill` job, which doesn't run from here, but GitHub checks every called job's permissions against these.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
 
   # The headless CLI. No secrets, no write access: it builds and hands the zip on.
   cli:
@@ -503,13 +519,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Puts the CLI and portable zips on the draft, then publishes SHA256SUMS.txt
+  # Puts the CLI and portable zips and the Android APK on the draft, then publishes SHA256SUMS.txt
   # for every file on it (so a download can be checked against the release page).
   assets:
-    needs: [publish, cli]
+    needs: [publish, cli, android]
     # sign-macos is skipped while Apple signing is off; without this, the skip cascades and the
     # zips and SHA256SUMS never reach the release (it happened on v0.3.6)
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.cli.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.cli.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -521,7 +537,7 @@ jobs:
           pattern: extras-*
           path: extras
           merge-multiple: true
-      - name: Add the zips to the draft, then its checksums
+      - name: Add the zips and the APK to the draft, then its checksums
         shell: bash
         run: |
           set -euo pipefail
@@ -534,7 +550,8 @@ jobs:
             curl -fsS -X POST "${auth[@]}" -H "Content-Type: application/octet-stream" \
               --data-binary "@$1" "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${id}/assets?name=$(basename "$1")" > /dev/null
           }
-          for f in extras/*.zip; do upload "$f"; done
+          ls extras/*.apk > /dev/null || { echo "::error::no Android APK"; exit 1; }
+          for f in extras/*.zip extras/*.apk; do upload "$f"; done
           # every file now on the draft (installers, latest.json, signatures, zips)
           mkdir dl
           release | jq -r '.assets[] | "\(.id) \(.name)"' | while read -r aid name; do
