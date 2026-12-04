@@ -73,14 +73,14 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Thai and Korean (#487): name each platform's own UI font before the generic stack, so the right script face is used on macOS, Windows and Linux.
+/* Thai and Korean (#487): after the skin's Latin stack, name each platform's own UI font for the script (macOS, Windows, Linux).
    Thai is written without spaces, so it breaks where the browser finds a word boundary; Korean keeps whole words together. */
 :root:lang(th) {
-  --font: -apple-system, BlinkMacSystemFont, "Inter", "Leelawadee UI", "Thonburi", "Noto Sans Thai", "Noto Sans Thai UI", "Tahoma", system-ui, sans-serif, "SketchCraft Fallback";
+  font-family: var(--font), "Leelawadee UI", "Thonburi", "Noto Sans Thai", "Noto Sans Thai UI", Tahoma;
   line-break: auto;
   overflow-wrap: break-word;
 }
 :root:lang(ko) {
-  --font: -apple-system, BlinkMacSystemFont, "Inter", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", "Nanum Gothic", system-ui, sans-serif, "SketchCraft Fallback";
+  font-family: var(--font), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", "Nanum Gothic";
   word-break: keep-all;
 }
