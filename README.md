@@ -47,7 +47,7 @@ sheets and boards with cutting diagrams, prices and printable labels. Lay every
 part out flat with one click, add dados, rabbets and tenons, and export a CNC
 file for every part.
 
-<p align="center"><img src="docs/demos/shelves-cut-list.gif" alt="The Shelves plugin builds a bookcase; Cut list lists its boards and what to buy" width="860"></p>
+<p align="center"><img src="docs/demos/shelves-cut-list.gif" alt="The Shelf unit plugin (a free download) builds a bookcase; Cut list lists its boards and what to buy" width="860"></p>
 
 **Things to 3D print.** **Tools › Fix model** closes holes and cleans up a
 messy model in one step, **Print check** tells you about thin walls, overhangs

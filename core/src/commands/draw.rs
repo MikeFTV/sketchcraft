@@ -74,7 +74,15 @@ impl Engine {
                 if points.len() < 2 {
                     bail!("a line needs 2 points");
                 }
-                let pts: Vec<DVec3> = points.into_iter().map(v3).collect();
+                let mut pts: Vec<DVec3> = points.into_iter().map(v3).collect();
+                // ends a hair off an existing vertex land on it (but never so that a segment collapses to nothing)
+                for i in 0..pts.len() {
+                    let q = m.heal_point(pts[i]);
+                    let collapses = [i.wrapping_sub(1), i + 1].iter().any(|&j| pts.get(j).is_some_and(|o| o.distance(q) < crate::model::WELD));
+                    if !collapses {
+                        pts[i] = q;
+                    }
+                }
                 let r = m.draw_pieces(&pts, untrusted)?;
                 json!({"edges": r.edges, "faces": r.faces, "face": r.faces.last()})
             }

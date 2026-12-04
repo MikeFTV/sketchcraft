@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub type Id = u32;
 pub const WELD: f64 = 1e-6;
+/// How near an existing vertex a drawn line end must be to land on it (see `Model::heal_point`).
+pub const HEAL: f64 = 1e-4;
 const PLANAR: f64 = 1e-5;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -845,6 +847,21 @@ impl Model {
     /// Vertex at `p` in the active group, reusing one that's already there.
     pub fn vertex(&mut self, p: DVec3) -> Id {
         self.vertex_in(p, self.active_group)
+    }
+
+    /// Where a drawn point lands: on the nearest existing vertex of the active group within `HEAL` (0.1 mm), else
+    /// where it is. Files made before points were kept to a micrometer carry gaps of a few hundredths of a
+    /// millimeter between ends that look joined; a line drawn onto such an end closes the gap instead of leaving
+    /// a second point a hair away. A point already on a vertex (within WELD) is left alone.
+    pub fn heal_point(&self, p: DVec3) -> DVec3 {
+        let mut best: Option<(f64, DVec3)> = None;
+        for v in self.vertices.values().filter(|v| v.group == self.active_group) {
+            let d = v.p.distance(p);
+            if d < HEAL && best.map_or(true, |(b, _)| d < b) {
+                best = Some((d, v.p));
+            }
+        }
+        best.map_or(p, |(_, q)| q)
     }
 
     pub fn vertex_in(&mut self, p: DVec3, group: Option<Id>) -> Id {
