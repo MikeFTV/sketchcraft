@@ -110,6 +110,26 @@ and the engine's heavy work uses every core.
   manager does (it was stuck on Downloads), and the model, images, PDF, OBJ, STL, GLB, DXF and the other exports are
   written there. (#418)
 
+### Security
+- **Hardening for 0.3.15.**
+  - A model whose faces would draw as far more triangles than the scene can hold (a face with many corners and no
+    edges, placed many times in nested components) is refused when it opens, imports or is placed, with a message,
+    instead of using up memory. The lists the engine builds of every placed face and edge have a size budget too.
+  - Faces with thousands of points along straight runs triangulate and export quickly, and many of them in one model
+    stay quick. A face of more than 100,000 corners is refused on open and import.
+  - Pictures over the size limit are removed from components nested at any depth, not just the first two levels.
+  - OBJ import by path is limited to 256 MB, reads a block of lines at a time, and refuses one oversize face line
+    before storing it.
+  - GLB, FBX, OBJ, STL, DAE and the other exports and Live link write to a new, uniquely named temporary file and rename
+    it into place. A link or file left at the old temporary name is ignored, and a link left at the destination is
+    replaced, never written through.
+  - The page checks what the engine sends before using it: the scene's columns must agree, a scene change must have a
+    sensible number of whole, in-range operations, and instanced components must have one transform per copy and a
+    bounded number of copies. Anything that does not add up falls back to fetching the whole scene.
+  - On Android, cleaning up after a save removes only a folder that was staged for it, and at most 16 exports can wait
+    at once. Those commands are now in the Android app only.
+  - A plugin id shown in a "no plugin" message is cut to 40 characters.
+
 ## [0.3.14] - 2026-12-01
 
 No extension tax: what used to need a paid extension is built in. Round corners, bend and taper, thicken, loft,
