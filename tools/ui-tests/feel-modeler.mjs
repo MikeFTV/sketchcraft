@@ -309,18 +309,24 @@ await story('the Model panel: a modeler\'s panel, typed values', async () => {
     const pts = s.faces.flatMap((f) => f.outer);
     return [0, 1, 2].map((k) => [Math.min(...pts.map((v) => v[k])), Math.max(...pts.map((v) => v[k]))]);
   };
+  // a field's Enter reaches the model a moment later on a slow runner (#474): wait for the change, up to 3 s
+  const settle = async (ok) => {
+    let b = await box();
+    for (let i = 0; i < 30 && !ok(b); i++) { await wait(100); b = await box(); }
+    return b;
+  };
   check((await field(1, 'Z').inputValue()).startsWith('0.25'), `Size Z reads the block's height (${await field(1, 'Z').inputValue()})`);
   await field(1, 'Z').fill('0.6');
   await field(1, 'Z').press('Enter');
-  let b = await box();
+  let b = await settle((b) => near(b[2][1] - b[2][0], 0.6, 0.002));
   check(near(b[2][1] - b[2][0], 0.6, 0.002) && near(b[0][1] - b[0][0], 1, 0.002), `Size Z "0.6" Enter: 60 cm tall, still 1 m long (${(b[2][1] - b[2][0]).toFixed(3)})`);
   await field(0, 'X').fill('2');
   await field(0, 'X').press('Enter');
-  b = await box();
+  b = await settle((b) => near(b[0][0], 2, 0.002));
   check(near(b[0][0], 2, 0.002), `Position X "2" Enter: its corner moves to x = 2 (${b[0][0].toFixed(3)})`);
   await field(2, 'Z').fill('90');
   await field(2, 'Z').press('Enter');
-  b = await box();
+  b = await settle((b) => near(b[0][1] - b[0][0], 0.5, 0.003));
   check(near(b[0][1] - b[0][0], 0.5, 0.003) && near(b[1][1] - b[1][0], 1, 0.003), `Turn Z "90" Enter: a quarter turn (now ${(b[0][1] - b[0][0]).toFixed(2)} by ${(b[1][1] - b[1][0]).toFixed(2)})`);
   check((await field(2, 'Z').inputValue()) === '0°', 'and the turn field is back to 0° for the next one');
   await key('ControlOrMeta+z');

@@ -69,6 +69,14 @@ If Kotlin suddenly can't find AndroidX classes (`Unresolved reference 'activity'
 `./gradlew --stop` in `gen/android`, delete `gen/android/{app/build,build,.gradle,buildSrc/build,buildSrc/.gradle}`,
 build again.
 
+### Releases
+
+Every `v*` tag builds a signed arm64 APK (`.github/workflows/android.yml`, called by `release.yml`) and puts
+`SketchCraft_<version>_arm64.apk` on the release. It is signed with the release key, so it installs over an earlier
+APK; the key is the repository secret `ANDROID_KEYSTORE_BASE64` (with `ANDROID_KEYSTORE_PASSWORD`). For a release that
+went out without one, run **Actions › Android APK › Run workflow** with its tag: it builds that tag and adds the APK
+and its checksum to the release.
+
 ### A device
 
 Wireless debugging on the device: **Settings › Developer options › Wireless debugging**, then

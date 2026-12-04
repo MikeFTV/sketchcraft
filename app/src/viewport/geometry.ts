@@ -4,7 +4,11 @@ import { AXES } from "../inference";
 
 export const UP = new THREE.Vector3(0, 0, 1);
 export const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
-export const arr = (v: THREE.Vector3): Vec3 => [r4(v.x), r4(v.y), r4(v.z)];
+/** A length sent to the engine, rounded to a micrometer (r4 rounds to 0.1 mm and loses a typed 0.8 mm). */
+export const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+/** The shortest length a typed or dragged distance may be and still count (meters). The engine welds points closer than 1e-6 m. */
+export const MIN_LEN = 1e-5;
+export const arr = (v: THREE.Vector3): Vec3 => [r6(v.x), r6(v.y), r6(v.z)];
 
 /** The circle through three points: center, radius and plane normal (null when they're in a line). */
 export function circleThrough(a: THREE.Vector3, m: THREE.Vector3, b: THREE.Vector3): { c: THREE.Vector3; r: number; n: THREE.Vector3 } | null {

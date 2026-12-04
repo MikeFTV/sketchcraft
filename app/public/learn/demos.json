@@ -37,7 +37,7 @@
     "topic": "Present",
     "gif": "learn/studio-render.gif",
     "frames": 13,
-    "captured": "2026-11-16"
+    "captured": "2026-12-04"
   },
   "subd-mode": {
     "title": "SubD mode",
@@ -53,7 +53,7 @@
     "topic": "Basics",
     "gif": "learn/first-model.gif",
     "frames": 56,
-    "captured": "2026-11-16"
+    "captured": "2026-12-04"
   },
   "move-corner": {
     "title": "Move a single corner",
@@ -69,7 +69,7 @@
     "topic": "Plugins",
     "gif": "learn/shelves-cut-list.gif",
     "frames": 14,
-    "captured": "2026-11-16"
+    "captured": "2026-12-04"
   },
   "themes-layouts": {
     "title": "Themes and layouts",
@@ -77,7 +77,7 @@
     "topic": "Basics",
     "gif": "learn/themes-layouts.gif",
     "frames": 22,
-    "captured": "2026-11-16"
+    "captured": "2026-12-04"
   },
   "workspaces": {
     "title": "Workspaces",

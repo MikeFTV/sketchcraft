@@ -138,3 +138,34 @@ describe("parseLength on pasted junk", () => {
     close(parseLength("6   1/2 in", "m"), 6.5 * 0.0254);
   });
 });
+
+describe("small lengths (#476)", () => {
+  it("reads a decimal under a millimeter", () => {
+    close(parseLength("0.8mm", "m"), 0.0008);
+    close(parseLength(".8mm", "m"), 0.0008);
+    close(parseLength("-0.8 mm", "m"), -0.0008);
+    close(parseLength("0.8", "mm"), 0.0008);
+    close(parseLength("0.05cm", "m"), 0.0005);
+  });
+  it("reads a decimal comma but keeps comma-separated lists", () => {
+    expect(parseLengths("0,8", "mm")[0]).toBeCloseTo(0.0008, 9);
+    expect(parseLengths("0,8mm", "m")[0]).toBeCloseTo(0.0008, 9);
+    expect(parseLengths("2,5m", "mm")[0]).toBeCloseTo(2.5, 9);
+    expect(parseLengths(",8mm", "m")[0]).toBeCloseTo(0.0008, 9);
+    expect(parseLengths("8,12", "m")).toEqual([8, 12]);
+    expect(parseLengths("8m,12m", "m")).toEqual([8, 12]);
+    expect(parseLengths("1.5,0.8mm", "m")).toHaveLength(2);
+  });
+  it("shows a fraction of a millimeter and keeps whole labels as they were", () => {
+    expect(formatLength(0.0008, "mm")).toBe("0.8 mm");
+    expect(formatLength(0.00125, "mm")).toBe("1.25 mm");
+    expect(formatLength(0.005, "mm")).toBe("5 mm");
+    expect(formatLength(0.5, "mm")).toBe("500 mm");
+    expect(formatLength(0, "mm")).toBe("0 mm");
+    expect(formatLength(0.0008, "cm")).toBe("0.08 cm");
+    expect(formatLength(0.25, "cm")).toBe("25.0 cm");
+    expect(formatLength(0.0008, "m")).toBe("0.0008 m");
+    expect(formatLength(2.5, "m")).toBe("2.50 m");
+    expect(formatLength(0, "m")).toBe("0.00 m");
+  });
+});

@@ -6,6 +6,25 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **A small length you type or drag is no longer thrown away.** Typing `0.8mm` into the Offset tool made nothing, because
+  every tool that takes a length treated anything under 1 mm as no length at all. Offset, Inset, Push/Pull, Wall pull,
+  Rectangle and Circle now accept anything down to 0.01 mm (10 micrometers), and what they send to the engine is kept to a
+  micrometer instead of being rounded to 0.1 mm. The Value box shows such a length as it is (`0.8 mm`, `0.08 cm`,
+  `0.0008 m`); whole values read as before. A decimal comma works in the Value box too (`0,8`, `0,8mm`), as a European
+  keyboard types it; `8,12` is still two lengths. Refs #476.
+- **A line drawn onto a corner that is a hair off closes it.** Points were kept to 0.1 mm, so a corner you snapped to could
+  land a few hundredths of a millimeter away from the one it was meant to join, and the loop could never be closed into a
+  face (Weld then said "those edges branch"). Points are now kept to a micrometer, and the engine's `line` command puts an
+  end that falls within 0.1 mm of an existing point onto that point, so files that already carry such a gap close when you
+  draw a line across it. Refs #476.
+- **Offset: a typed distance goes the side the mouse is on.** Typed before the mouse had moved,
+  `5mm` went inside and `-5mm` outside, the reverse of SketchUp. A typed distance goes the way the preview goes (in or out)
+  and a minus sign turns it round; with no mouse side yet, a plain value goes out and a minus goes in. Refs #476.
+- **Every release has its Android APK again.** The release workflow now builds the arm64 APK, signs it with the release
+  key and attaches it with the other downloads (and its checksum). 0.3.14 and 0.3.15 went out without one (#478); 0.3.15's
+  is added to its release.
+
 ## [0.3.15] - 2026-12-03
 
 Big models: very large models open, draw and edit without freezing. The viewport gets the scene as bytes, an edit
@@ -109,6 +128,26 @@ and the engine's heavy work uses every core.
 - **Android: Save, Save As and exports write where you choose.** The file picker offers every folder the system file
   manager does (it was stuck on Downloads), and the model, images, PDF, OBJ, STL, GLB, DXF and the other exports are
   written there. (#418)
+
+### Security
+- **Hardening for 0.3.15.**
+  - A model whose faces would draw as far more triangles than the scene can hold (a face with many corners and no
+    edges, placed many times in nested components) is refused when it opens, imports or is placed, with a message,
+    instead of using up memory. The lists the engine builds of every placed face and edge have a size budget too.
+  - Faces with thousands of points along straight runs triangulate and export quickly, and many of them in one model
+    stay quick. A face of more than 100,000 corners is refused on open and import.
+  - Pictures over the size limit are removed from components nested at any depth, not just the first two levels.
+  - OBJ import by path is limited to 256 MB, reads a block of lines at a time, and refuses one oversize face line
+    before storing it.
+  - GLB, FBX, OBJ, STL, DAE and the other exports and Live link write to a new, uniquely named temporary file and rename
+    it into place. A link or file left at the old temporary name is ignored, and a link left at the destination is
+    replaced, never written through.
+  - The page checks what the engine sends before using it: the scene's columns must agree, a scene change must have a
+    sensible number of whole, in-range operations, and instanced components must have one transform per copy and a
+    bounded number of copies. Anything that does not add up falls back to fetching the whole scene.
+  - On Android, cleaning up after a save removes only a folder that was staged for it, and at most 16 exports can wait
+    at once. Those commands are now in the Android app only.
+  - A plugin id shown in a "no plugin" message is cut to 40 characters.
 
 ## [0.3.14] - 2026-12-01
 
