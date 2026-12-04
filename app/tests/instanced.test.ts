@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachInstanced, expandInstanced, expansions, instancedBounds, instancedIds, instancedTriangles, restView, type InstancedGroup, type SceneLists } from "../src/instanced";
+import { attachInstanced, checkInstanced, expandInstanced, expansions, instancedBounds, instancedIds, instancedTriangles, restView, type InstancedGroup, type SceneLists } from "../src/instanced";
 import { instancingFor } from "../src/viewport/instancingmode";
 import type { Scene } from "../src/engine";
 
@@ -105,5 +105,14 @@ describe("instanced groups (#33)", () => {
     expect(instancingFor(sc, {}, 4)).toBe(false);
     expect(instancingFor({ ...sc, activeGroup: 3 } as Scene, { hideRest: true }, null)).toBe(false);
     expect(instancingFor({ ...sc, instanced: undefined } as Scene, {}, null)).toBe(false);
+  });
+
+  it("refuses a group whose colours, back colours or pbr do not match its triangles, or are missing", () => {
+    expect(() => checkInstanced([group()])).not.toThrow();
+    for (const name of ["colors", "backColors", "pbr"] as const) {
+      expect(() => checkInstanced([{ ...group(), [name]: new Float32Array(30) }])).toThrow(/colours do not match/);
+      expect(() => checkInstanced([{ ...group(), [name]: new Float32Array(0) }])).toThrow(/colours do not match/);
+      expect(() => checkInstanced([{ ...group(), [name]: undefined } as unknown as InstancedGroup])).toThrow(/cut short/);
+    }
   });
 });

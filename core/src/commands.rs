@@ -344,6 +344,9 @@ pub const MAX_OPEN_BYTES: u64 = 768 << 20;
 /// What an agent's `open` reads: its own model cap (`model::MAX_MODEL_BYTES_UNTRUSTED`, 160 MB) plus the room a file has over
 /// its estimate. A library part or a thumbnail is held to `library::MAX_LIBRARY_BYTES`.
 pub const MAX_OPEN_BYTES_UNTRUSTED: u64 = 256 << 20;
+/// The biggest OBJ file `import_obj` reads by path. The text is held whole and a mesh takes several times its size once
+/// imported, so it is held to the agent's size for everyone (256 MB is some four million triangles).
+pub const MAX_OBJ_BYTES: u64 = 256 << 20;
 
 /// How long copying (copy, duplicate, array) for an agent or a plugin may take before it is stopped and put back.
 pub(crate) const UNTRUSTED_COPY_SECONDS: std::time::Duration = std::time::Duration::from_secs(8);

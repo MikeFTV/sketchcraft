@@ -150,7 +150,7 @@ fn import_obj_by_path_refuses_a_file_over_the_open_limit_without_reading_it() {
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("huge.obj");
     // a sparse file: its length is over the limit, nothing is written
-    std::fs::File::create(&p).unwrap().set_len(sketchcraft::commands::MAX_OPEN_BYTES + 1).unwrap();
+    std::fs::File::create(&p).unwrap().set_len(sketchcraft::commands::MAX_OBJ_BYTES + 1).unwrap();
     let mut e = Engine::new();
     let r = exec(&mut e, json!({"cmd": "import_obj", "path": p.to_str().unwrap()}));
     assert_eq!(r["ok"], false, "{r}");
@@ -214,3 +214,58 @@ fn exports_do_not_write_through_a_link_planted_at_the_temporary_name() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+
+#[test]
+fn many_long_rings_just_under_the_cap_stay_quick() {
+    let (ring, nrm) = long_rectangle(4_990);
+    let t = Instant::now();
+    let mut tris = 0;
+    for _ in 0..190 {
+        tris += geom::triangulate(&ring, &[], nrm).len();
+    }
+    let took = t.elapsed();
+    assert!(tris >= 190 * 4_990, "the points are still edge to edge: {tris}");
+    assert!(took.as_secs_f64() < 10.0, "190 faces took {took:?}");
+}
+
+#[test]
+fn one_face_line_of_endless_corners_is_refused_while_it_is_read() {
+    let mut obj = String::from("v 0 0 0
+v 1 0 0
+v 0 1 0
+f");
+    for i in 0..300_000 {
+        obj.push_str(&format!(" {}", i % 3 + 1));
+    }
+    obj.push('\n');
+    let mut e = Engine::new();
+    let r = exec(&mut e, json!({"cmd": "import_obj", "text": obj}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("corners"), "{r}");
+    assert!(e.model.faces.is_empty() && e.model.instances.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn obj_stl_and_dae_exports_do_not_write_through_a_link_at_the_destination() {
+    let dir = std::env::temp_dir().join(format!("sc-hard15-link-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut e = Engine::new();
+    exec(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [2, 2, 0]}));
+    for (cmd, file, side) in [("export_obj", "m.obj", Some("m.mtl")), ("export_stl", "m.stl", None), ("export_dae", "m.dae", None)] {
+        let victim = dir.join(format!("victim-{file}"));
+        std::fs::write(&victim, "keep me").unwrap();
+        let dest = dir.join(file);
+        std::os::unix::fs::symlink(&victim, &dest).unwrap();
+        if let Some(s) = side {
+            std::os::unix::fs::symlink(dir.join("victim-side"), dir.join(s)).unwrap();
+        }
+        std::fs::write(dir.join("victim-side"), "keep me").unwrap();
+        let r = exec(&mut e, json!({"cmd": cmd, "path": dest.to_str().unwrap()}));
+        assert_eq!(r["ok"], true, "{cmd}: {r}");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me", "{cmd} wrote through the link");
+        assert_eq!(std::fs::read_to_string(dir.join("victim-side")).unwrap(), "keep me", "{cmd} wrote the .mtl through the link");
+        assert!(!std::fs::symlink_metadata(&dest).unwrap().file_type().is_symlink() && std::fs::metadata(&dest).unwrap().len() > 0, "{cmd}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
