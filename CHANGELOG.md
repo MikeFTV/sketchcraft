@@ -6,6 +6,12 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-03
+
+Big models: very large models open, draw and edit without freezing. The viewport gets the scene as bytes, an edit
+sends only what changed, a component placed thousands of times is drawn as instances, heavy meshes can be simplified,
+and the engine's heavy work uses every core.
+
 ### Added
 - **Simplify: cut a heavy mesh's triangles and keep its shape.** **Tools › Simplify…** (and **Simplify…** in the right-click
   menu) takes the picked groups, components or faces, shows how many triangles they have, and keeps the share you choose
@@ -45,6 +51,26 @@ What changed in each SketchCraft release, newest first. The format follows
   desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
 
 ### Changed
+- **The engine uses every core.** Opening and redrawing the scene, OBJ, glTF and STL export, reading an OBJ, softening
+  flat areas, Intersect, Simplify's set-up and solid booleans now split their work across the processor's cores. On an
+  8-core M1, exports run about 2x faster, Intersect up to 2.9x, and a solid union is about 5x faster even on one core
+  (it no longer copies every polygon as it sorts them). The result is the same, to the byte, at any number of
+  threads: the work is cut into fixed pieces and put back together in order. `SKETCHCRAFT_THREADS=N` sets the count
+  (`1` for the old one-at-a-time behaviour). The browser build stays on one thread. Numbers in
+  docs/dev/big-models-benchmark.md, "After #31". (#31)
+- **An edit sends the viewport only what changed.** After a move, a new face or a delete, the engine compares the
+  model with the one the viewport already shows and sends just the changed pieces instead of the whole scene. On a
+  150,000-face model a move now shows in about 1 s instead of 13 s, and on a million-triangle nested model in about
+  10 s instead of 49 s (software graphics; a real GPU is much faster). Changes a delta cannot carry, such as tags,
+  materials or hidden things, still send the whole scene. (#34)
+- **Very large models load faster.** The scene now reaches the viewport as bytes instead of a long JSON text, on the
+  desktop app, the dev bridge and the browser build, so the page reads it with no parsing: half the size, and a
+  150,000-face model draws its first frame in about half the time. (#332)
+- **No freeze on huge nested SketchUp models.** A model whose nested components multiply past what can be drawn (the
+  one in #296 expands to 8 million entities) is refused when it opens, in a few milliseconds, with a message that
+  names the component that multiplies. Engine commands also run off the window's thread, so the window keeps
+  answering during long work. A public benchmark of big models, `tools/bench/big-models.mjs`, measures each stage
+  from opening to the first frame (docs/dev/big-models-benchmark.md). (#296, #35)
 - **A component placed many times is drawn as instances, and far copies are simplified.** A site with 10,000 trees used to
   be sent to the viewport, and drawn, as one big list of triangles; now the tree is sent once with a position for each
   copy, and the viewport draws every copy in one go (GPU instancing). Copies a long way off are drawn as a plain box of
@@ -64,10 +90,9 @@ What changed in each SketchCraft release, newest first. The format follows
   docs/PLUGINS.md. Every future plugin will be a download.
 
 ### Fixed
-- **The AI box no longer says it changed the model when it did not.** After an answer it used to print "changed the model
-  (one Undo)" even when a command had failed. Now it says that only when every command ran and the engine counted a
-  change. If a command failed it says what went wrong: "did not change the model: ..." or, when earlier steps had
-  already been applied, "stopped at an error: ... The steps before it were kept (one Undo takes them back)".
+- **Right-click menus on Windows.** On Windows the context menu opened and closed again in the same instant, because
+  Windows sends its right-click event after the button comes up, which landed on the menu just opened and closed it.
+  The menu now ignores that event for the same click. Thanks to machineabuse for the report. (#459)
 - **No text on a Linux with no fonts.** On a bare Linux (a proot container on a tablet, a minimal Debian) every menu,
   button and label drew blank, because the interface used only system fonts and there were none. Inter, already shipped
   for the Layout paper, is now the last font in every stack, so it is used only when no system font is found and nothing
@@ -1575,7 +1600,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...HEAD
+[0.3.15]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.11...v0.3.12
