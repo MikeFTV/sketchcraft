@@ -7,6 +7,20 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Fixed
+- **A small length you type or drag is no longer thrown away.** Typing `0.8mm` into the Offset tool made nothing, because
+  every tool that takes a length treated anything under 1 mm as no length at all. Offset, Inset, Push/Pull, Wall pull,
+  Rectangle and Circle now accept anything down to 0.01 mm (10 micrometers), and what they send to the engine is kept to a
+  micrometer instead of being rounded to 0.1 mm. The Value box shows such a length as it is (`0.8 mm`, `0.08 cm`,
+  `0.0008 m`); whole values read as before. A decimal comma works in the Value box too (`0,8`, `0,8mm`), as a European
+  keyboard types it; `8,12` is still two lengths. Refs #476.
+- **A line drawn onto a corner that is a hair off closes it.** Points were kept to 0.1 mm, so a corner you snapped to could
+  land a few hundredths of a millimeter away from the one it was meant to join, and the loop could never be closed into a
+  face (Weld then said "those edges branch"). Points are now kept to a micrometer, and the engine's `line` command puts an
+  end that falls within 0.1 mm of an existing point onto that point, so files that already carry such a gap close when you
+  draw a line across it. Refs #476.
+- **Offset: a typed distance goes the side the mouse is on.** Typed before the mouse had moved,
+  `5mm` went inside and `-5mm` outside, the reverse of SketchUp. A typed distance goes the way the preview goes (in or out)
+  and a minus sign turns it round; with no mouse side yet, a plain value goes out and a minus goes in. Refs #476.
 - **Every release has its Android APK again.** The release workflow now builds the arm64 APK, signs it with the release
   key and attaches it with the other downloads (and its checksum). 0.3.14 and 0.3.15 went out without one (#478); 0.3.15's
   is added to its release.
