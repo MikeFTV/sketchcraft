@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Every release has its Android APK again.** The release workflow now builds the arm64 APK, signs it with the release
+  key and attaches it with the other downloads (and its checksum). 0.3.14 and 0.3.15 went out without one (#478); 0.3.15's
+  is added to its release.
+
 ## [0.3.15] - 2026-12-03
 
 Big models: very large models open, draw and edit without freezing. The viewport gets the scene as bytes, an edit
