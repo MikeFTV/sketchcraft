@@ -740,9 +740,13 @@ mod tests {
                         break;
                     }
                 }
+                // stay open until the client hangs up: closing with unread request bytes makes Linux reset the
+                // connection, and the client would see "connection reset" before it reads past the cap
+                let _ = c.read_to_end(&mut Vec::new());
             }
         });
-        assert!(chat(&format!("http://127.0.0.1:{port}"), &json!([])).is_err_and(|e| e.contains("too large")));
+        let r = chat(&format!("http://127.0.0.1:{port}"), &json!([]));
+        assert!(r.as_ref().is_err_and(|e| e.contains("too large")), "{r:?}");
     }
 
     #[test]
