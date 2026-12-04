@@ -23,6 +23,7 @@ impl Engine {
                 };
                 crate::plugins::install(&bytes, name.as_deref(), &crate::plugins::InstallOpts { preview, replace })?
             }
+            Command::PluginSample { id, name } => crate::plugins::sample(&id, &name)?,
             Command::RemovePlugin { id } => crate::plugins::remove(&id)?,
             Command::SaveText { path, text } => {
                 crate::safety::write_atomic(&path, text.as_bytes())?;

@@ -1,0 +1,1 @@
+{"name": "07_v6c_qwen3_4b", "base": "Qwen/Qwen3-4B-Instruct-2507", "train": "data/v6/train.chat.jsonl", "dev_chat": "data/v6/dev.chat.jsonl", "dev_json": "data/v6/dev.jsonl", "epochs": 2, "bs": 1, "ga": 16, "lr": 0.0001, "r": 64, "eval_steps": 1500, "score_n": 400, "gc": true, "sets": ["core", "new", "v5", "plans", "v6"]}

@@ -29,9 +29,9 @@ describe("brush size", () => {
   });
 
   it("measures the scene once", () => {
-    const s = { positions: [0, 0, 0, 3, 4, 0, 0, 0, 12] };
+    const s = { positions: new Float32Array([0, 0, 0, 3, 4, 0, 0, 0, 12]) };
     expect(sceneDiagonal(s)).toBeCloseTo(Math.hypot(3, 4, 12));
-    expect(sceneDiagonal({ positions: [] })).toBe(0);
+    expect(sceneDiagonal({ positions: new Float32Array() })).toBe(0);
   });
 });
 

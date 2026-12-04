@@ -5,7 +5,14 @@
 Plugins add commands to SketchCraft. Find them in **File › Plugins ▸** or by
 name in **Shift+S**.
 
-## Built in
+Two plugins come with the app (Cut list and Map region). The rest are free
+downloads: **File › Plugins ▸ Get more plugins…** opens
+[trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser;
+download one, then **Manage plugins… › Install from file…**. Trace a GIF, Shelf unit
+and Stud wall are downloads, described below. A downloaded plugin may come with a
+sample file of its own (Trace a GIF has a dancing bird).
+
+## The plugins
 
 - **Cut list:** select the boards (each its own group or component), or select
   nothing for the whole model. It lists every part to cut, grouped by size and
@@ -14,9 +21,9 @@ name in **Shift+S**.
   board line has its board feet, with a total. Copy the table or save it as CSV.
   The **Cut plan…** button on its result (also **Tools › Cut plan…**) goes on from
   there: see [Cut plan](#cut-plan).
-- **Shelf unit:** a bookcase from a few sizes, every board its own group, ready
+- **Shelf unit** (a download): a bookcase from a few sizes, every board its own group, ready
   for the cut list.
-- **Stud wall:** click where a wall starts and ends; plates and studs at your
+- **Stud wall** (a download): click where a wall starts and ends; plates and studs at your
   spacing, every board its own group, ready for the cut list.
 - **Map region:** a real place from OpenStreetMap. Drag the map so the square
   sits over the place you want (or paste a latitude and longitude from any map
@@ -27,7 +34,7 @@ name in **Shift+S**.
   lined up with its map. It downloads from overpass-api.de only, and you can turn
   that off in **Manage plugins…**. Map data © OpenStreetMap contributors (ODbL):
   the model gets a note saying so, and work you share from it should too.
-- **Trace a GIF:** pick an animated GIF (up to 120 frames) and trace it frame by
+- **Trace a GIF** (a download): pick an animated GIF (up to 120 frames) and trace it frame by
   frame, the way animators rotoscope. Each frame becomes a see-through, locked board
   (the same as **Add reference image**) that keeps its delay, and a **flipbook bar**
   appears over the model: **◀ ▶** step between frames (and open that frame's own

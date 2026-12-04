@@ -5,6 +5,7 @@
 //! all drive exactly the same thing.
 
 pub mod anchors;
+pub mod bigfix;
 pub mod clock;
 pub mod par;
 pub mod text;
@@ -60,6 +61,8 @@ pub mod matchphoto;
 pub mod model;
 pub mod nesting;
 pub mod openings;
+pub mod decimate;
+pub mod shapecheck;
 pub mod fix;
 pub mod flatten;
 pub mod makefaces;
@@ -67,6 +70,7 @@ pub mod curves;
 pub mod print;
 pub mod threemf;
 pub mod floorplan;
+pub mod checker;
 pub mod photomodel;
 pub mod photoproject;
 pub mod projection;

@@ -394,7 +394,7 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
                 }
             }
             let outer = rings.remove(0);
-            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, map: None, tex: None, layer: 0 });
+            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, back: 0, map: None, tex: None, layer: 0 });
         }
     }
     // soft flags for the faces' edges, and loose lines

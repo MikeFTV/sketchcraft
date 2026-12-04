@@ -1,0 +1,15 @@
+// v6 command table: woodworking (parts layout, the cut plan and stock, joinery cuts, component flags). Same shape as lib/spec.mjs.
+// Facts verified in the engine: a dado/rabbet/tenon REPLACES both boards with new groups (new ids, same names), so a name from the
+// state is only good for ONE joint command; the SECOND board is the one that stands on / meets the FIRST (the first is cut).
+export const COMMANDS = [
+  ["parts_layout", { ids: "ids?", gap: "n?" }, "READ-ONLY: where each part (group or component) would lie if the model were taken apart and laid flat: biggest face down, length along x, longest first, `gap` m apart (default 4% of the longest part); replies each part's size, position and the overall bounds. Nothing moves"],
+  ["lay_out_parts", { on: "b", ids: "ids?", gap: "n?" }, "show the parts laid out flat to look at (on:true) or the model as it is (on:false); nothing moves and it is not an undo step. While laid out every change is refused, so switch it off before editing"],
+  ["cut_stock", { kerf: "n?", trim: "n?", sheet: "v2?", board_lengths: "ns?", lengths_by_size: "o?", currency: "s?", materials: "o?", reset: "b?" }, "set what the cut plan buys (saved with the model): saw `kerf` and edge `trim` in m, `sheet` [length, width] in m (a 4x8 ft sheet is [2.44, 1.22]), `board_lengths` in m, lengths_by_size {\"2x4\":[2.4,3.6]}, `currency` symbol or code, `materials` {name:{sheet_price, board_price, board_foot_price, grain, sheet, board_lengths}} (a material given as null is removed), reset:true puts the defaults back"],
+  ["cut_plan", { ids: "ids?", kerf: "n?", trim: "n?" }, "READ-ONLY: pack the parts (or `ids`) onto sheets and boards by the model's stock: how many sheets and boards, where each part sits, waste %, cost. kerf and trim may be tried here without saving"],
+  ["dado", { ids: "ids", depth: "n?", width: "n?", clearance: "n?" }, "cut a groove across the FIRST board where the SECOND stands on it, as wide as the second is thick (width) and a third of the first deep (depth), in m; clearance adds width. Both boards get new ids afterwards"],
+  ["rabbet", { ids: "ids", depth: "n?", width: "n?", clearance: "n?" }, "cut a step along the nearest edge of the FIRST board where the SECOND stands on it; depth default half the board, width from the edge default to the second's far side, in m. Both boards get new ids afterwards"],
+  ["tenon", { ids: "ids", length: "n?", thickness: "n?", shoulder: "n?", clearance: "n?" }, "make a tenon on the end of the SECOND board and the matching mortise in the FIRST where they touch (the second's end must meet the first's face squarely); length, thickness, shoulder (in from each edge of the width) and clearance in m. Both boards get new ids afterwards"],
+  ["component_cuts", { id: "id", cuts: "b" }, "whether a component cuts an opening in the face it is placed on (doors, windows) or not"],
+  ["component_face_me", { id: "id", on: "b" }, "whether a component always turns to face the camera (flat cut-out figures like trees and people)"],
+];
+export const READONLY = ["parts_layout", "cut_plan"];

@@ -5,6 +5,7 @@ declare module "node:fs" {
     readFileSync(p: string, enc: "utf8"): string;
     readdirSync(p: string, o: { withFileTypes: true }): { name: string; isDirectory(): boolean }[];
     existsSync(p: string): boolean;
+    statSync(p: string): { size: number };
   };
   export default fs;
 }

@@ -50,15 +50,39 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
     let mut objects: Vec<(String, Vec<(Vec<u32>, Option<String>)>)> = Vec::new();
     let mut material: Option<String> = None;
     let mut skipped = 0;
-    for line in text.lines() {
-        crate::deadline::poll();
+    // The numbers of the vertex and face lines are read in chunks on every core (a big OBJ is mostly these); what they
+    // mean (negative face numbers count back from the vertices so far, objects, materials) is worked out below, in file order (#31).
+    enum Num {
+        V(Option<[f64; 3]>),
+        F(Vec<i64>),
+        Other,
+    }
+    // read in blocks of lines, so the numbers waiting for the in-order pass are a block's worth, not the whole file's
+    const BLOCK: usize = 100_000;
+    let mut all_lines = text.lines();
+    loop {
+    let lines: Vec<&str> = all_lines.by_ref().take(BLOCK).collect();
+    if lines.is_empty() {
+        break;
+    }
+    let nums: Vec<Num> = crate::par::map(&lines, 4096, |line| {
         let mut it = line.split_whitespace();
         match it.next() {
             Some("v") => {
                 let c: Vec<f64> = it.take(3).filter_map(|x| x.parse().ok()).collect();
-                if c.len() < 3 {
-                    bail!("bad vertex line: {line}");
-                }
+                Num::V((c.len() >= 3).then(|| [c[0], c[1], c[2]]))
+            }
+            // a face of more corners than the program works with is refused below; the line is not read past that
+            Some("f") => Num::F(it.filter_map(|t| t.split('/').next()?.parse::<i64>().ok()).take(crate::model::MAX_FACE_CORNERS + 1).collect()),
+            _ => Num::Other,
+        }
+    });
+    for (line, num) in lines.iter().zip(nums) {
+        crate::deadline::poll();
+        let mut it = line.split_whitespace();
+        match it.next() {
+            Some("v") => {
+                let Num::V(Some(c)) = num else { bail!("bad vertex line: {line}") };
                 let p = if y_up { DVec3::new(c[0], -c[2], c[1]) } else { DVec3::new(c[0], c[1], c[2]) };
                 verts.push(p * scale);
             }
@@ -81,8 +105,12 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
             Some("usemtl") => material = Some(it.collect::<Vec<_>>().join(" ")),
             Some("f") => {
                 let n = verts.len() as i64;
-                let idx: Vec<u32> = it
-                    .filter_map(|t| t.split('/').next()?.parse::<i64>().ok())
+                let Num::F(raw) = num else { continue };
+                if raw.len() > crate::model::MAX_FACE_CORNERS {
+                    bail!("a face in this OBJ file has more than {} corners, and SketchCraft works with faces of up to that many: split it into smaller faces in the program that made it, so it was not imported", crate::model::MAX_FACE_CORNERS);
+                }
+                let idx: Vec<u32> = raw
+                    .into_iter()
                     .map(|i| if i < 0 { n + i } else { i - 1 })
                     .filter(|&i| i >= 0 && i < n)
                     .map(|i| i as u32)
@@ -98,6 +126,7 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
             }
             _ => {}
         }
+    }
     }
     objects.retain(|(_, f)| !f.is_empty());
     if objects.is_empty() {

@@ -17,7 +17,13 @@ use serde_json::Value;
 use std::sync::Mutex;
 use tauri::Manager;
 
+// the AI box's commands are in builds made with the `ai-box` feature only (the box is not shipping); the rest of the
+// module is what its tests run
+#[cfg_attr(not(feature = "ai-box"), allow(dead_code))]
 mod ai;
+// Android's save-to-a-chosen-document commands; desktop carries none of it (tests still run on what is shared)
+#[cfg(any(mobile, test))]
+mod export_uri;
 #[cfg(desktop)]
 mod handoff;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -92,7 +98,7 @@ fn guarded<T>(f: impl FnOnce() -> T, fallback: impl FnOnce(String) -> T) -> T {
 /// `source` is "plugin" for commands that plugin code asked for (JavaScript or
 /// SketchUp Ruby): those run under the plugin allowlist in `sketchcraft::policy`
 /// (modeling only: no files, programs, network or plugin management).
-#[tauri::command]
+#[tauri::command(async)]
 fn exec(state: tauri::State<App>, cmd: Value, source: Option<String>, plugin: Option<String>) -> Value {
     let caller = if source.as_deref() == Some("plugin") { sketchcraft::policy::Caller::Plugin } else { sketchcraft::policy::Caller::Ui };
     let mut live = engine(&state);
@@ -100,13 +106,15 @@ fn exec(state: tauri::State<App>, cmd: Value, source: Option<String>, plugin: Op
 }
 
 /// SketchCraft AI box: what the model is told about the model (and the group names it may use as @name).
-#[tauri::command]
+#[cfg(feature = "ai-box")]
+#[tauri::command(async)]
 fn ai_state(state: tauri::State<App>) -> String {
     let mut live = engine(&state);
     guarded(|| ai::state(&mut live), |_| "empty model".into())
 }
 
 /// SketchCraft AI box: ask the local model server (loopback only). Runs off the UI thread; takes no engine lock.
+#[cfg(feature = "ai-box")]
 #[tauri::command]
 async fn ai_chat(messages: Value, url: Option<String>) -> Result<Value, String> {
     let u = ai::endpoint(url.as_deref());
@@ -117,7 +125,8 @@ async fn ai_chat(messages: Value, url: Option<String>) -> Result<Value, String> 
 }
 
 /// SketchCraft AI box: run the model's answer as an untrusted agent (policy allowlist), one undo step.
-#[tauri::command]
+#[cfg(feature = "ai-box")]
+#[tauri::command(async)]
 fn ai_apply(state: tauri::State<App>, commands: Value) -> Value {
     let mut live = engine(&state);
     guarded(|| ai::apply(&mut live, &commands), |msg| serde_json::json!({"ok": false, "error": format!("SketchCraft hit a bug running that ({msg}). Undo if anything looks wrong."), "rows": []}))
@@ -126,7 +135,8 @@ fn ai_apply(state: tauri::State<App>, commands: Value) -> Value {
 /// SketchCraft AI box debugger: append one turn (request, what the model was told, its raw answer, what ran, every
 /// result and error, timing) as a JSON line to `AI debug/<date>.jsonl` beside the model. Local only; nothing is sent.
 /// Only the hidden labs AI box calls this; the log is capped (size per day, number of days).
-#[tauri::command]
+#[cfg(feature = "ai-box")]
+#[tauri::command(async)]
 fn ai_log(state: tauri::State<App>, entry: Value) -> Result<String, String> {
     let doc = engine(&state).doc.clone();
     let dir = doc.parent().map(|d| d.join("AI debug")).unwrap_or_else(|| std::path::PathBuf::from("AI debug"));
@@ -139,13 +149,21 @@ fn ai_log(state: tauri::State<App>, entry: Value) -> Result<String, String> {
     ai::append_log(&dir, day, &line, ai::LOG_MAX_FILE_BYTES, ai::LOG_KEEP_FILES).map(|p| p.display().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn scene(state: tauri::State<App>) -> Value {
     let live = engine(&state);
     guarded(|| live.scene(), |_| serde_json::json!({"ok": false}))
 }
 
-#[tauri::command]
+/// The scene for the viewport as bytes (arrives in the page as an ArrayBuffer): the big arrays as binary numbers
+/// instead of JSON text, which is much faster to build, send and read (#332). `scene` above stays for the JSON.
+#[tauri::command(async)]
+fn scene_bin(state: tauri::State<App>, since: Option<u64>) -> tauri::ipc::Response {
+    let live = engine(&state);
+    tauri::ipc::Response::new(guarded(|| live.scene_binary_since(since), |_| sketchcraft::scene::Bulk::default().encode(serde_json::json!({"ok": false}))))
+}
+
+#[tauri::command(async)]
 fn sync(state: tauri::State<App>) -> bool {
     let mut live = engine(&state);
     guarded(|| live.sync(), |_| false)
@@ -182,6 +200,7 @@ fn link_url(which: &str) -> Option<&'static str> {
         "license" => "https://github.com/jasonsutter87/sketchcraft/blob/main/LICENSE",
         "changelog" => "https://github.com/jasonsutter87/sketchcraft/blob/main/CHANGELOG.md",
         "issues" => "https://github.com/jasonsutter87/sketchcraft/issues",
+        "plugins" => "https://trysketchcraft.com/plugins/",
         "texturecraft" => texturecraft::RELEASES,
         _ => return None,
     })
@@ -265,7 +284,7 @@ fn last_hash_path(ora: &std::path::Path) -> std::path::PathBuf {
 /// Open a material's picture in PhotoCraft: `texture` is its data: URL, `guide` the UV layout drawn at the same size.
 /// The `.ora` from last time is reopened while the material still has the picture that came back from it (so its
 /// PhotoCraft layers are kept); otherwise it's written fresh, the old one kept as `.ora.bak`.
-#[tauri::command]
+#[tauri::command(async)]
 fn photocraft_open(state: tauri::State<App>, material: String, texture: String, guide: Option<String>) -> Result<Value, String> {
     let ora = photocraft::ora_path(&textures_dir(&state), &material);
     let tex = photocraft::decode_data_url(&texture)?;
@@ -295,7 +314,7 @@ fn photocraft_open(state: tauri::State<App>, material: String, texture: String, 
 
 /// Has the material's `.ora` been saved since `since` (ms)? Then its picture, flattened without the UV guide, as a
 /// PNG data: URL. `psd`: PhotoCraft saved a PSD beside it instead (the document holds something OpenRaster can't).
-#[tauri::command]
+#[tauri::command(async)]
 fn photocraft_poll(state: tauri::State<App>, material: String, since: u64) -> Result<Value, String> {
     use base64::Engine as _;
     let ora = photocraft::ora_path(&textures_dir(&state), &material);
@@ -318,7 +337,7 @@ fn texturecraft_status() -> bool {
 
 /// The folder `Textures/<name>` beside the model, made if needed, and the GLB path to write the selection to. The page
 /// then runs `export_glb` to that path and calls `texturecraft_open`. `name` is cleaned to letters, digits, `-` and `_`.
-#[tauri::command]
+#[tauri::command(async)]
 fn texturecraft_prepare(state: tauri::State<App>, name: String) -> Result<Value, String> {
     if !cfg!(desktop) {
         return Err("Painting in TextureCraft works on a computer".into());
@@ -331,7 +350,7 @@ fn texturecraft_prepare(state: tauri::State<App>, name: String) -> Result<Value,
 /// Start TextureCraft on the object's folder: its saved `.tcraft` project when there is one (layers kept), else the GLB
 /// just written. Returns `since`, the time (ms) after which an export counts as new. Errors with `texturecraft-missing`
 /// when TextureCraft isn't installed.
-#[tauri::command]
+#[tauri::command(async)]
 fn texturecraft_open(state: tauri::State<App>, name: String) -> Result<Value, String> {
     #[cfg(mobile)]
     {
@@ -359,7 +378,7 @@ fn texturecraft_open(state: tauri::State<App>, name: String) -> Result<Value, St
 
 /// Has TextureCraft exported textures for `material` into the object's folder since `since` (ms)? Then the base
 /// colour as a `data:` URL, the mean roughness and metallic, and the normal map's file name (kept in the folder).
-#[tauri::command]
+#[tauri::command(async)]
 fn texturecraft_poll(state: tauri::State<App>, name: String, material: String, since: u64) -> Result<Value, String> {
     let dir = texturecraft::object_dir(&textures_dir(&state), &name);
     match texturecraft::read_export(&dir, &material, since)? {
@@ -443,6 +462,10 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init());
+    // Android: writing into a document the system file picker chose goes through the fs plugin's content resolver, driven
+    // from export_uri.rs only; no capability gives the page any fs permission (#418)
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init());
     // signed self-updates from GitHub Releases (see app/src/updater.tsx), computers only: phones update
     // through their store or a new APK
     // (and only newer than this copy, from the matching release: see release_files_ok)
@@ -451,6 +474,14 @@ pub fn run() {
     builder
         .manage(OpenQueue::default())
         .setup(move |app| {
+            // Android saves into a document the system picker chose through files staged here
+            #[cfg(mobile)]
+            app.manage(export_uri::Staged::default());
+            // exports an earlier run staged and never delivered
+            #[cfg(mobile)]
+            if let Ok(cache) = app.path().app_cache_dir() {
+                export_uri::sweep(&cache);
+            }
             // Windows and Linux hand the double-clicked file over as an argument (macOS sends an Opened event, below)
             #[cfg(desktop)]
             if let Some(p) = model_arg(std::env::args()) {
@@ -486,7 +517,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, ai_state, ai_chat, ai_apply, ai_log, take_open_file, handoff_close, scene, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(feature = "ai-box")] ai_state, #[cfg(feature = "ai-box")] ai_chat, #[cfg(feature = "ai-box")] ai_apply, #[cfg(feature = "ai-box")] ai_log, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {

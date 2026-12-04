@@ -7,7 +7,7 @@ function jitter(i: number): number {
 }
 
 /** Edge segments, lengthened past their ends and/or doubled and wobbled. */
-export function styledEdges(seg: number[], size: number, extend: boolean, sketchy: boolean): number[] {
+export function styledEdges(seg: ArrayLike<number>, size: number, extend: boolean, sketchy: boolean): number[] {
   const out: number[] = [];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), side = new THREE.Vector3();
   const ext = extend ? size * 0.012 : 0;
@@ -42,7 +42,7 @@ export function styledEdges(seg: number[], size: number, extend: boolean, sketch
 }
 
 /** Normals averaged at every shared corner (for the profile outline). */
-export function averagedNormals(pos: number[]): Float32Array {
+export function averagedNormals(pos: ArrayLike<number>): Float32Array {
   const acc = new Map<string, THREE.Vector3>();
   const key = (i: number) => `${Math.round(pos[i] * 1e4)},${Math.round(pos[i + 1] * 1e4)},${Math.round(pos[i + 2] * 1e4)}`;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
@@ -73,7 +73,7 @@ export function averagedNormals(pos: number[]): Float32Array {
  * triangles meet at under 35 degrees share an averaged normal (smooth
  * ground, cylinders), sharper corners keep the triangle's own (crisp boxes).
  */
-export function smoothNormals(pos: number[]): Float32Array {
+export function smoothNormals(pos: ArrayLike<number>): Float32Array {
   const n = pos.length / 9;
   const face = new Float32Array(n * 3);
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();

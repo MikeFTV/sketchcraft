@@ -46,6 +46,7 @@ impl Engine {
             Command::OpeningEdit { instance, width, height, sill } => m.keep_closed(|m| m.edit_opening(instance, width, height, sill))?,
             Command::Rebuild { group, set, force } => m.keep_closed(|m| m.rebuild_part(group, &set, force))?,
             Command::RoomInfo { name } => m.room_info(&name)?,
+            Command::Check { group, tolerance } => m.check(group, tolerance)?,
             Command::FloorplanBuild { plan } => {
                 let plan = crate::floorplan::parse(&Value::Object(plan))?;
                 m.floorplan_build(&plan)?

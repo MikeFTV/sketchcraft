@@ -577,6 +577,47 @@ pub fn write_output(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io:
     std::io::Write::write_all(&mut f, bytes.as_ref())
 }
 
+/// Write `bytes` beside `path` under a temporary name, then rename it over `path`, so a program watching the
+/// file (a renderer's model update) never reads half of it. The temporary file is removed if the write fails.
+///
+/// The temporary file is always a new one, under a name nothing could have been put at beforehand: it is created
+/// exclusively (an existing file or link of that name is never opened, let alone written through) and, where the
+/// system has it, without following a link.
+pub fn write_output_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::io::Write;
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let path = path.as_ref();
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "out".into());
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    let mut attempt = 0;
+    let (tmp, mut f) = loop {
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let unique = nanos.rotate_left(17) ^ ((&COUNTER as *const _ as usize as u64) << 20) ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let tmp = path.with_file_name(format!(".{name}.{unique:016x}.writing"));
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.custom_flags(libc::O_NOFOLLOW);
+        }
+        match o.open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 8 => attempt += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    if let Err(e) = f.write_all(bytes.as_ref()).and_then(|()| f.flush()) {
+        drop(f);
+        std::fs::remove_file(&tmp).ok();
+        return Err(e);
+    }
+    drop(f);
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        std::fs::remove_file(&tmp).ok();
+    })
+}
+
 #[cfg(unix)]
 fn libc_eloop() -> i32 {
     libc::ELOOP

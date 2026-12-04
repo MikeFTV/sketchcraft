@@ -175,7 +175,7 @@ const holding = async (mods, fn) => {
 
 /** the toolbar button for a tool (by its name), through "+N more" if it does not fit */
 const tool = async (id) => {
-  const name = id === 'plugin:framing' ? 'Stud wall (plugin)' : INFO[id].name;
+  const name = id === 'plugin:stud-wall' ? 'Stud wall (plugin)' : INFO[id].name;
   // the label, or the label with a note after it ("Push / Pull (Option with several faces picked: ...)")
   const btn = p.locator([`="${name}"`, `^="${name} ("`, `^="${name}:"`].map((m) => `nav.toolbar button[aria-label${m}]`).join(", "));
   if (!(await btn.count())) {
@@ -1268,7 +1268,7 @@ await scenario('place', ['place'], async () => {
 });
 
 await scenario('plugin', ['plugin'], async () => {
-  // a plugin that is not built in (installed in the Plugins folder, as a person would), to compare its form with the built-in one
+  // a plugin that is not built in (installed in the Plugins folder, as a person would),
   const dir = path.join(path.dirname(process.env.SKETCHCRAFT_DOC), 'Plugins', 'thirdparty'); // the Plugins folder sits beside the model file
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
@@ -1281,18 +1281,20 @@ await scenario('plugin', ['plugin'], async () => {
       commands: [{ id: 'ask', label: 'Third party form', icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#6b6f7d" stroke-width="1.6"><circle cx="12" cy="12" r="8"/></svg>' }],
     }),
   );
+  // Stud wall is a download too (core/plugins/framing), put where an install leaves it
+  fs.cpSync(path.join(ROOT, 'core/plugins/framing'), path.join(path.dirname(dir), 'stud-wall'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'main.js'), 'sketchcraft.command("ask", async (ctx) => { await ctx.ask({ title: "Third party form", ok: "Go third", fields: [{ id: "n", label: "Count", type: "number", value: 1 }] }); });\n');
   await fresh();
   const btn = p.locator('nav.toolbar button[aria-label="Stud wall (plugin)"]');
   await btn.waitFor({ timeout: 6000 }).catch(() => {});
-  check((await btn.count()) === 1, 'the Framing plugin puts its Stud wall tool on the tool bar');
+  check((await btn.count()) === 1, 'the Stud wall plugin (a download) puts its Stud wall tool on the tool bar');
   await btn.click();
   const draw = p.getByRole('button', { name: 'Draw walls' });
   await draw.waitFor({ timeout: 5000 }).catch(() => {});
   check(await draw.isVisible().catch(() => false), 'it asks for the wall sizes (a form from the plugin, marked as one)');
-  // a built-in plugin's form is the app's own: the heading says whose it is, and there is no warning banner
-  check(/built-in plugin/i.test(await p.locator('.plugin-form .sheet-head').innerText().catch(() => '')), 'and the form says whose it is (a built-in plugin)');
-  check((await p.locator('.plugin-form .plugin-banner').count()) === 0, "a built-in plugin's form carries no warning banner");
+  // a downloaded plugin's form says it is a plugin's, with the warning banner (only Cut list and Map region are the app's own)
+  check(!/built-in plugin/i.test(await p.locator('.plugin-form .sheet-head').innerText().catch(() => 'built-in plugin')), 'and the form does not call it built in');
+  check((await p.locator('.plugin-form .plugin-banner').count()) === 1, "a downloaded plugin's form carries the warning banner");
   await draw.click();
   await wait(500);
   await click([0, 0, 0]);
@@ -1305,7 +1307,7 @@ await scenario('plugin', ['plugin'], async () => {
   // 4 m at 0.4064 m: a bottom plate, a double top plate and eleven studs
   check(s.groups.length >= 12, `two clicks build a stud wall: plates and studs, every board its own group (${s.groups.length} groups)`);
   await key('Escape');
-  // ...while a plugin that is not built in still gets the warning banner on its form
+  // ...and so does any other plugin that is not built in
   const other = p.locator('nav.toolbar button[aria-label="Third party form (plugin)"]');
   await other.waitFor({ timeout: 6000 }).catch(() => {});
   if ((await other.count()) === 1) {

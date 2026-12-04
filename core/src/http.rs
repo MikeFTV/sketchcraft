@@ -182,6 +182,8 @@ pub fn serve_with(mut live: Live, opts: Options) -> anyhow::Result<()> {
         let caller = if query.split('&').any(|q| q == "as=plugin") { Caller::Plugin } else { Caller::Ui };
         // the plugin the page is running this for (the page names it; the plugin itself can't)
         let from: Option<String> = query.split('&').find_map(|q| q.strip_prefix("plugin=")).map(percent_decode);
+        // the scene for the viewport as binary numbers (`scene::Bulk::encode`), not one big JSON text (#332)
+        let mut binary: Option<Vec<u8>> = None;
         let body: Value = match (req.method(), path) {
             (Method::Options, _) => json!({}),
             (Method::Post, "/exec") => {
@@ -199,11 +201,20 @@ pub fn serve_with(mut live: Live, opts: Options) -> anyhow::Result<()> {
             }
             // reads are guarded like commands: a bug on a damaged model answers with an error, not a dead bridge
             (Method::Get, "/scene") => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| live.scene())).unwrap_or_else(|_| json!({"ok": false, "error": "SketchCraft couldn't draw this model."})),
+            (Method::Get, "/scene.bin") => {
+                let since: Option<u64> = query.split('&').find_map(|q| q.strip_prefix("since=")).and_then(|v| v.parse().ok());
+                binary = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| live.scene_binary_since(since))).unwrap_or_else(|_| crate::scene::Bulk::default().encode(json!({"ok": false, "error": "SketchCraft couldn't draw this model."}))));
+                Value::Null
+            }
             (Method::Get, "/sync") => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| live.sync())).map(|b| json!(b)).unwrap_or_else(|_| json!(false)),
             _ => json!({"ok": false, "error": "not found"}),
         };
-        let resp = Response::from_string(body.to_string())
-            .with_header("Content-Type: application/json".parse::<Header>().unwrap())
+        let (data, content_type) = match binary {
+            Some(b) => (b, "application/octet-stream"),
+            None => (body.to_string().into_bytes(), "application/json"),
+        };
+        let resp = Response::from_data(data)
+            .with_header(format!("Content-Type: {content_type}").parse::<Header>().unwrap())
             .with_header(format!("Access-Control-Allow-Origin: {}", allow_origin(&access, origin.as_deref())).parse::<Header>().unwrap())
             .with_header("Vary: Origin".parse::<Header>().unwrap())
             .with_header(format!("Access-Control-Allow-Headers: content-type, {TOKEN_HEADER}").parse::<Header>().unwrap())

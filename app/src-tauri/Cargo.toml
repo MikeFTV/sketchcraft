@@ -1,6 +1,6 @@
 [package]
 name = "sketchcraft-app"
-version = "0.3.14"
+version = "0.3.15"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/jasonsutter87/sketchcraft"
@@ -10,6 +10,11 @@ description = "SketchCraft desktop app"
 [lib]
 name = "sketchcraft_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# The SketchCraft AI box's commands (ai_state, ai_chat, ai_apply, ai_log). Off by default: the box is not shipping, so a
+# release build does not answer them. Local test builds turn it on with `--features ai-box`.
+ai-box = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -27,6 +32,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
+
+# Android: the fs plugin can open a content:// document the person picked in Save (#418); used from src/export_uri.rs only
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-fs = "2"
 
 # self-update is for computers; a phone gets a new APK or store update
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

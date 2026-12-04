@@ -315,6 +315,17 @@ pub enum Annotation {
         offset: DVec3,
         #[serde(default, skip_serializing_if = "both_free")]
         anchors: Box<[Option<crate::drafting::Anchor>; 2]>,
+        /// The dimension's plane, as its normal (#445): the offset lies in the plane through `a` and `b` with this
+        /// normal. A face's normal makes a dimension that lies in that face. None (every file before this) keeps
+        /// whatever direction `offset` already has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plane: Option<DVec3>,
+        /// How far the extension lines stop short of the measured points, in metres (None: the default).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gap: Option<f64>,
+        /// How far the extension lines run past the dimension line, in metres (None: the default).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        over: Option<f64>,
     },
     Text { id: Id, at: DVec3, text: String, #[serde(default)] leader: Option<DVec3> },
     /// A door's swing on plan: the leaf turns about `hinge` from closed
@@ -329,7 +340,12 @@ fn both_free(a: &[Option<crate::drafting::Anchor>; 2]) -> bool {
 impl Annotation {
     /// A dimension between two fixed points (no anchors).
     pub fn dimension(id: Id, a: DVec3, b: DVec3, offset: DVec3) -> Annotation {
-        Annotation::Dimension { id, a, b, offset, anchors: Box::new([None, None]) }
+        Annotation::Dimension { id, a, b, offset, anchors: Box::new([None, None]), plane: None, gap: None, over: None }
+    }
+
+    /// Does this dimension carry a plane or its own extension-line lengths (#445)? Older builds would drop them.
+    pub fn has_dim_style(&self) -> bool {
+        matches!(self, Annotation::Dimension { plane, gap, over, .. } if plane.is_some() || gap.is_some() || over.is_some())
     }
 
     /// Is this a dimension with at least one end attached to geometry?
@@ -3280,6 +3296,8 @@ pub fn sane3(v: DVec3) -> bool {
 /// models are far below it (a 360,000-line site plan is under 1 million).
 pub const MAX_GROWTH: usize = 500_000;
 pub const MAX_ENTITIES: usize = 2_000_000;
+/// The most corners one face (its outer ring and holes) may have in a model that is opened or imported.
+pub const MAX_FACE_CORNERS: usize = 100_000;
 /// The most bulk data (textures, photos on views, scan points) a model may hold, and the most one command may add:
 /// the person's (imports of photos or scans) and an agent's or a plugin's. The geometry limits above don't see these,
 /// and every one of them is rewritten on each save, read by each program and copied into each backup.
@@ -3337,6 +3355,9 @@ impl Model {
         if !self.vertices.values().all(|v| sane3(v.p)) {
             return bad("a point");
         }
+        if let Some((id, n)) = self.faces.iter().map(|(id, f)| (*id, f.outer.len() + f.holes.iter().map(Vec::len).sum::<usize>())).find(|&(_, n)| n > MAX_FACE_CORNERS) {
+            bail!("face {id} has {n} corners, and SketchCraft works with faces of up to {MAX_FACE_CORNERS}: split it into smaller faces in the program that made it, so it was not done");
+        }
         if let Some(id) = self.faces.iter().find(|(_, f)| !f.data_sane()).map(|(id, _)| *id) {
             return bad(&format!("the texture coordinates or vertex colours of face {id}"));
         }
@@ -3345,7 +3366,7 @@ impl Model {
         }
         for a in &self.annotations {
             let ok = match a {
-                Annotation::Dimension { a, b, offset, .. } => sane3(*a) && sane3(*b) && sane3(*offset),
+                Annotation::Dimension { a, b, offset, plane, gap, over, .. } => sane3(*a) && sane3(*b) && sane3(*offset) && plane.map_or(true, sane3) && [gap, over].iter().all(|v| v.map_or(true, |x| x.is_finite() && (0.0..=1e4).contains(&x))),
                 Annotation::Text { at, leader, .. } => sane3(*at) && leader.is_none_or(sane3),
                 Annotation::Swing { hinge, from, to, .. } => sane3(*hinge) && sane3(*from) && sane3(*to),
             };
@@ -3473,6 +3494,18 @@ impl Model {
     }
 
     fn drop_oversize_pictures(&mut self) -> Vec<String> {
+        self.drop_oversize_pictures_at(0)
+    }
+
+    /// Whether this model, or a component inside it at any depth (up to `MAX_NEST`), holds a picture over the limits.
+    fn has_oversize_picture(&self, depth: usize) -> bool {
+        let bad = |d: &str| crate::safety::picture_too_big(d).is_some();
+        self.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data)))
+            || self.views.iter().any(|v| v.photo.as_deref().is_some_and(bad))
+            || (depth < crate::nesting::MAX_NEST && self.definitions.values().any(|d| d.model.has_oversize_picture(depth + 1)))
+    }
+
+    fn drop_oversize_pictures_at(&mut self, depth: usize) -> Vec<String> {
         let mut out = vec![];
         let bad = |d: &str| crate::safety::picture_too_big(d);
         for (k, m) in self.materials.iter_mut() {
@@ -3487,11 +3520,12 @@ impl Model {
                 out.push(format!("photo of view {}: {w} x {h} pixels", v.name));
             }
         }
-        for d in self.definitions.values_mut() {
-            // look first: a shared component model is only copied if it holds a picture to take out
-            let any = d.model.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data).is_some())) || d.model.views.iter().any(|v| v.photo.as_deref().is_some_and(|p| bad(p).is_some())) || d.model.definitions.values().any(|x| x.model.materials.values().any(|m| m.texture.is_some()));
-            if any {
-                out.extend(std::sync::Arc::make_mut(&mut d.model).drop_oversize_pictures());
+        if depth < crate::nesting::MAX_NEST {
+            for d in self.definitions.values_mut() {
+                // look first: a shared component model is only copied if it holds a picture to take out, at any depth
+                if d.model.has_oversize_picture(depth + 1) {
+                    out.extend(std::sync::Arc::make_mut(&mut d.model).drop_oversize_pictures_at(depth + 1));
+                }
             }
         }
         out.truncate(20);

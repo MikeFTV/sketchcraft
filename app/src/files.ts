@@ -2,7 +2,8 @@
 // app's own text box (the browser's prompt() is unstyled and blocks the page).
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ask } from "./ask";
-import { inWasm } from "./engine";
+import { inWasm, onMobileApp } from "./engine";
+import { pickSaveAndroid } from "./androidsave";
 
 const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -31,6 +32,8 @@ export async function pickSave(defaultName: string, ext: string, label: string):
   // the /try page: the engine writes into its own downloads folder and the browser downloads the file (engine.ts)
   if (inWasm) return `/downloads/${defaultName.split("/").pop() || `model.${ext}`}`;
   if (!inTauri) return nonEmpty(await ask("Save to which path?", defaultName, `The full path on this computer, ending in .${ext}.`));
+  // Android: the picker answers with a content:// URI the engine cannot write; stage the file and copy it there (androidsave.ts)
+  if (onMobileApp) return pickSaveAndroid(defaultName, ext, label, (o) => save(o));
   const r = await save({ defaultPath: defaultName, filters: [{ name: label, extensions: [ext] }] });
   return r ?? null;
 }

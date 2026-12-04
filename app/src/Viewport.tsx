@@ -29,12 +29,17 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { edgePens, PX_PER_MM } from "./viewport/linepens";
 import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
 import { cleanLabel } from "./pluginclean";
+import { spliceList } from "./scenedelta";
+import { expansions, instancedBounds, instancedIds, instancedTriangles, restView } from "./instanced";
+import { InstancedLayer } from "./viewport/instancing";
+import { instancingFor, lodOn } from "./viewport/instancingmode";
 import { modelRevision, exec, type Annotation, type FaceInfo, type Reply, type Scene, type Vec3 } from "./engine";
 import { CageEditor, type CageData, type CageUi } from "./cage";
 import { CageBar } from "./cagebar";
 import { guide, type Guide } from "./guide";
 import { Icons } from "./icons";
 import { snapLabel } from "./snaplabel";
+import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
@@ -147,6 +152,8 @@ export default function Viewport(props: Props) {
     sky: THREE.Mesh;
     catcher: THREE.Mesh;
     pickMesh: THREE.Mesh | null;
+    /** components drawn as instances (#33), and the copy of each that picking tests */
+    inst?: InstancedLayer | null;
     editMesh: THREE.Mesh | null;
     groundZ: number;
     /** face-me figures, turned toward the camera every frame */
@@ -207,6 +214,8 @@ export default function Viewport(props: Props) {
     zoomY: number | null;
     space: boolean;
     spaceUsed: boolean;
+    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`) */
+    built: { rev: number; key: string; geo: THREE.BufferGeometry; bgeo: THREE.BufferGeometry; outline: THREE.BufferGeometry | null; edge: THREE.BufferGeometry | null; pick: THREE.Mesh; core: number } | null;
     fitted: boolean;
     fitNext: boolean;
     section: THREE.Plane | null;
@@ -226,7 +235,7 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, space: false, spaceUsed: false, built: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -239,10 +248,14 @@ export default function Viewport(props: Props) {
   const [paneNames, setPaneNames] = useState<string[]>(["menu.view.top", "menu.perspective", "menu.view.front", "menu.view.right"]);
   if (!frameWatch.current) frameWatch.current = new FrameWatch();
 
-  // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftApi: props.api });
+  // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn and,
+  // in __sketchcraftRender, the triangles the current scene draws (the benchmark of #35 waits for them)
+  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftRender: liveRef, __sketchcraftApi: props.api, __sketchcraftInstExpansions: expansions });
 
   // ---------------------------------------------------------------- setup
+  // a dimension picked or let go: its label shows it
+  useEffect(() => subscribeDimension(() => syncLabels()), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const el = host.current!;
     // alpha: a matched photo can show through behind the model
@@ -563,6 +576,11 @@ export default function Viewport(props: Props) {
         sky.scale.setScalar(Math.max(cam.near * 10, Math.min(cam.far * 0.5, 5000)));
       }
       turnFigures();
+      // copies of a repeated component: each draws as much as its distance from the camera is worth (#33)
+      if (t.current!.inst) {
+        if (quad.current.on) t.current!.inst.showAll();
+        else t.current!.inst.update(cam);
+      }
       // render on demand: a frame only when the picture would change (see viewport/framewatch.ts)
       const q = quad.current;
       if (q.on) {
@@ -809,6 +827,16 @@ export default function Viewport(props: Props) {
         el.className = spec.live ? "label live" : "label";
         const span = document.createElement("span");
         el.appendChild(span);
+        if (spec.dim && spec.id != null) {
+          // a click on a dimension's number picks it: Entity Info shows its offset, extension lines and plane (#445)
+          const did = spec.id;
+          span.style.cursor = "pointer";
+          span.onclick = (e) => {
+            e.stopPropagation();
+            live.current.setSel(EMPTY);
+            pickDimension(did);
+          };
+        }
         if (spec.id != null) {
           const x = document.createElement("button");
           x.textContent = "×";
@@ -828,6 +856,7 @@ export default function Viewport(props: Props) {
       const words = cleanLabel(spec.text, MAX_LABEL_CHARS);
       const span = el.firstChild as HTMLSpanElement;
       span.textContent = words.length < MAX_LABEL_CHARS ? words : `${words.slice(0, MAX_LABEL_CHARS - 1)}…`;
+      el.classList.toggle("picked", spec.dim === true && spec.id === pickedDimension());
       span.title = words.length >= MAX_LABEL_CHARS || span.textContent !== spec.text ? cleanLabel(spec.text, 2000) : "";
     }
   }
@@ -855,15 +884,18 @@ export default function Viewport(props: Props) {
   }
 
   /** Dimension lines (extension lines, dimension line, ticks) as line segments. */
-  function dimSegments(a: THREE.Vector3, b: THREE.Vector3, off: THREE.Vector3): number[] {
+  function dimSegments(a: THREE.Vector3, b: THREE.Vector3, off: THREE.Vector3, gap?: number, over?: number): number[] {
     const a2 = a.clone().add(off);
     const b2 = b.clone().add(off);
     const out: number[] = [];
     const seg = (p: THREE.Vector3, q: THREE.Vector3) => out.push(p.x, p.y, p.z, q.x, q.y, q.z);
     if (off.length() > 1e-6) {
       const o = off.clone().normalize();
-      seg(a.clone().addScaledVector(o, Math.min(0.1, off.length() * 0.2)), a2.clone().addScaledVector(o, 0.12));
-      seg(b.clone().addScaledVector(o, Math.min(0.1, off.length() * 0.2)), b2.clone().addScaledVector(o, 0.12));
+      // the extension lines stop short by `gap` and run `over` past the dimension line (their own lengths, #445, else the defaults)
+      const g = gap ?? Math.min(0.1, off.length() * 0.2);
+      const v = over ?? 0.12;
+      seg(a.clone().addScaledVector(o, g), a2.clone().addScaledVector(o, v));
+      seg(b.clone().addScaledVector(o, g), b2.clone().addScaledVector(o, v));
     }
     seg(a2, b2);
     // architectural ticks
@@ -894,7 +926,7 @@ export default function Viewport(props: Props) {
     if (!s) return [];
     return s.annotations.filter(noteShown).flatMap((an) =>
       an.kind === "dimension"
-        ? [{ key: `a${an.id}`, id: an.id, p: V(an.a).add(V(an.b)).multiplyScalar(0.5).add(V(an.offset)), text: fmt(V(an.a).distanceTo(V(an.b))) }]
+        ? [{ key: `a${an.id}`, id: an.id, dim: true, p: V(an.a).add(V(an.b)).multiplyScalar(0.5).add(V(an.offset)), text: fmt(V(an.a).distanceTo(V(an.b))) }]
         : an.kind === "text"
           ? [{ key: `a${an.id}`, id: an.id, p: V(an.at), text: an.text }]
           : [] // door swings are drawn, not labeled
@@ -983,7 +1015,7 @@ export default function Viewport(props: Props) {
   function addAnnotationLines(T: NonNullable<typeof t.current>, s: Scene) {
     const ann: number[] = [];
     for (const an of s.annotations.filter(noteShown)) {
-      if (an.kind === "dimension") ann.push(...dimSegments(V(an.a), V(an.b), V(an.offset)));
+      if (an.kind === "dimension") ann.push(...dimSegments(V(an.a), V(an.b), V(an.offset), an.gap, an.over));
       else if (an.kind === "swing") {
         // the open leaf and the arc its edge sweeps
         const h = V(an.hinge), a = V(an.from).sub(h), b = V(an.to).sub(h);
@@ -1047,9 +1079,16 @@ export default function Viewport(props: Props) {
   function settleGround(T: NonNullable<typeof t.current>, s: Scene) {
     let minZ = Infinity;
     const bb = new THREE.Box3();
-    for (let i = 0; i < s.positions.length; i += 3) {
-      minZ = Math.min(minZ, s.positions[i + 2]);
-      bb.expandByPoint(new THREE.Vector3(s.positions[i], s.positions[i + 1], s.positions[i + 2]));
+    const lists = s.rest ?? s;
+    for (let i = 0; i < lists.positions.length; i += 3) {
+      minZ = Math.min(minZ, lists.positions[i + 2]);
+      bb.expandByPoint(new THREE.Vector3(lists.positions[i], lists.positions[i + 1], lists.positions[i + 2]));
+    }
+    // (repeated components: their boxes, not their triangles)
+    const ib = s.instanced?.length ? instancedBounds(s.instanced) : null;
+    if (ib) {
+      minZ = Math.min(minZ, ib[2]);
+      bb.expandByPoint(new THREE.Vector3(ib[0], ib[1], ib[2])).expandByPoint(new THREE.Vector3(ib[3], ib[4], ib[5]));
     }
     T.groundZ = Number.isFinite(minZ) ? Math.min(minZ, 0) : 0;
     T.ground.position.z = T.groundZ - 0.01;
@@ -1069,10 +1108,8 @@ export default function Viewport(props: Props) {
     }
   }
 
-  function buildModel() {
-    const T = t.current;
-    const s = live.current.scene;
-    if (!T || !s) return;
+  /** what a model's build or patch settles besides its meshes: clouds, the drawing axes, the section the scene cuts with */
+  function modelHead(s: Scene) {
     syncClouds();
     // the drawing axes: the open group's or component's own, else the model's (the engine says which)
     {
@@ -1093,6 +1130,19 @@ export default function Viewport(props: Props) {
         live.current.onSection(!!act);
       }
     }
+  }
+
+  function buildModel() {
+    const T = t.current;
+    const whole = live.current.scene;
+    if (!T || !whole) return;
+    // a scene with repeated components: they are drawn as instances (the lists below are the rest of the scene), unless the
+    // look needs every triangle in one list; then the page expands them (instanced.ts) and draws them as before
+    const instanced = instancingFor(whole, live.current.styles, cageEd.current?.o.group ?? null);
+    const s = instanced ? restView(whole) : whole;
+    modelHead(s);
+    T.inst?.dispose();
+    T.inst = null;
     T.model.children.forEach((c) => (c as THREE.Mesh).geometry?.dispose());
     if (T.pickMesh && T.pickMesh.parent !== T.model) T.pickMesh.geometry.dispose(); // the undrawn pick copy
     T.model.clear();
@@ -1106,7 +1156,7 @@ export default function Viewport(props: Props) {
     // meshes below (shown), never out of positions, which picking uses too, so you can draw on them
     const ghost = new Set(s.textures.map((name, i) => ((s.materials.find((m) => m.name === name)?.opacity ?? 1) < 1 ? i : -1)).filter((i) => i >= 0));
     const ghostTri = (tri: number) => ghost.size > 0 && ghost.has(s.triTex?.[tri] ?? -1);
-    let edgeSegs = s.edges;
+    let edgeSegs: ArrayLike<number> = s.edges;
     if (shaping != null) {
       const hide = new Set(s.faces.filter((f) => f.group === shaping).map((f) => f.id));
       positions = s.positions.slice();
@@ -1130,14 +1180,14 @@ export default function Viewport(props: Props) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     // colors come per triangle; each corner gets its triangle's color
-    const corners = (c: number[]) => {
+    const corners = (c: ArrayLike<number>) => {
       const out = new Float32Array(c.length * 3);
       for (let t = 0; t < c.length / 3; t++) for (let k = 0; k < 3; k++) out.set([c[t * 3], c[t * 3 + 1], c[t * 3 + 2]], t * 9 + k * 3);
       return new THREE.BufferAttribute(out, 3);
     };
     // vertex colours (an rgb tint per vertex) multiply the face colour, so a white material shows them pure
     const vc = live.current.styles.vertexColors !== false && s.vcolors?.length === s.positions.length ? s.vcolors : null;
-    const tinted = (c: number[]) => {
+    const tinted = (c: ArrayLike<number>) => {
       const a = corners(c);
       if (vc) for (let i = 0; i < a.array.length; i++) (a.array as Float32Array)[i] *= vc[i];
       return a;
@@ -1249,6 +1299,25 @@ export default function Viewport(props: Props) {
     front.castShadow = back.castShadow = live.current.styles.shadows;
     front.receiveShadow = live.current.styles.shadows;
     T.model.add(front, back);
+    let layer: InstancedLayer | null = null;
+    if (instanced) {
+      const shown = sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline";
+      layer = new InstancedLayer(whole.instanced!, {
+        front: mat(THREE.FrontSide),
+        back: mat(THREE.BackSide),
+        edgeColor: shown ? bg.line : null,
+        profileColor: sty.profiles && !xray && faceStyle !== "wireframe" ? bg.line : null,
+        clip,
+        lod: lodOn(),
+        cull: !sty.shadows,
+        shadows: sty.shadows,
+        skipAO,
+      });
+      T.inst = layer;
+      liveRef.current.tris += layer.triangles;
+      T.model.add(layer.group);
+      layer.update(T.camera, true);
+    }
     // Live: glass, drawn clear with a little reflection, after everything solid; it takes light but throws no shadow
     if (glassCount) {
       const gp: number[] = [];
@@ -1280,8 +1349,11 @@ export default function Viewport(props: Props) {
     // profiles: an outline around every shape
     const box = new THREE.Box3().setFromBufferAttribute(geo.getAttribute("position") as THREE.BufferAttribute);
     const size = box.isEmpty() ? 10 : box.getSize(new THREE.Vector3()).length();
+    let outlineGeo: THREE.BufferGeometry | null = null;
+    let edgeGeo: THREE.BufferGeometry | null = null;
     if (sty.profiles && !xray && faceStyle !== "wireframe" && s.positions.length) {
       const pg = new THREE.BufferGeometry();
+      outlineGeo = pg;
       // no profile around a see-through picture, as before it became pickable
       let op = positions;
       if (ghost.size) {
@@ -1362,6 +1434,7 @@ export default function Viewport(props: Props) {
 
     if (sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline") {
       const eg = new THREE.BufferGeometry();
+      edgeGeo = eg;
       const segs = sty.sketchy || sty.extensions ? styledEdges(edgeSegs, size, !!sty.extensions || !!sty.sketchy, !!sty.sketchy) : edgeSegs;
       // line weights: segments with their own pen are drawn below, one thick line object per pen
       const pens = sty.lineWeights !== false && shaping == null ? edgePens(s) : null;
@@ -1503,6 +1576,14 @@ export default function Viewport(props: Props) {
       ghost.raycast = () => {};
       T.model.add(ghost);
     }
+    // what a delta (`s.patch`) can change in place instead of building it all again (#34): the plain look, one mesh pair, no pictures
+    const simple = !layer && shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && !pictures && glassCount === 0 && ghost.size === 0 && shown === geo && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !s.triTex.some((i) => i >= 0) && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.ghostEdges?.length && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
+    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length } : null;
+    modelTail(T, s, pick, clip);
+  }
+
+  /** what is added to the model's meshes every time: guides, annotation lines, labels, figures, the edit mesh */
+  function modelTail(T: NonNullable<typeof t.current>, s: Scene, pick: THREE.Mesh, clip: THREE.Plane[]) {
     addGuides(T, s);
     addAnnotationLines(T, s);
     st.current.labels = [...annotationSpecs(), ...roomSpecs()];
@@ -1519,6 +1600,81 @@ export default function Viewport(props: Props) {
     settleGround(T, s);
   }
 
+  /**
+   * A scene that came as a delta (`scene.patch`): put the changes into the meshes that are there, in the same places, and
+   * leave the rest (#34). Only when the last build was a plain one of the scene this follows; false: build it all.
+   * The shading of a changed triangle is worked out among the changed ones (a smooth join with an untouched
+   * neighbour is not re-smoothed until the next full build).
+   */
+  function patchModel(s: Scene): boolean {
+    const T = t.current;
+    const b = st.current.built;
+    const p = s.patch;
+    if (!T || !b || !p || b.rev !== p.baseRev || b.key !== JSON.stringify(live.current.styles) || st.current.section || st.current.cutaway || s.srev == null) return false;
+    // (a style that needs more than the plain meshes, or something that was not in the first build, builds it all)
+    if (s.edgeStyle?.length || s.seams?.length || s.ghostEdges?.length || s.vcolors?.length || s.triTex.some((i) => i >= 0) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return false;
+    if (b.core > T.model.children.length) return false;
+    modelHead(s);
+    // the arrays of each mesh, changed as the scene's were
+    const put = (g: THREE.BufferGeometry, name: string, ops: [number, number, number][], stride: number, add: Float32Array) => {
+      const at = g.getAttribute(name) as THREE.BufferAttribute;
+      const was = at.array as Float32Array;
+      const now = spliceList(was, stride, ops, add);
+      if (now === was) {
+        at.clearUpdateRanges();
+        let k = 0;
+        for (const [pos, , n] of ops) {
+          if (n) at.addUpdateRange(pos * stride, n * stride);
+          k += n;
+        }
+        at.needsUpdate = true;
+        return false;
+      }
+      g.setAttribute(name, new THREE.BufferAttribute(now, at.itemSize));
+      return true;
+    };
+    const corners = (c: Float32Array) => {
+      const out = new Float32Array(c.length * 3);
+      for (let t = 0; t < c.length / 3; t++) for (let k = 0; k < 3; k++) out.set([c[t * 3], c[t * 3 + 1], c[t * 3 + 2]], t * 9 + k * 3);
+      return out;
+    };
+    const a = p.added;
+    const shade = smoothNormals(a.positions);
+    const grew = [
+      put(b.geo, "position", p.tris, 9, a.positions),
+      put(b.geo, "color", p.tris, 9, corners(a.colors)),
+      put(b.geo, "normal", p.tris, 9, shade),
+      put(b.bgeo, "position", p.tris, 9, a.positions),
+      put(b.bgeo, "color", p.tris, 9, corners(a.backColors)),
+      put(b.bgeo, "normal", p.tris, 9, shade),
+    ];
+    const reshaped = [b.geo, b.bgeo];
+    if (b.outline) {
+      grew.push(put(b.outline, "position", p.tris, 9, a.positions), put(b.outline, "normal", p.tris, 9, averagedNormals(a.positions)));
+      reshaped.push(b.outline);
+    }
+    if (b.edge) {
+      grew.push(put(b.edge, "position", p.edges, 6, a.edges));
+      reshaped.push(b.edge);
+    }
+    for (const g of reshaped) {
+      g.boundingBox = null;
+      g.boundingSphere = null;
+    }
+    // (a list that changed size is a new buffer on the card: the old one goes)
+    if (grew.some(Boolean)) for (const g of reshaped) g.dispose();
+    // the extras are made again: they come after the meshes
+    while (T.model.children.length > b.core) {
+      const c = T.model.children[T.model.children.length - 1] as THREE.Mesh;
+      c.geometry?.dispose();
+      T.model.remove(c);
+    }
+    liveRef.current.tris = s.triFace.length;
+    b.rev = s.srev;
+    modelTail(T, s, b.pick, []);
+    return true;
+  }
+
   useEffect(() => {
     if (!t.current || !scene) return;
     units = scene.units || "m";
@@ -1528,11 +1684,14 @@ export default function Viewport(props: Props) {
       if (d) ed.setData(d);
       else exitCage();
     }
-    buildModel();
+    const tView = performance.now();
+    const patched = !!scene.patch && patchModel(scene);
+    if (!patched) buildModel();
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__viewTimes = { kind: patched ? "patch" : "build", ms: performance.now() - tView };
     if (!st.current.fitted || st.current.fitNext) {
       st.current.fitted = true;
       st.current.fitNext = false;
-      if (scene.positions.length) {
+      if ((scene.rest ?? scene).positions.length || scene.instanced?.length) {
         fit();
         frameFlatPanes(); // Four Views: Top, Front and Right on the new model too, not where the empty one was
       }
@@ -1793,7 +1952,7 @@ export default function Viewport(props: Props) {
         cloudGroup.current.add(pts);
         cloudObjs.current.set(c.id, { version, points: pts });
         // a first cloud in an empty view: look at it
-        if (!live.current.scene?.positions.length && cloudObjs.current.size === 1) fit();
+        if (!((live.current.scene?.rest ?? live.current.scene)?.positions.length || live.current.scene?.instanced?.length) && cloudObjs.current.size === 1) fit();
       });
     }
   }
@@ -1829,14 +1988,16 @@ export default function Viewport(props: Props) {
     const side = mat.side;
     mat.side = THREE.DoubleSide;
     const figs = (T.figures ?? []).map((f) => f.mesh);
-    let hits = rc.intersectObjects([...(T.editMesh ? [T.editMesh] : []), T.pickMesh, ...figs], false);
+    let hits = rc.intersectObjects([...(T.editMesh ? [T.editMesh] : []), T.pickMesh, ...(T.inst?.pick ?? []), ...figs], false);
     mat.side = side;
     // ignore what the section plane cut away
     if (st.current.section) hits = hits.filter((h) => st.current.section!.distanceToPoint(h.point) >= -1e-4);
     else if (st.current.cutaway) hits = hits.filter((h) => st.current.cutaway!.distanceToPoint(h.point) >= -1e-4);
     const hit = hits[0];
     if (!hit || hit.faceIndex == null) return null;
-    const owner = hit.object.userData.owner != null ? (hit.object.userData.owner as number) : hit.object === T.editMesh ? s.editTriFace[hit.faceIndex] : s.triFace[hit.faceIndex];
+    // (the pick mesh's triangles are the scene's lists less the instanced copies, or all of them when those are expanded)
+    const lists = T.inst ? s.rest ?? s : s;
+    const owner = hit.object.userData.instIds ? (hit.object.userData.instIds as Uint32Array)[hit.instanceId ?? 0] : hit.object.userData.owner != null ? (hit.object.userData.owner as number) : hit.object === T.editMesh ? s.editTriFace[hit.faceIndex] : lists.triFace[hit.faceIndex];
     const face = faceById(owner);
     // a see-through picture here, or just behind in the same plane (under what was traced on it)
     let sheet: Pick["sheet"];
@@ -1847,7 +2008,7 @@ export default function Viewport(props: Props) {
     for (const h of hits) {
       if (h.distance > hit.distance + 1e-3) break;
       if (h.object !== T.pickMesh || h.faceIndex == null) continue;
-      const f = faceById(s.triFace[h.faceIndex]);
+      const f = faceById(lists.triFace[h.faceIndex]);
       if (f && seeThrough(f)) {
         sheet = { origin: h.point.clone(), normal: V(f.normal) };
         break;
@@ -1936,12 +2097,13 @@ export default function Viewport(props: Props) {
   function trianglesOf(owners: Set<number>): number[] {
     const s = sceneNow();
     const out: number[] = [];
-    const scan = (pos: number[], tri: number[]) => {
-      tri.forEach((o, i) => {
-        if (owners.has(o)) for (let k = 0; k < 9; k++) out.push(pos[i * 9 + k]);
-      });
+    const scan = (pos: ArrayLike<number>, tri: ArrayLike<number>) => {
+      for (let i = 0; i < tri.length; i++) {
+        if (owners.has(tri[i])) for (let k = 0; k < 9; k++) out.push(pos[i * 9 + k]);
+      }
     };
-    scan(s.positions, s.triFace);
+    scan((s.rest ?? s).positions, (s.rest ?? s).triFace);
+    if (s.instanced?.length) instancedTriangles(s.instanced, owners, out);
     if (s.editing != null) scan(s.editPositions, s.editTriFace);
     return out;
   }
@@ -1992,7 +2154,9 @@ export default function Viewport(props: Props) {
     const ids = new Set(sel.edges);
     for (const e of s.edgeList) if (ids.has(e.id)) out.push(...e.a, ...e.b);
     if (s.editing == null && (sel.groups.length || sel.instances.length)) {
-      const triangleOwners = new Set(s.triFace);
+      const lists = s.rest ?? s;
+      const triangleOwners = new Set(lists.triFace);
+      if (s.instanced?.length) for (const id of instancedIds(s.instanced)) triangleOwners.add(id);
       const closedOwners = new Set(sel.instances.filter((id) => !triangleOwners.has(id)));
       const wireGroups = new Set<number>();
       for (const group of sel.groups) {
@@ -2004,8 +2168,8 @@ export default function Viewport(props: Props) {
         }
       }
       for (const edge of s.edgeList) if (edge.group != null && wireGroups.has(edge.group)) closedOwners.add(edge.id);
-      s.edgeIds.forEach((id, i) => {
-        if (closedOwners.has(id) && !ids.has(id)) out.push(...s.edges.slice(i * 6, i * 6 + 6));
+      lists.edgeIds.forEach((id, i) => {
+        if (closedOwners.has(id) && !ids.has(id)) out.push(...lists.edges.slice(i * 6, i * 6 + 6));
       });
     }
     return out;
@@ -2396,11 +2560,15 @@ export default function Viewport(props: Props) {
   function modelBox(owners?: Set<number>): THREE.Box3 {
     const s = live.current.scene;
     const b = new THREE.Box3();
-    const pos = owners ? trianglesOf(owners) : s?.positions ?? [];
+    const lists = s?.rest ?? s;
+    const pos = owners ? trianglesOf(owners) : lists?.positions ?? [];
     for (let i = 0; i < pos.length; i += 3) b.expandByPoint(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]));
+    // repeated components: their boxes
+    const ib = !owners && s?.instanced?.length ? instancedBounds(s.instanced) : null;
+    if (ib) b.expandByPoint(new THREE.Vector3(ib[0], ib[1], ib[2])).expandByPoint(new THREE.Vector3(ib[3], ib[4], ib[5]));
     // lines count too: a loose line (a Follow Me path, a sketch) with no face near it stayed off-screen
-    const ed = s?.edges ?? [];
-    const ids = s?.edgeIds ?? [];
+    const ed = lists?.edges ?? [];
+    const ids = lists?.edgeIds ?? [];
     for (let k = 0; k * 6 < ed.length; k++) {
       if (owners && !owners.has(ids[k])) continue;
       b.expandByPoint(new THREE.Vector3(ed[k * 6], ed[k * 6 + 1], ed[k * 6 + 2]));
@@ -2639,7 +2807,7 @@ export default function Viewport(props: Props) {
     ctx.drawImage(r.domElement, 0, 0, w, h);
     if (caption) {
       const s = Math.round(h / 22);
-      ctx.font = `600 ${s}px system-ui, sans-serif`;
+      ctx.font = `600 ${s}px system-ui, sans-serif, "SketchCraft Fallback"`;
       const tw = ctx.measureText(caption).width;
       ctx.fillStyle = "rgba(0,0,0,0.45)";
       ctx.beginPath();
@@ -3631,18 +3799,37 @@ export default function Viewport(props: Props) {
         setLive([{ p: op.a.clone().add(sn.p).multiplyScalar(0.5), text: fmt(sn.p.distanceTo(op.a)) }]);
         return;
       }
-      // pull the dimension out, in the plane of the measured line that faces you
+      // pull the dimension out. It lies in the plane of the face under the cursor (like On Face), or the plane an arrow
+      // key locked (that axis is the plane's normal); else, as before, the plane of the measured line that faces you.
       const u = op.b.clone().sub(op.a).normalize();
       const view = new THREE.Vector3();
       T.camera.getWorldDirection(view);
-      const n = u.clone().cross(view).cross(u).normalize();
+      let n = u.clone().cross(view).cross(u).normalize();
+      let why = "dimView";
+      let plane: THREE.Vector3 | null = null;
+      const face = infer(E, e, {}).face;
+      const want = lock != null ? AXES[lock].clone() : face ? V(face.normal) : null;
+      if (want) {
+        // a plane the line leaves is tilted to contain it
+        const tilted = want.clone().addScaledVector(u, -want.dot(u));
+        const r = ray(e);
+        if (tilted.length() > 0.05 && Math.abs(r.direction.dot(tilted.normalize())) > 0.05) {
+          n = tilted;
+          plane = want.normalize();
+          why = lock != null ? "dimAxis" : "dimFace";
+        }
+      }
       const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n.lengthSq() > 0.5 ? n : UP, op.a), new THREE.Vector3());
       if (!q) return;
       const d = q.clone().sub(op.a);
       op.off = d.sub(u.clone().multiplyScalar(d.dot(u)));
+      op.n = plane;
       const segs = dimSegments(op.a, op.b, op.off);
       for (let i = 0; i < segs.length; i += 6) T.preview.add(polyline([V(segs.slice(i, i + 3)), V(segs.slice(i + 3, i + 6))], 0x33384d));
-      setLive([{ p: op.a.clone().add(op.b).multiplyScalar(0.5).add(op.off), text: fmt(op.a.distanceTo(op.b)) }]);
+      const mid = op.a.clone().add(op.b).multiplyScalar(0.5).add(op.off);
+      setLive([{ p: mid, text: fmt(op.a.distanceTo(op.b)) }]);
+      // which plane it is in
+      setHint({ ...toScreen2(mid), label: tl(`vp.hint.${why}`).replace("{axis}", () => String(lock != null ? tl(`vp.axis.${["red", "green", "blue"][lock]}`) : "")), kind: plane ? "face" : "ground" });
       L.onMeasure(tl("vp.m.dimension"), fmt(op.a.distanceTo(op.b)));
       return;
     };
@@ -4399,7 +4586,10 @@ export default function Viewport(props: Props) {
       if (op?.t === "arc") {
         if (!op.b) {
           const sn = infer(E, e, { anchor: op.a, lock: st.current.lock });
-          if (sn.p.distanceTo(op.a) > 1e-4) op.b = sn.p;
+          if (sn.p.distanceTo(op.a) > 1e-4) {
+            op.b = sn.p;
+            st.current.lock = null; // a lock for drawing the line is not the dimension's plane
+          }
           return;
         }
         return void (await commitArc());
@@ -4576,7 +4766,7 @@ export default function Viewport(props: Props) {
         }
         st.current.op = null;
         clearPreview();
-        await run({ cmd: "dimension", from: arr(op.a), to: arr(op.b), offset: arr(op.off) });
+        await run({ cmd: "dimension", from: arr(op.a), to: arr(op.b), offset: arr(op.off), ...(op.n ? { plane: arr(op.n) } : {}) });
         return;
       }
       const sn = infer(E, e, {});
@@ -4584,10 +4774,11 @@ export default function Viewport(props: Props) {
       const he = sn.kind === "on-edge" ? pickEdge(e) : null;
       const ed = he != null ? sceneNow().edgeList.find((x) => x.id === he) : undefined;
       if (ed) {
-        st.current.op = { t: "dim", a: V(ed.a), b: V(ed.b), off: new THREE.Vector3(), cur: sn.p };
+        st.current.lock = null;
+        st.current.op = { t: "dim", a: V(ed.a), b: V(ed.b), off: new THREE.Vector3(), n: null, cur: sn.p };
         return;
       }
-      st.current.op = { t: "dim", a: sn.p, b: null, off: new THREE.Vector3(), cur: sn.p };
+      st.current.op = { t: "dim", a: sn.p, b: null, off: new THREE.Vector3(), n: null, cur: sn.p };
       return;
     };
     const downText = async ({ e, E, op }: DownArgs) => {
@@ -5293,6 +5484,7 @@ export default function Viewport(props: Props) {
       }
       if (e.key === "Escape") {
         if (st.current.op) cancel();
+        else if (pickedDimension() != null) pickDimension(null);
         else if (live.current.tool === "place" || live.current.tool === "door" || live.current.tool === "window") live.current.setTool("select");
         else if (selIds(live.current.sel).length) live.current.setSel(EMPTY); // inside a group, the first Esc only clears the pick
         else if (live.current.scene?.editing != null || live.current.scene?.activeGroup != null) live.current.run({ cmd: "close" });

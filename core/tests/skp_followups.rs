@@ -238,3 +238,39 @@ fn a_sketchup_file_opens_on_the_view_it_was_saved_with() {
     let Some(d) = issue_file("Tim's Workbench.skp") else { return };
     assert!((import(&d).1.camera.expect("the bench's camera").2 - 30.0).abs() < 1e-9);
 }
+
+#[test]
+fn the_shed_wears_its_siding_gravel_and_see_through_glass() {
+    // #345: SketchUp paints a face on its front and on its back; a face painted only on its back (the ground's gravel)
+    // or two ways (siding out, plywood in) used to lose or swap its material, and the glass kept no opacity
+    let Some(d) = issue_file("shed.skp") else { return };
+    let (m, _) = import(&d);
+    let faces = all_faces(&m);
+    let with = |k: &str| faces.iter().filter(|f| f.material.as_deref() == Some(k)).count();
+    assert!(with("skp:<Gravel>") >= 1, "the ground's gravel");
+    assert!(with("skp:<Siding2>") >= 9 && with("skp:<Wood-cherry>") <= 3, "siding outside, wood inside: {} {}", with("skp:<Siding2>"), with("skp:<Wood-cherry>"));
+    // the window glass is SketchUp's translucent ivory
+    assert_eq!(m.materials["skp:<Ivory>"].opacity, 0.9);
+    assert!(with("skp:<Ivory>") >= 2);
+    // its camera is the file's: from the front right, 50 degrees
+    let (eye, target, fov) = import(&d).1.camera.expect("the shed's camera");
+    assert!((fov - 50.388).abs() < 1e-3 && (DVec3::from(eye) - DVec3::new(376.19, 93.3, 121.09) * INCH).length() < 0.02, "{eye:?} {fov}");
+    assert!(DVec3::from(target).x < DVec3::from(eye).x);
+}
+
+#[test]
+fn the_2017_house_has_its_tinted_glass_see_through_and_opens_on_its_saved_view() {
+    // #347: the three tinted window glasses and the roof lights keep their opacity; the house opens on the file's view
+    let Some(d) = issue_file("Ashling Rd Main 12 Nov.skp") else { return };
+    let (m, s) = import(&d);
+    let glass: Vec<f32> = ["skp:mat011", "skp:mat012", "skp:mat013"].iter().map(|k| m.materials[*k].opacity).collect();
+    assert!(glass.iter().all(|o| *o < 0.9) && (glass[0] - 0.4).abs() < 1e-6, "{glass:?}");
+    assert!(m.materials["skp:mat039"].opacity < 0.8);
+    assert_eq!(m.materials["skp:mat008"].opacity, 1.0);
+    let (eye, target, fov) = s.camera.expect("the house's camera");
+    assert_eq!(fov, 35.0);
+    // from the north-east looking south-west and down at the house (about 36 m away, 12 m up)
+    let (eye, target) = (DVec3::from(eye), DVec3::from(target));
+    assert!((eye - DVec3::new(869.47, 1895.5, 500.03) * INCH).length() < 0.02, "{eye}");
+    assert!(eye.z > target.z + 10.0 && (eye - target).length() > 30.0);
+}

@@ -26,6 +26,15 @@ export function contextEventAction(s: { pressed: boolean; sinceMenuMs: number; s
   return "open";
 }
 
+/**
+ * Should an open menu close on a right-click (a `contextmenu` event) that reaches it? Not the one from the click that
+ * opened it: Windows raises `contextmenu` after the release, by which time our menu (opened on the release) is
+ * already under the pointer, so closing on it would shut the menu the moment it opened (#459).
+ */
+export function closesOnContextMenu(sinceOpenMs: number): boolean {
+  return sinceOpenMs >= SAME_GESTURE_MS;
+}
+
 /** Is this key the keyboard's way to the context menu (the Menu key, or Shift+F10)? */
 export function isMenuKey(e: { key: string; shiftKey: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean }): boolean {
   return e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey);

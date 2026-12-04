@@ -586,7 +586,7 @@ pub fn write_fbx(m: &Model, path: &str, binary: bool) -> Result<FbxStats> {
         n("Connections", vec![], conns),
     ];
     let bytes = if binary { to_binary(&top) } else { to_ascii(&top) };
-    crate::safety::write_output(pth, bytes)?;
+    crate::safety::write_output_atomic(pth, bytes)?;
     Ok(FbxStats { meshes, triangles })
 }
 

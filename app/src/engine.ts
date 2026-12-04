@@ -3,8 +3,11 @@
 //
 // Inside the desktop app this calls Tauri; in a plain browser it talks to
 // `sketchcraft bridge` on 127.0.0.1:5175.
+import { spliceList, type Ops } from "./scenedelta";
+import { attachInstanced, type InstancedGroup, type SceneLists } from "./instanced";
 import { invoke } from "@tauri-apps/api/core";
 import type { HatchUseInfo } from "./hatchswatch";
+import { settleSaves } from "./androidsave";
 
 export type Vec3 = [number, number, number];
 
@@ -124,7 +127,7 @@ export interface SavedView {
 }
 
 export type Annotation =
-  | { kind: "dimension"; id: number; a: Vec3; b: Vec3; offset: Vec3 }
+  | { kind: "dimension"; id: number; a: Vec3; b: Vec3; offset: Vec3; /** the plane's normal, when it has one (#445) */ plane?: Vec3; /** extension lines: stop this far short of the points, run this far past the line (metres) */ gap?: number; over?: number }
   | { kind: "text"; id: number; at: Vec3; text: string; leader: Vec3 | null }
   | { kind: "swing"; id: number; hinge: Vec3; from: Vec3; to: Vec3 };
 
@@ -168,7 +171,33 @@ export interface LaidOut {
   loose_faces: number;
 }
 
+/**
+ * How a scene differs from the one the page held before it (#34): what the engine sent as a delta, already put into
+ * the scene's lists. The viewport can change its own copy of the geometry in the same places instead of building it all
+ * again. Every op is `[at, remove, insert]` in triangles (or segments), done in order on the list as the ops before it left it.
+ */
+export interface ScenePatch {
+  /** `srev` of the scene this one follows */
+  baseRev: number;
+  tris: [number, number, number][];
+  edges: [number, number, number][];
+  soft: [number, number, number][];
+  /** the data the ops put in, the same lists as the scene's (triangles and segments of every insert, in order) */
+  added: { positions: Float32Array; colors: Float32Array; backColors: Float32Array; pbr: Float32Array; triFace: Uint32Array; edges: Float32Array; softEdges: Float32Array };
+}
+
 export interface Scene {
+  /**
+   * Components placed many times, drawn as instances (#33; see instanced.ts). Their placements are not in `rest`; the lists
+   * named `positions`, `triFace`, `edges` ... of a scene that has these are getters that expand them on first use.
+   */
+  instanced?: InstancedGroup[];
+  /** the scene's lists less what `instanced` draws (only on a scene that has groups) */
+  rest?: SceneLists;
+  /** which scene this is, for the engine to send only what changed since (see `loadScene`) */
+  srev?: number;
+  /** set when this scene came as a delta from the one before it */
+  patch?: ScenePatch;
   /** the parts are laid out flat to look at; null or absent: the model as it is */
   laid_out?: LaidOut | null;
   /** who made the step Undo would take back / Redo would do again: "you", "plugin “X”", "an agent" */
@@ -193,40 +222,40 @@ export interface Scene {
   /** subdivision objects' editable cages, by group id */
   cages?: Record<string, { points: number[][]; faces: number[][]; materials: (string | null)[]; creases: number[][]; levels: number; symmetry: { axis: number; center: number } | null }>;
   /** texture coordinates, two per vertex */
-  uvs: number[];
+  uvs: Float32Array;
   /** per triangle: 1 when its face holds its own texture coordinates (an unwrap); the checker shows those; empty when none do */
-  triUv?: number[];
+  triUv?: Uint8Array;
   /** marked UV seams: line segments (6 numbers each), world space */
-  seams?: number[];
+  seams?: Float32Array;
   /** vertex colours: an rgb tint per vertex (3 numbers each, like `positions`); empty when nothing is painted */
-  vcolors?: number[];
+  vcolors?: Float32Array;
   /** per triangle: index into `textures`, or -1 */
-  triTex: number[];
+  triTex: Int32Array;
   /** material names of the images in use */
   textures: string[];
   materials: MaterialInfo[];
-  positions: number[];
+  positions: Float32Array;
   /** per triangle: r, g, b */
-  colors: number[];
+  colors: Float32Array;
   /** per triangle: r, g, b */
-  backColors: number[];
+  backColors: Float32Array;
   /** per triangle: roughness, metalness (the physically based style) */
-  pbr?: number[];
+  pbr?: Float32Array;
   /** owner of each triangle: a face id, or a component instance id */
-  triFace: number[];
+  triFace: Uint32Array;
   faces: FaceInfo[];
   edgeList: EdgeInfo[];
   /** video clips, played in order */
   timeline?: { clips: Clip[] };
-  edges: number[];
-  edgeIds: number[];
+  edges: Float32Array;
+  edgeIds: Uint32Array;
   /** per segment of `edges`: 0 for the default line, else a 1-based index into `edgeStyles` */
-  edgeStyle?: number[];
+  edgeStyle?: Uint16Array;
   /** the distinct pens: width in paper mm, dash pattern in paper mm, rgb */
   edgeStyles?: { w: number; dash: number[]; color: [number, number, number] }[];
-  softEdges: number[];
+  softEdges: Float32Array;
   /** segments of what is hidden (empty when nothing is), for View > Hidden Geometry */
-  ghostEdges?: number[];
+  ghostEdges?: Float32Array;
   groups: GroupInfo[];
   instances: InstanceInfo[];
   figures?: Figure[];
@@ -235,8 +264,8 @@ export interface Scene {
   activeGroup: number | null;
   editing: number | null;
   /** when editing a component: its faces' triangles (world space) and ids */
-  editPositions: number[];
-  editTriFace: number[];
+  editPositions: Float32Array;
+  editTriFace: Uint32Array;
   /** instance transform used to show the component being edited (column-major) */
   editTransform: number[];
   tags: Record<string, boolean>;
@@ -345,11 +374,21 @@ function handOver(r: Reply): Reply {
   });
   return r;
 }
+/**
+ * The desktop app's engine commands run off the window's thread (so a long Open or a big scene never freezes the
+ * window, #296), where they could overtake one another. They go one after another, in the order they were asked.
+ */
+let lastCall: Promise<unknown> = Promise.resolve();
+function inOrder<T>(call: () => Promise<T>): Promise<T> {
+  const mine = lastCall.then(call, call);
+  lastCall = mine.catch(() => undefined);
+  return mine;
+}
 const wasmExec = (cmd: Record<string, unknown>, as: "ui" | "plugin", plugin: string | null = null) =>
   ask<Reply>({ op: "exec", cmd, as, plugin }).then(handOver, (e: Error) => ({ ok: false, error: `SketchCraft's engine stopped: ${e.message}` }) as Reply);
 
 /** Run an engine command as the person using the app. */
-export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("exec", { cmd }) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
+export const exec = (cmd: Record<string, unknown>) => (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd })).then((r) => (onMobileApp ? settleSaves(cmd, r) : r)) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or
@@ -357,10 +396,150 @@ export const exec = (cmd: Record<string, unknown>) => (inTauri ? invoke<Reply>("
  * through here, never through `exec`.
  */
 export const execPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
-  (inTauri ? invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null }) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
-export const loadScene = () => (inTauri ? invoke<Scene>("scene") : inWasm ? ask<Scene>({ op: "scene" }) : http<Scene>("/scene"));
+  (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null })) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
+/**
+ * Read a scene the engine sent as bytes (core/src/scene.rs `Bulk::encode`, #332): "SCN1", the header's length (u32), the
+ * header (JSON: the scene without its big arrays, and a table of those), then the arrays as little-endian numbers, each
+ * on a multiple of 8 bytes counted from the first multiple of 8 after the header. The big arrays become typed arrays
+ * over the same buffer: no copying, and no parsing of millions of numbers as text. The model's faces and edges
+ * (`faces`, `edgeList`) come as columns (see `Bulk::encode`) and are made into the same lists of objects the JSON holds.
+ */
+export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x53434e31) throw new Error("the engine's scene is not in a form this page knows");
+  const hlen = dv.getUint32(4, true);
+  if (hlen > buf.byteLength - 8) throw new Error("the engine's scene is cut short");
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen))) as { scene: Record<string, unknown>; arrays: { name: string; type: string; offset: number; length: number }[]; materials: string[]; drafts: [number, EdgeDraft][] };
+  const base = Math.ceil((8 + hlen) / 8) * 8;
+  const scene = head.scene;
+  const col: Record<string, ArrayLike<number>> = {};
+  for (const a of head.arrays) {
+    const at = base + a.offset;
+    const list =
+      a.type === "f32" ? new Float32Array(buf, at, a.length)
+      : a.type === "f64" ? new Float64Array(buf, at, a.length)
+      : a.type === "u32" ? new Uint32Array(buf, at, a.length)
+      : a.type === "i32" ? new Int32Array(buf, at, a.length)
+      : a.type === "u16" ? new Uint16Array(buf, at, a.length)
+      : new Uint8Array(buf, at, a.length);
+    if (a.name.includes(":")) col[a.name] = list;
+    else scene[a.name] = list;
+  }
+  const none = (v: number) => (v < 0 ? null : v);
+  const faceId = col["faces:id"] ?? [];
+  const { "faces:normal": fn, "faces:start": fs, "faces:outer": fo, "faces:group": fg, "faces:area": fa, "faces:material": fm, "faces:hidden": fh } = col;
+  // the columns say how many faces there are and where each one's corners are: they must agree before they are walked
+  const nf = faceId.length;
+  if (nf > 0) {
+    const short = (c: ArrayLike<number> | undefined, n: number) => !c || c.length < n;
+    if (short(fs, nf + 1) || short(fo, 0) || short(fn, nf * 3) || short(fg, nf) || short(fa, nf) || short(fm, nf) || short(fh, nf)) throw new Error("the engine's scene has faces that do not add up");
+    if (fs[0] !== 0 || fs[nf] * 3 > fo.length) throw new Error("the engine's scene has faces that do not add up");
+    for (let i = 0; i < nf; i++) if (!(fs[i + 1] >= fs[i])) throw new Error("the engine's scene has faces that do not add up");
+    for (let i = 0; i < nf; i++) if (fm[i] >= head.materials.length) throw new Error("the engine's scene names a material that is not there");
+  }
+  const faces: FaceInfo[] = new Array(faceId.length);
+  for (let i = 0; i < faceId.length; i++) {
+    const outer: Vec3[] = [];
+    for (let k = fs[i]; k < fs[i + 1]; k++) outer.push([fo[k * 3], fo[k * 3 + 1], fo[k * 3 + 2]]);
+    faces[i] = { id: faceId[i], normal: [fn[i * 3], fn[i * 3 + 1], fn[i * 3 + 2]], outer, group: none(fg[i]), area: fa[i], material: fm[i] < 0 ? null : head.materials[fm[i]], hidden: fh[i] === 1 };
+  }
+  scene.faces = faces;
+  const edgeId = col["edges:id"] ?? [];
+  const { "edges:ab": ea, "edges:v": ev, "edges:group": eg, "edges:curve": ec, "edges:flags": ef } = col;
+  const ne = edgeId.length;
+  if (ne > 0 && [[ea, 6], [ev, 2], [eg, 1], [ec, 1], [ef, 1]].some(([c, k]) => !c || (c as ArrayLike<number>).length < ne * (k as number))) throw new Error("the engine's scene has lines that do not add up");
+  const edgeList: EdgeInfo[] = new Array(edgeId.length);
+  for (let i = 0; i < edgeId.length; i++) {
+    edgeList[i] = { seam: (ef[i] & 2) !== 0, draft: null, id: edgeId[i], a: [ea[i * 6], ea[i * 6 + 1], ea[i * 6 + 2]], b: [ea[i * 6 + 3], ea[i * 6 + 4], ea[i * 6 + 5]], va: ev[i * 2], vb: ev[i * 2 + 1], soft: (ef[i] & 1) !== 0, group: none(eg[i]), curve: none(ec[i]) };
+  }
+  for (const [i, d] of head.drafts) {
+    if (!Number.isInteger(i) || i < 0 || i >= edgeList.length) throw new Error("the engine's scene has a line style for a line that is not there");
+    edgeList[i].draft = d;
+  }
+  scene.edgeList = edgeList;
+  if (scene.delta) return applyDelta(prev, scene);
+  attachInstanced(scene);
+  return scene as unknown as Scene;
+}
+
+type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array;
+/** the faces or edges of `prev` less the ones with ids in `remove`, with `rows` (sorted by id) put in where they belong */
+function mergeRows<T extends { id: number }>(prev: T[], remove: Set<number>, rows: T[]): T[] {
+  if (!remove.size && !rows.length) return prev;
+  const out: T[] = [];
+  let r = 0;
+  for (const x of prev) {
+    if (remove.has(x.id)) continue;
+    while (r < rows.length && rows[r].id < x.id) out.push(rows[r++]);
+    out.push(x);
+  }
+  while (r < rows.length) out.push(rows[r++]);
+  return out;
+}
+
+/** The scene after a delta (core/src/scene.rs `delta`, #34): `d` is what was decoded (the small rest of the scene whole, the inserted data in the lists' own names, the changed faces and edges), `prev` the scene it follows. */
+function applyDelta(prev: Scene | undefined, d: Record<string, unknown>): Scene {
+  const delta = d.delta as { base: number; tris: Ops; edges: Ops; soft: Ops; removeFaces: number[]; removeEdges: number[] };
+  if (!prev || prev.instanced || prev.srev !== delta.base) throw new Error("the scene this follows is not the one held");
+  const added = { positions: d.positions, colors: d.colors, backColors: d.backColors, pbr: d.pbr, triFace: d.triFace, triTex: d.triTex, edges: d.edges, edgeIds: d.edgeIds, softEdges: d.softEdges } as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const own = new Set(["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "delta", "faces", "edgeList"]);
+  const out: Record<string, unknown> = { ...(prev as unknown as Record<string, unknown>) };
+  for (const [k, v] of Object.entries(d)) if (!own.has(k)) out[k] = v;
+  const tri = (name: keyof Scene, stride: number, a: Typed) => spliceList(prev[name] as Typed, stride, delta.tris, a);
+  out.positions = tri("positions", 9, added.positions);
+  out.colors = tri("colors", 3, added.colors);
+  out.backColors = tri("backColors", 3, added.backColors);
+  out.pbr = tri("pbr", 2, added.pbr);
+  out.triFace = tri("triFace", 1, added.triFace);
+  out.triTex = tri("triTex", 1, added.triTex);
+  out.edges = spliceList(prev.edges, 6, delta.edges, added.edges as Float32Array);
+  out.edgeIds = spliceList(prev.edgeIds, 1, delta.edges, added.edgeIds as Uint32Array);
+  out.softEdges = spliceList(prev.softEdges, 6, delta.soft, added.softEdges as Float32Array);
+  out.faces = mergeRows(prev.faces, new Set(delta.removeFaces), d.faces as FaceInfo[]);
+  out.edgeList = mergeRows(prev.edgeList, new Set(delta.removeEdges), d.edgeList as EdgeInfo[]);
+  out.patch = { baseRev: delta.base, tris: delta.tris, edges: delta.edges, soft: delta.soft, added: { positions: added.positions, colors: added.colors, backColors: added.backColors, pbr: added.pbr, triFace: added.triFace, edges: added.edges, softEdges: added.softEdges } } satisfies ScenePatch;
+  return out as unknown as Scene;
+}
+/** the scene as bytes, from the desktop app, the dev bridge or the engine in the page's worker (the JSON `scene` stays for tests, MCP and the command line); `since`: the `srev` of the scene held, for only what changed */
+async function sceneBytes(since?: number): Promise<ArrayBuffer> {
+  if (inTauri) return inOrder(() => invoke<ArrayBuffer>("scene_bin", { since: since ?? null }));
+  if (inWasm) return ask<ArrayBuffer>({ op: "scene_bin", since: since ?? 0 });
+  const token = (await readToken()).trim();
+  const url = BRIDGE + "/scene.bin" + (since ? `?since=${since}` : "");
+  let r = await fetch(url, { headers: { "X-Sketchcraft-Token": token } });
+  if (r.status === 403) {
+    bridgeToken = null; // restarted bridge: new token
+    r = await fetch(url, { headers: { "X-Sketchcraft-Token": (await readToken()).trim() } });
+  }
+  return r.arrayBuffer();
+}
+/** the scene the page holds, which the next one is asked as a change from (#34) */
+let held: Scene | null = null;
+/**
+ * The engine's scene. After the first, only what changed is asked for and sent when it can be (a move, a new shape: the
+ * scene then has a `patch`); the engine sends the whole scene when it can't follow, and so does this when what it sent doesn't fit.
+ */
+export async function loadScene(): Promise<Scene> {
+  // (localStorage "sketchcraft.noDelta" = "1": always the whole scene, for the benchmark's "before")
+  const since = localStorage.getItem("sketchcraft.noDelta") === "1" ? undefined : held?.srev;
+  let sc: Scene;
+  try {
+    const t0 = performance.now();
+    const bytes = await sceneBytes(since);
+    const t1 = performance.now();
+    sc = decodeScene(bytes, held ?? undefined);
+    // (dev builds: the benchmark reads how long each part took)
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__sceneTimes = { fetchMs: t1 - t0, decodeMs: performance.now() - t1, bytes: bytes.byteLength, delta: !!sc.patch };
+  } catch (e) {
+    if (since == null) throw e;
+    held = null;
+    sc = decodeScene(await sceneBytes());
+  }
+  held = sc;
+  return sc;
+}
 /** whether another program changed the model; in a browser tab nothing else can */
-export const sync = () => (inTauri ? invoke<boolean>("sync") : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
+export const sync = () => (inTauri ? inOrder(() => invoke<boolean>("sync")) : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
 
 /** The built-in library. `figure`: a scale figure (people, cyclists, flat cars), listed on its own. */
 export const ASSETS: readonly { key: string; name: string; figure?: boolean }[] = [

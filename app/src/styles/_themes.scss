@@ -75,7 +75,7 @@
   .doc,
   .measure input,
   .measure label {
-    font-family: "SF Mono", Menlo, monospace;
+    font-family: "SF Mono", Menlo, monospace, "SketchCraft Fallback";
     color: #39ff6a;
     text-shadow: 0 0 6px rgba(57, 255, 106, 0.55);
   }
@@ -214,7 +214,7 @@
   kbd,
   .section-title,
   .ws-strip .lbl {
-    font-family: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+    font-family: "IBM Plex Mono", "SF Mono", Menlo, monospace, "SketchCraft Fallback";
   }
 
   .section-title {

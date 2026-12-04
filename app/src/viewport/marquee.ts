@@ -62,7 +62,7 @@ export function selectMarquee(scene: MarqueeScene, viewProjection: Matrix4, rect
   const hits: Record<keyof Sel, Map<number, boolean>> = {
     faces: new Map(), edges: new Map(), groups: new Map(), instances: new Map(),
   };
-  const primitive = (target: Target | undefined, xyz: readonly number[], at: number, count: number) => {
+  const primitive = (target: Target | undefined, xyz: ArrayLike<number>, at: number, count: number) => {
     if (!target) return;
     const hit = hits[target.kind];
     if (hit.get(target.id) === crossing) return;

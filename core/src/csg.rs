@@ -48,6 +48,101 @@ fn tick() {
         panic!("{TOO_SLOW}");
     }
 }
+/// How deep into a tree the work may be split over threads, and the fewest polygons worth a thread (#31).
+const SPLIT_DEPTH: usize = 6;
+const SPLIT_POLYS: usize = 4000;
+/// The fewest polygons one plane sorts across threads.
+const SORT_PAR_MIN: usize = 1500;
+
+/// `par::join` for the two halves of a tree: the thread-locals a boolean runs by (its time limit, the budget of pieces) go
+/// to the other thread, and the pieces it made are added to this thread's count after, so the limit trips exactly when
+/// one thread would have tripped it (the total is the same however the work is shared). Results are the same either way.
+fn fork<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B) {
+    let (stop, limit, start) = (STOP_AT.with(|s| s.get()), PIECE_LIMIT.with(|l| l.get()), PIECES.with(|p| p.get()));
+    let ((ra, made_a), (rb, made_b)) = crate::par::join(
+        || {
+            let r = a();
+            (r, PIECES.with(|p| p.get()) - start)
+        },
+        move || {
+            STOP_AT.with(|s| s.set(stop));
+            PIECE_LIMIT.with(|l| l.set(limit));
+            PIECES.with(|p| p.set(start));
+            let r = b();
+            (r, PIECES.with(|p| p.get()) - start)
+        },
+    );
+    let total = start + made_a + made_b;
+    PIECES.with(|p| p.set(total));
+    if total > limit {
+        panic!("{TOO_COMPLEX}");
+    }
+    (ra, rb)
+}
+
+/// `par::map_owned` for the boolean's work: each chunk runs with the same time limit and piece limit, counts the pieces it
+/// makes on its own (so the thread it runs on is left as it was), and the counts are added to this thread's after, which
+/// trips the limit exactly when one thread working through everything would have (the total does not depend on the
+/// sharing).
+fn par_pieces<T: Send, R: Send>(items: Vec<T>, chunk: usize, f: impl Fn(Vec<T>) -> R + Sync) -> Vec<R> {
+    let (stop, limit, start) = (STOP_AT.with(|s| s.get()), PIECE_LIMIT.with(|l| l.get()), PIECES.with(|p| p.get()));
+    let parts = crate::par::map_owned(items, chunk, |item| {
+        let (was_stop, was_limit, was_pieces) = (STOP_AT.with(|s| s.get()), PIECE_LIMIT.with(|l| l.get()), PIECES.with(|p| p.get()));
+        STOP_AT.with(|s| s.set(stop));
+        PIECE_LIMIT.with(|l| l.set(limit));
+        PIECES.with(|p| p.set(start));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(item)));
+        let made = PIECES.with(|p| p.get()) - start;
+        STOP_AT.with(|s| s.set(was_stop));
+        PIECE_LIMIT.with(|l| l.set(was_limit));
+        PIECES.with(|p| p.set(was_pieces));
+        match r {
+            Ok(v) => (v, made),
+            Err(e) => std::panic::resume_unwind(e),
+        }
+    });
+    let total = start + parts.iter().map(|p| p.1).sum::<usize>();
+    PIECES.with(|p| p.set(total));
+    if total > limit {
+        panic!("{TOO_COMPLEX}");
+    }
+    parts.into_iter().map(|p| p.0).collect()
+}
+
+/// Sort every polygon of `polys` by `pl` (see `Plane::split`): into the polygons that lie on the plane (`here`, front
+/// facing first then back facing, per polygon, as `build` keeps them; with `clip` they go to the front and back lists
+/// instead, as `clip_polys` has them), the front and the back. A long list is sorted in chunks on every core and the chunks
+/// are joined in order, so the lists come out as when one thread sorts them one by one; the pieces a chunk made are
+/// added to this thread's budget (see `fork`).
+fn sort_polys(pl: &Plane, polys: Vec<Poly>, clip: bool) -> (Vec<Poly>, Vec<Poly>, Vec<Poly>) {
+    let one = |ps: Vec<Poly>| {
+        let (mut here, mut f, mut b) = (Vec::new(), Vec::new(), Vec::new());
+        for p in ps {
+            let (mut cf, mut cb) = (Vec::new(), Vec::new());
+            pl.split(p, &mut cf, &mut cb, &mut f, &mut b);
+            if clip {
+                f.extend(cf);
+                b.extend(cb);
+            } else {
+                here.extend(cf);
+                here.extend(cb);
+            }
+        }
+        (here, f, b)
+    };
+    if polys.len() < SORT_PAR_MIN || crate::par::threads() <= 1 {
+        return one(polys);
+    }
+    let parts = par_pieces(polys, 512, one);
+    let (mut here, mut f, mut b) = (Vec::new(), Vec::new(), Vec::new());
+    for (h, ff, bb) in parts {
+        here.extend(h);
+        f.extend(ff);
+        b.extend(bb);
+    }
+    (here, f, b)
+}
+
 /// Points closer than this are the same point in a result.
 const WELD_TOL: f64 = 2.5e-5;
 
@@ -89,29 +184,25 @@ struct Plane {
 
 impl Plane {
     /// Sort `p` into the four lists, splitting it if it spans the plane.
-    fn split(&self, p: &Poly, cof: &mut Vec<Poly>, cob: &mut Vec<Poly>, front: &mut Vec<Poly>, back: &mut Vec<Poly>) {
+    fn split(&self, p: Poly, cof: &mut Vec<Poly>, cob: &mut Vec<Poly>, front: &mut Vec<Poly>, back: &mut Vec<Poly>) {
         tick();
         const CO: u8 = 0;
         const FR: u8 = 1;
         const BK: u8 = 2;
-        let mut kind = 0u8;
-        let types: Vec<u8> = p
-            .pts
-            .iter()
-            .map(|v| {
-                let t = self.n.dot(*v) - self.w;
-                let k = if t < -EPS { BK } else if t > EPS { FR } else { CO };
-                kind |= k;
-                k
-            })
-            .collect();
+        // (the sides of each corner are only kept for a polygon that is cut: most are wholly on one side, and need no list)
+        let side = |v: &DVec3| {
+            let t = self.n.dot(*v) - self.w;
+            if t < -EPS { BK } else if t > EPS { FR } else { CO }
+        };
+        let kind = p.pts.iter().fold(0u8, |k, v| k | side(v));
         match kind {
             CO => {
-                if self.n.dot(p.n) > 0.0 { cof } else { cob }.push(p.clone());
+                if self.n.dot(p.n) > 0.0 { cof } else { cob }.push(p);
             }
-            FR => front.push(p.clone()),
-            BK => back.push(p.clone()),
+            FR => front.push(p),
+            BK => back.push(p),
             _ => {
+                let types: Vec<u8> = p.pts.iter().map(side).collect();
                 let (mut f, mut b) = (Vec::new(), Vec::new());
                 let k = p.pts.len();
                 for i in 0..k {
@@ -143,11 +234,11 @@ impl Plane {
                 });
                 if f.len() >= 3 && geom::newell_raw(&f).length() > 2e-12 {
                     budget(1);
-                    front.push(Poly { pts: f, ..p.clone() });
+                    front.push(Poly { pts: f, n: p.n, w: p.w, material: p.material.clone() });
                 }
                 if b.len() >= 3 && geom::newell_raw(&b).length() > 2e-12 {
                     budget(1);
-                    back.push(Poly { pts: b, ..p.clone() });
+                    back.push(Poly { pts: b, n: p.n, w: p.w, material: p.material });
                 }
             }
         }
@@ -187,33 +278,111 @@ impl Node {
     }
 
     /// The parts of `polys` outside this solid.
-    fn clip_polys(&self, polys: Vec<Poly>) -> Vec<Poly> {
-        let Some(pl) = self.plane else { return polys };
-        let (mut f, mut b) = (Vec::new(), Vec::new());
-        for p in &polys {
-            let (mut cf, mut cb) = (Vec::new(), Vec::new());
-            pl.split(p, &mut cf, &mut cb, &mut f, &mut b);
-            f.extend(cf);
-            b.extend(cb);
+    ///
+    /// The polygons go down the tree one by one and never meet, so a long list is cut into chunks that go down on every
+    /// core. Each walk down the tree hands its kept pieces over in the same places (`clip_events`: one list per place
+    /// where the front of the tree ends, in the order the walk reaches them), so the chunks' lists are joined place by place
+    /// and the result is the one a single walk gives (#31). The pieces a chunk makes are added to this thread's budget.
+    fn clip_polys(&self, polys: Vec<Poly>, _depth: usize) -> Vec<Poly> {
+        if self.plane.is_none() {
+            return polys;
         }
-        let f = match &self.front {
-            Some(n) => n.clip_polys(f),
-            None => f,
-        };
-        let b = match &self.back {
-            Some(n) => n.clip_polys(b),
-            None => Vec::new(),
-        };
-        f.into_iter().chain(b).collect()
+        const PAR_MIN: usize = 24;
+        let threads = crate::par::threads();
+        if polys.len() < PAR_MIN || threads <= 1 {
+            let mut events = Vec::new();
+            self.clip_events(polys, &mut events);
+            return events.into_iter().flatten().collect();
+        }
+        let chunk = polys.len().div_ceil(threads * 4).max(8);
+        let parts: Vec<Vec<Vec<Poly>>> = par_pieces(polys, chunk, |ps| {
+            let mut events = Vec::new();
+            self.clip_events(ps, &mut events);
+            events
+        });
+        let places = parts[0].len();
+        let mut out: Vec<Poly> = Vec::new();
+        let mut lists: Vec<std::vec::IntoIter<Vec<Poly>>> = parts.into_iter().map(|p| p.into_iter()).collect();
+        for _ in 0..places {
+            for l in lists.iter_mut() {
+                out.extend(l.next().unwrap());
+            }
+        }
+        out
     }
 
-    fn clip_to(&mut self, other: &Node) {
-        self.polys = other.clip_polys(std::mem::take(&mut self.polys));
+    /// One walk of `polys` down the tree: what is kept comes out as one list per place where the front of the tree ends
+    /// (every walk reaches the same places in the same order, whatever the polygons are).
+    fn clip_events(&self, polys: Vec<Poly>, out: &mut Vec<Vec<Poly>>) {
+        let Some(pl) = self.plane else {
+            out.push(polys);
+            return;
+        };
+        let (_, f, b) = sort_polys(&pl, polys, true);
+        match &self.front {
+            Some(n) => n.clip_events(f, out),
+            None => out.push(f),
+        }
+        if let Some(n) = &self.back {
+            n.clip_events(b, out);
+        }
+    }
+
+    /// Every node's polygons, taken out in tree order (`put_polys` puts them back in the same order).
+    fn take_polys(&mut self, out: &mut Vec<Vec<Poly>>) {
+        out.push(std::mem::take(&mut self.polys));
         if let Some(f) = &mut self.front {
-            f.clip_to(other);
+            f.take_polys(out);
         }
         if let Some(b) = &mut self.back {
-            b.clip_to(other);
+            b.take_polys(out);
+        }
+    }
+
+    fn put_polys(&mut self, from: &mut std::vec::IntoIter<Vec<Poly>>) {
+        self.polys = from.next().unwrap_or_default();
+        if let Some(f) = &mut self.front {
+            f.put_polys(from);
+        }
+        if let Some(b) = &mut self.back {
+            b.put_polys(from);
+        }
+    }
+
+    /// Cut away what is inside `other` from every polygon of this tree. The nodes' lists are independent of each other,
+    /// so on several cores a long list goes down `other` in chunks (see `clip_polys`) and the short ones are shared out
+    /// whole; every list comes back to its own node, so the tree is as one thread would leave it (#31).
+    fn clip_to(&mut self, other: &Node, _depth: usize) {
+        if crate::par::threads() <= 1 {
+            self.clip_to_seq(other);
+            return;
+        }
+        let mut lists = Vec::new();
+        self.take_polys(&mut lists);
+        let mut done: Vec<Option<Vec<Poly>>> = (0..lists.len()).map(|_| None).collect();
+        // long lists first, each on every core; the rest together
+        let mut short: Vec<(usize, Vec<Poly>)> = Vec::new();
+        for (i, l) in lists.into_iter().enumerate() {
+            if l.len() >= 24 {
+                done[i] = Some(other.clip_polys(l, 0));
+            } else {
+                short.push((i, l));
+            }
+        }
+        for (i, r) in par_pieces(short, 16, |c| c.into_iter().map(|(i, l)| (i, other.clip_polys(l, 0))).collect::<Vec<_>>()).into_iter().flatten() {
+            done[i] = Some(r);
+        }
+        let mut it = done.into_iter().map(|d| d.unwrap_or_default()).collect::<Vec<_>>().into_iter();
+        self.put_polys(&mut it);
+    }
+
+    fn clip_to_seq(&mut self, other: &Node) {
+        self.polys = other.clip_polys(std::mem::take(&mut self.polys), 0);
+        if let Some(f) = &mut self.front {
+            f.clip_to_seq(other);
+        }
+        if let Some(b) = &mut self.back {
+            b.clip_to_seq(other);
         }
     }
 
@@ -236,12 +405,13 @@ impl Node {
             panic!("{TOO_DEEP}");
         }
         let pl = *self.plane.get_or_insert(Plane { n: polys[0].n, w: polys[0].w });
-        let (mut f, mut b) = (Vec::new(), Vec::new());
-        for p in &polys {
-            let (mut cf, mut cb) = (Vec::new(), Vec::new());
-            pl.split(p, &mut cf, &mut cb, &mut f, &mut b);
-            self.polys.extend(cf);
-            self.polys.extend(cb);
+        let (here, f, b) = sort_polys(&pl, polys, false);
+        self.polys.extend(here);
+        if depth < SPLIT_DEPTH && f.len().min(b.len()) >= SPLIT_POLYS / 4 {
+            let Node { front, back, .. } = self;
+            let (fr, bk) = (front.get_or_insert_with(Default::default), back.get_or_insert_with(Default::default));
+            fork(|| fr.build(f, depth + 1), || bk.build(b, depth + 1));
+            return;
         }
         if !f.is_empty() {
             self.front.get_or_insert_with(Default::default).build(f, depth + 1);
@@ -294,43 +464,45 @@ fn local_origin(a: &[Poly], b: &[Poly]) -> DVec3 {
 
 fn boolean_local(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate::clock::Instant>, max_pieces: usize) -> Result<Vec<Poly>> {
     // deep trees recurse deeply: give the work a big stack
-    crate::par::with_big_stack(256 << 20, move || {
+    // the thread count of the caller goes with the work to its own big-stack thread
+    let threads = crate::par::threads();
+    crate::par::with_big_stack(256 << 20, move || crate::par::with_threads(threads, || {
             PIECES.with(|c| c.set(0));
             PIECE_LIMIT.with(|c| c.set(max_pieces));
             STOP_AT.with(|c| c.set(stop_at));
             WORK.with(|c| c.set(0));
-            let (mut a, mut b) = (Node::new(a), Node::new(b));
+            let (mut a, mut b) = fork(|| Node::new(a), || Node::new(b));
             match op {
                 Op::Union => {
-                    a.clip_to(&b);
-                    b.clip_to(&a);
+                    a.clip_to(&b, 0);
+                    b.clip_to(&a, 0);
                     b.invert();
-                    b.clip_to(&a);
+                    b.clip_to(&a, 0);
                     b.invert();
                     a.build(b.all(), 0);
                 }
                 Op::Subtract => {
                     a.invert();
-                    a.clip_to(&b);
-                    b.clip_to(&a);
+                    a.clip_to(&b, 0);
+                    b.clip_to(&a, 0);
                     b.invert();
-                    b.clip_to(&a);
+                    b.clip_to(&a, 0);
                     b.invert();
                     a.build(b.all(), 0);
                     a.invert();
                 }
                 Op::Intersect => {
                     a.invert();
-                    b.clip_to(&a);
+                    b.clip_to(&a, 0);
                     b.invert();
-                    a.clip_to(&b);
-                    b.clip_to(&a);
+                    a.clip_to(&b, 0);
+                    b.clip_to(&a, 0);
                     a.build(b.all(), 0);
                     a.invert();
                 }
             }
             a.all()
-        })
+        }))
         .map_err(|e| anyhow::anyhow!("couldn't start the boolean: {e}"))?
         .map_err(|e| {
             let slow = e.downcast_ref::<&str>().is_some_and(|s| *s == TOO_SLOW) || e.downcast_ref::<String>().is_some_and(|s| s == TOO_SLOW);

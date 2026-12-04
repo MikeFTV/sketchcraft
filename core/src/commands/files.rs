@@ -134,7 +134,14 @@ impl Engine {
             Command::ImportObj { path, text, up, scale, at, name } => {
                 let text = match (text, &path) {
                     (Some(t), _) => t,
-                    (None, Some(p)) => std::fs::read_to_string(p)?,
+                    (None, Some(p)) => {
+                        // the file is read whole, and a model takes several times its size once imported
+                        let len = std::fs::metadata(p)?.len();
+                        if len > MAX_OBJ_BYTES {
+                            bail!("{p} is {} MB; SketchCraft imports OBJ files up to {} MB", len >> 20, MAX_OBJ_BYTES >> 20);
+                        }
+                        std::fs::read_to_string(p)?
+                    }
                     _ => bail!("import_obj needs a path or text"),
                 };
                 let p = path.as_deref().map(std::path::Path::new);
@@ -171,6 +178,39 @@ impl Engine {
                 });
                 let r = crate::skp::import(m, &bytes, v3(at), &label)?;
                 json!({"group": r.group, "version": r.version, "faces": r.faces, "components": r.components, "placed": r.placed, "dimensions": r.dimensions, "labels": r.labels, "skipped_annotations": r.skipped_annotations, "dimensions_attached": r.dimensions_attached, "dimensions_unattached": r.dimensions_unattached, "screen_texts": r.screen_texts, "skipped_labels": crate::policy::untrusted_text(&r.skipped_labels), "report": skp_report(&r), "openings_cut": r.openings_cut, "camera": r.camera.map(|(eye, target, fov)| json!({"eye": eye, "target": target, "fov": fov}))})
+            }
+            Command::ImportSketchcraft { path, data, at, name } => {
+                // its components would land in the open component's own table, under ids that can match the model's: close it first
+                if self.ctx.is_some() {
+                    bail!("close the component you're editing first: a model's components can't be imported inside one");
+                }
+                let text = match (data, &path) {
+                    (Some(d), _) => {
+                        if d.len() as u64 > MAX_OPEN_BYTES {
+                            bail!("that model is {} MB; SketchCraft imports models up to {} MB", d.len() >> 20, MAX_OPEN_BYTES >> 20);
+                        }
+                        d
+                    }
+                    (None, Some(p)) => {
+                        // read whole, and a model takes several times its size once it is in memory
+                        let len = std::fs::metadata(p)?.len();
+                        if len > MAX_OPEN_BYTES {
+                            bail!("{p} is {} MB; SketchCraft imports models up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
+                        }
+                        std::fs::read_to_string(p)?
+                    }
+                    _ => bail!("import_sketchcraft needs a path or data"),
+                };
+                let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| crate::library::nice_name(&s.to_string_lossy()))).unwrap_or_else(|| "Imported model".into());
+                let (mut src, repair) = crate::library::parse_model(&text, &label)?;
+                drop(text);
+                crate::library::ready_to_place(&mut src, &label)?;
+                let (faces, groups, parts, materials, tags) = (src.faces.len() + src.definitions.values().map(|d| d.model.faces.len()).sum::<usize>(), src.groups.len(), src.definitions.len(), src.materials.len(), src.tags.len());
+                let instance = crate::library::import_model(m, src, &label, v3(at))?;
+                let component = m.instances[&instance].def;
+                let mut v = json!({"instance": instance, "component": component, "name": label, "faces": faces, "groups": groups, "components": parts, "materials": materials, "tags": tags});
+                repair.add_to(&mut v);
+                v
             }
             Command::ImportCloud { path, units, max_points } => {
                 let scale = match units.as_deref().unwrap_or("m") {

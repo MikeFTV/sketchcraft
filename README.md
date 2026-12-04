@@ -61,7 +61,8 @@ turn a DXF into surfaces you can pull up, and the **Curve** tool draws smooth
 curves through the points you click.
 
 **Pictures and walkthroughs.** Photoreal renders, sun studies, walkthrough
-videos, and styles from sketchy to blueprint.
+videos, and styles from sketchy to blueprint. **Live link** keeps an exported copy up to date for D5 Render,
+Twinmotion, Lumion or Blender to reload ([how](docs/guide/05-files.md#live-link-keep-a-renderers-copy-up-to-date)).
 
 <p align="center"><img src="docs/demos/studio-render.gif" alt="Rendering a model in the studio" width="860"></p>
 
@@ -172,8 +173,9 @@ Plugins are small JavaScript files that add commands, ask questions with forms,
 and build or measure geometry. They run sandboxed (no network, no files). A
 subset of SketchUp's Ruby API runs too (`.rb` and `.rbz`).
 [Writing a plugin](docs/PLUGINS.md), with the built-in
-[Cut list](core/plugins/cutlist/main.js) and [Shelves](core/plugins/shelves/main.js)
-as examples.
+[Cut list](core/plugins/cutlist/main.js) and [Shelf unit](core/plugins/shelves/main.js)
+as examples. Cut list and Map region come with the app; Trace a GIF, Shelf unit and Stud wall are free
+downloads at [trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) (**File › Plugins ▸ Get more plugins…**).
 
 ## Building from source
 
