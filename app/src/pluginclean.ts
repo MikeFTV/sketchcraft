@@ -24,7 +24,7 @@ export interface PluginField {
   type?: "length" | "number" | "text" | "choice" | "check" | "file" | "region";
   /** a file field's extensions, without dots ("gif") */
   accept?: string[];
-  /** a file field's sample, shipped with the app (samples/<name>): a built-in plugin's "Use the sample" button */
+  /** a file field's sample (a plain file name): from the app's samples/ for a built-in plugin, else from the plugin's own folder */
   sample?: string;
   /** a small heading shown above this field (it starts a section of the form) */
   section?: string;

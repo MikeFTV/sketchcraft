@@ -125,14 +125,14 @@ describe("3D brush", () => {
     expect(makeTri([0, 0, 0, 1, 0, 0, 2, 0, 0], [[0, 0], [1, 0], [2, 0]])).toBeNull();
   });
   it("takes its triangles from the scene by material", () => {
-    const s = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1], uvs: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], triTex: [-1, 1], textures: ["A", "B"] };
+    const s = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1]), uvs: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), triTex: new Int32Array([-1, 1]), textures: ["A", "B"] };
     expect(trisOf(s, "A", 8, 8)).toHaveLength(0);
     const t = trisOf(s, "B", 8, 8);
     expect(t).toHaveLength(1);
     expect(t[0].p[2]).toBe(1);
   });
   it("finds the coordinate under a point on a scene triangle", () => {
-    const s = { positions: [0, 0, 0, 2, 0, 0, 0, 2, 0], uvs: [0, 0, 1, 0, 0, 1] };
+    const s = { positions: new Float32Array([0, 0, 0, 2, 0, 0, 0, 2, 0]), uvs: new Float32Array([0, 0, 1, 0, 0, 1]) };
     const uv = uvAt(s, 0, [1, 0.5, 0])!;
     expect(uv[0]).toBeCloseTo(0.5, 9);
     expect(uv[1]).toBeCloseTo(0.25, 9);

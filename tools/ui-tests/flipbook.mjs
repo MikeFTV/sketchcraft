@@ -46,6 +46,12 @@ const until = async (pred, ms = 8000) => {
 const shownTags = (s) => Object.entries(s.tags).filter(([, v]) => v).map(([k]) => k);
 const count = () => p.locator('[data-testid=flip-count]').textContent();
 
+// Trace a GIF is a download, not built in: put it in the Plugins folder the way an install leaves it (its files, its
+// sample included, in a folder named by the plugin's id), before the page looks for plugins.
+const plugins = path.join(path.dirname(process.env.SKETCHCRAFT_DOC), 'Plugins');
+fs.mkdirSync(plugins, { recursive: true });
+fs.cpSync(path.join(ROOT, 'core/plugins/giftracer'), path.join(plugins, 'trace-a-gif'), { recursive: true });
+
 await p.goto(PAGE);
 await p.waitForSelector('.viewport canvas', { state: 'attached' });
 await X({ cmd: 'new' });

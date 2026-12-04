@@ -1,5 +1,6 @@
 // File actions: New, Open, Save, the imports and the exports. Each runs engine commands and
 // says what happened.
+import { isHeavyImport } from "./simplify";
 import { type ExampleData, exampleText } from "./templates";
 import { stopWatching as stopPhotoCraft } from "./photocraft";
 import { stopWatching as stopTextureCraft } from "./texturecraft";
@@ -15,6 +16,7 @@ const stopWatching = () => {
   stopTextureCraft();
 };
 import { isModelPath, pickOpen, pickSave } from "./files";
+import { isStagedPath } from "./androidsave";
 import { addRecent, forgetRecent } from "./recent";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";
 import type { Sel } from "./selection";
@@ -78,7 +80,7 @@ const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .fbx, .
 /** The model's name without its folder or extension (what a saved file is called after). */
 export const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
 
-export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport }: {
+export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport, onHeavy }: {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;
   say: (text: string, bad?: boolean) => void;
   refresh: () => Promise<void>;
@@ -90,6 +92,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   setSel: (s: Sel) => void;
   /** a SketchUp import finished: what came across and what did not */
   onReport?: (r: NamedReport) => void;
+  /** an import brought in a heavy mesh as one component (its id): offer to simplify it (#32) */
+  onHeavy?: (instance: number) => void;
 }) {
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
@@ -136,6 +140,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     const left = report && report.skipped.length > 0;
     say(`${r.layers != null ? cadSummary(name, r) : `Imported ${name}: ${r.faces} faces`}${importedSkips(r)}${report ? ` (${reportHeadline(report)})` : ""}`, importedSkips(r) !== "" || !!left);
     if (report && onReport && shouldShow(report, readReportWhen())) onReport({ ...report, name });
+    if (isHeavyImport(r)) onHeavy?.(r.instance as number);
     const cam = r.camera as { eye: Vec3; target: Vec3; fov: number } | undefined;
     if (opened && cam) {
       await refresh();
@@ -149,10 +154,36 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     }
   };
 
+  /** a .sketchcraft model came in as one component: say what it holds, show it, and leave it selected so Move works at once */
+  const reportModelImport = async (r: Reply, name: string) => {
+    const n = (k: string, one: string, many: string) => ((r[k] as number) > 0 ? `, ${r[k]} ${r[k] === 1 ? one : many}` : "");
+    say(`Imported ${name} as one component (${r.faces} faces${n("groups", "group", "groups")}${n("components", "part", "parts")}${n("materials", "material", "materials")}). It is selected: Move it where you want it.${importedSkips(r)}`);
+    api.current?.fitSoon();
+    await refresh();
+    if (typeof r.instance === "number") setSel({ ...EMPTY, instances: [r.instance] });
+  };
+
+  /** files dropped on the window (a browser gives File objects, the desktop app gives paths): a .sketchcraft model is
+   *  imported into the open one; anything else is pointed to File › Import / Open, never navigated to */
+  const dropFiles = async (items: (File | string)[]) => {
+    const nameOf = (i: File | string) => (typeof i === "string" ? i.split(/[\\/]/).pop()! : i.name);
+    const models = items.filter((i) => /\.sketchcraft$/i.test(nameOf(i)));
+    if (models.length === 0) return say(`${nameOf(items[0])}: drop a .sketchcraft model here to import it; other files open with File › Import`, true);
+    for (const i of models) {
+      if (typeof i === "string") await importPath(i);
+      else await importFile(i);
+    }
+  };
+
   const importFile = async (file: File, opened = false) => {
     let r: Reply;
     const lower = file.name.toLowerCase();
     if (fileTooBig(file)) return say(`${file.name} is too big to open here (the most is ${MAX_BROWSER_FILE / 1024 / 1024} MB)`, true);
+    if (lower.endsWith(".sketchcraft")) {
+      const r = await run({ cmd: "import_sketchcraft", data: await file.text(), name: file.name.replace(/\.sketchcraft$/i, "") });
+      if (r.ok) await reportModelImport(r, file.name);
+      return;
+    }
     if (lower.endsWith(".skp") || lower.endsWith(".fbx")) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let bin = "";
@@ -171,6 +202,11 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
 
   const importPath = async (path: string, opened = false) => {
     const lower = path.toLowerCase();
+    if (lower.endsWith(".sketchcraft")) {
+      const r = await run({ cmd: "import_sketchcraft", path });
+      if (r.ok) await reportModelImport(r, path.split(/[\\/]/).pop()!);
+      return r.ok;
+    }
     if (/\.(ply|las|laz|xyz|pts|txt)$/.test(lower)) {
       const r = await run({ cmd: "import_cloud", path });
       if (r.ok) {
@@ -270,8 +306,11 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       }
       const r = await run({ cmd: "save", path });
       if (r.ok) {
-        setCurrentFile(path);
-        addRecent(path);
+        // Android: the file went to a document the system picker chose, which has no path to remember (⌘S asks again)
+        if (!isStagedPath(path)) {
+          setCurrentFile(path);
+          addRecent(path);
+        }
         say(`Saved ${path.split("/").pop()}`);
       }
     },
@@ -283,9 +322,9 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         return importFile(f);
       }
       if (inBrowser) {
-        const f = await pickFileHere(BROWSER_ACCEPT.replace(".sketchcraft,", ""));
+        const f = await pickFileHere(BROWSER_ACCEPT);
         if (!f) return;
-        if (!MOBILE_IMPORT.test(f.name)) return say(`${f.name}: ${BROWSER_ONLY}`, true);
+        if (!BROWSER_OPEN.test(f.name)) return say(`${f.name}: ${BROWSER_ONLY}`, true);
         return importFile(f);
       }
       const path = await pickOpen();
@@ -304,7 +343,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const r = await run(cmd);
       if (!r.ok) return;
       // a 3MF that is not solid still opens in a slicer but prints badly: say so, and where to look
-      if (kind === "3mf" && r.solid === false) say(`Exported ${path.split("/").pop()}, but the model is not solid. Tools > Print check says what to fix.`, true);
+      if (kind === "obj" && isStagedPath(path) && (typeof r.mtl === "string" || (typeof r.images === "number" && r.images > 0))) say(`Exported ${path.split("/").pop()}, but its .mtl and pictures stayed inside the app. Export GLB to keep the pictures in one file.`, true);
+      else if (kind === "3mf" && r.solid === false) say(`Exported ${path.split("/").pop()}, but the model is not solid. Tools > Print check says what to fix.`, true);
       else if (kind === "obj" && typeof r.textures_dir === "string") {
         // the pictures are files beside the .obj: Blender shows a missing one as purple, so say what to keep together
         const skipped = Array.isArray(r.skipped) && r.skipped.length ? ` ${r.skipped.length} picture${r.skipped.length === 1 ? "" : "s"} could not be read and went out as plain color.` : "";
@@ -369,5 +409,5 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     return true;
   };
 
-  return { file, importFile, importPath, runTemplate, openExample, openPath };
+  return { file, importFile, importPath, dropFiles, runTemplate, openExample, openPath };
 }

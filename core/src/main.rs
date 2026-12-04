@@ -11,6 +11,10 @@
 //!   sketchcraft bridge [--port 5175]
 //!       Browser bridge for the UI on 127.0.0.1 (shares the live model file).
 //!
+//!   sketchcraft fixture NAME [--seed N] --out model.sketchcraft
+//!       Write one of the generated big test models (see `bigfix::NAMES`: nested-8m is #296's size) for the
+//!       benchmark (tools/bench/big-models.mjs) and the big-model UI test. Same name and seed, same file.
+//!
 //!   sketchcraft mcp [--doc model.sketchcraft] [--workspace DIR | --any-path]
 //!       MCP server on stdio for AI agents. With --doc, the model is loaded
 //!       from FILE (if it exists) and saved back after every change. The
@@ -23,7 +27,7 @@ use serde_json::json;
 use std::io::{BufRead, Write};
 
 fn usage() -> ! {
-    eprintln!("usage:\n  sketchcraft run <script.jsonl> [--open FILE] [--save FILE] [--keep-going]\n  sketchcraft serve [--open FILE]\n  sketchcraft bridge [--port 5175]\n  sketchcraft mcp [--doc FILE] [--workspace DIR | --any-path]");
+    eprintln!("usage:\n  sketchcraft run <script.jsonl> [--open FILE] [--save FILE] [--keep-going]\n  sketchcraft serve [--open FILE]\n  sketchcraft bridge [--port 5175]\n  sketchcraft fixture NAME [--seed N] --out FILE\n  sketchcraft mcp [--doc FILE] [--workspace DIR | --any-path]");
     std::process::exit(2)
 }
 
@@ -82,6 +86,18 @@ fn main() {
                 writeln!(out, "{r}").ok();
                 out.flush().ok();
             }
+        }
+        Some("fixture") => {
+            let (Some(name), Some(out)) = (args.get(1), flag(&args, "--out")) else { usage() };
+            let seed = flag(&args, "--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
+            let Some(model) = sketchcraft::bigfix::by_name(name, seed) else {
+                eprintln!("no model called {name}; the names are {}", sketchcraft::bigfix::NAMES.join(", "));
+                std::process::exit(2)
+            };
+            engine.model = model;
+            let r = engine.exec_json(&json!({"cmd": "save", "path": out}).to_string());
+            println!("{r}");
+            std::process::exit(if r["ok"] == true { 0 } else { 1 });
         }
         Some("bridge") => {
             let port = flag(&args, "--port").and_then(|p| p.parse().ok()).unwrap_or(5175);

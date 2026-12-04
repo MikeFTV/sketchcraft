@@ -35,7 +35,7 @@ const nums = (x, out = []) => { if (typeof x === "number") out.push(+x.toFixed(3
 export const goldSig = (fixtureKind, cmds) => `${fixtureKind || "-"}|${cmds.map((c) => c.cmd).join(",")}|${nums(cmds).sort((a, b) => a - b).join(",")}`;
 
 const evalFile = (f) => existsSync(join(dirname(fileURLToPath(import.meta.url)), "../eval", f));
-export function makeHeldout(cases = [...loadCases(), ...(evalFile("new_cases.jsonl") ? loadCases("new") : []), ...(evalFile("v5_cases.jsonl") ? loadCases("v5") : [])]) {
+export function makeHeldout(cases = [...loadCases(), ...(evalFile("new_cases.jsonl") ? loadCases("new") : []), ...(evalFile("v5_cases.jsonl") ? loadCases("v5") : []), ...(evalFile("v6_cases.jsonl") ? loadCases("v6") : [])]) {
   const exact = new Map(cases.map((c) => [norm(c.request), c.id]));
   const masked = new Map(cases.map((c) => [mask(c.request), c.id]));
   const sh = cases.map((c) => shingles(c.request));

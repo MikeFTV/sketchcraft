@@ -74,6 +74,26 @@ pub fn load_file(path: &str) -> Result<Model> {
     load_file_reporting(path).map(|(m, _)| m)
 }
 
+/// A saved model's text as a model that can come into another one: the same checks as opening it (a newer file is refused,
+/// ids and references are consistent, pictures and face data are vetted). Used for library parts and for File > Import.
+pub fn parse_model(text: &str, name: &str) -> Result<(Model, GroupRepair)> {
+    // a part from a newer SketchCraft would come into the model without what this version doesn't know: not placed
+    if let Some(ro) = crate::format::check(text.as_bytes()) {
+        bail!("{name} was saved by a newer SketchCraft ({}), so it can't be placed here: update SketchCraft to use it", ro.reasons.join("; "));
+    }
+    let mut m: Model = serde_json::from_str(text).with_context(|| format!("{name} isn't a SketchCraft file"))?;
+    // a file from outside: the same checks as opening it (consistent, ids above every id in it)
+    if let Some(what) = m.broken_refs(false).first() {
+        bail!("{name} isn't a consistent model ({what} refers to something that isn't there)");
+    }
+    m.repair_ids();
+    let repair = m.repair_group_nesting();
+    m.vet_pictures();
+    m.vet_face_data();
+    m.check_sane_with(false)?;
+    Ok((m, repair))
+}
+
 /// `load_file`, and what was repaired in the groups of a file from outside (loops, nesting past the limit).
 pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
     let p = Path::new(path);
@@ -89,20 +109,7 @@ pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
     match ext.as_str() {
         "sketchcraft" => {
             let text = std::fs::read_to_string(p)?;
-            // a part from a newer SketchCraft would come into the model without what this version doesn't know: not placed
-            if let Some(ro) = crate::format::check(text.as_bytes()) {
-                bail!("{name} was saved by a newer SketchCraft ({}), so it can't be placed here: update SketchCraft to use it", ro.reasons.join("; "));
-            }
-            m = serde_json::from_str(&text).with_context(|| format!("{name} isn't a SketchCraft file"))?;
-            // a file from outside: the same checks as opening it (consistent, ids above every id in it)
-            if let Some(what) = m.broken_refs(false).first() {
-                bail!("{name} isn't a consistent model ({what} refers to something that isn't there)");
-            }
-            m.repair_ids();
-            repair = m.repair_group_nesting();
-            m.vet_pictures();
-            m.vet_face_data();
-            m.check_sane_with(false)?;
+            (m, repair) = parse_model(&text, &name)?;
         }
         "skp" => {
             crate::skp::import(&mut m, &std::fs::read(p)?, DVec3::ZERO, &name)?;
@@ -115,6 +122,13 @@ pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
         }
         _ => bail!("can't place .{ext} files (use {})", EXTS.join(", ")),
     }
+    ready_to_place(&mut m, &name)?;
+    Ok((m, repair))
+}
+
+/// What a model must be before it comes into another as a component: not nested into itself or into millions of faces,
+/// and without what belongs to a whole document (views, guides, drawing sheets).
+pub fn ready_to_place(m: &mut Model, name: &str) -> Result<()> {
     // a part that contains itself, or multiplies into millions of faces, never gets into a model
     m.check_nesting(crate::nesting::MAX_EXPANDED).map_err(|why| anyhow::anyhow!("{name} can't be used: {why}"))?;
     m.views.clear();
@@ -122,7 +136,7 @@ pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
     // drawing sheets belong to a whole model: placed as a component they could never be seen or changed
     m.clear_paper();
     m.active_group = None;
-    Ok((m, repair))
+    Ok(())
 }
 
 /// Move a loaded model into `root` as one component; its own components come
@@ -155,6 +169,26 @@ pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String
     let id = root.new_id();
     root.definitions.insert(id, Definition { name: name.to_string(), model: std::sync::Arc::new(src), attrs: Default::default(), source, cuts: false, face_me: false });
     id
+}
+
+/// File > Import of a saved model: the whole model comes in as one component named `name`, placed at `at`. Its
+/// groups, nested components, materials (textures included) and tags come along; a material or tag the model already
+/// has under the same name is kept as it is (as the SketchUp and OBJ importers do). Returns the placed instance.
+pub fn import_model(root: &mut Model, src: Model, name: &str, at: DVec3) -> Result<Id> {
+    let mut tags: Vec<(String, bool)> = src.tags.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    let mut colors: Vec<(String, [f32; 3])> = src.tag_colors.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    for d in src.definitions.values() {
+        tags.extend(d.model.tags.iter().map(|(k, v)| (k.clone(), *v)));
+        colors.extend(d.model.tag_colors.iter().map(|(k, v)| (k.clone(), *v)));
+    }
+    let def = adopt(root, src, name, None);
+    for (k, v) in tags {
+        root.tags.entry(k).or_insert(v);
+    }
+    for (k, v) in colors {
+        root.tag_colors.entry(k).or_insert(v);
+    }
+    root.place(def, at, 0.0, None)
 }
 
 /// What identifies a library file's contents inside a model: its file name and a hash of its bytes.

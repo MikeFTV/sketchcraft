@@ -153,7 +153,7 @@ export function snapRoomPoint(q: { x: number; y: number }, corners: [number, num
 }
 
 /** The corners on the ground (z near `groundZ`) among a scene's edge ends, each once. */
-export function groundCorners(edges: number[], groundZ = 0): [number, number][] {
+export function groundCorners(edges: ArrayLike<number>, groundZ = 0): [number, number][] {
   const seen = new Set<string>();
   const out: [number, number][] = [];
   for (let i = 0; i + 2 < edges.length; i += 3) {

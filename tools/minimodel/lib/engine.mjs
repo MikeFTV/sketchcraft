@@ -20,7 +20,7 @@ export function findBinary() {
   throw new Error("no sketchcraft binary: build it (cargo build --release -p sketchcraft-core) or set SKETCHCRAFT_BIN");
 }
 
-export class Session {
+class NativeSession {
   constructor(bin = findBinary()) {
     this.scratch = mkdtempSync(join(process.env.MINIMODEL_SCRATCH || tmpdir(), "mm-sess-"));
     mkdirSync(join(this.scratch, "work"), { recursive: true });
@@ -81,3 +81,8 @@ export class Session {
   }
   get pid() { return this.proc.pid; }
 }
+
+// MINIMODEL_ENGINE=wasm runs the engine as WebAssembly inside Node (the /try page's own engine, app/src/wasmengine.ts) instead of
+// spawning the `sketchcraft` binary: for machines that may not run unsigned programs (pc-11's Device Guard). Needs
+// MINIMODEL_WASM=path/to/sketchcraft_web.wasm and `node --experimental-strip-types` on older Nodes.
+export const Session = process.env.MINIMODEL_ENGINE === "wasm" ? (await import("./wasm_session.mjs")).WasmSession : NativeSession;

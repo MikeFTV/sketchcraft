@@ -36,11 +36,64 @@ impl Engine {
                 m.guides.push(crate::model::Guide { id, p: v3(point), dir: direction.map(|d| v3(d).normalize()) });
                 json!({"guide": id})
             }
-            Command::Dimension { from, to, offset } => {
+            Command::Dimension { from, to, offset, plane, gap, over } => {
                 let id = m.new_id();
                 let (a, b) = (v3(from), v3(to));
-                m.annotations.push(crate::model::Annotation::dimension(id, a, b, v3(offset)));
+                let mut off = v3(offset);
+                let mut n = None;
+                if let Some(p) = plane {
+                    // the dimension lies in that plane: its offset is turned into the plane, keeping how far it is
+                    let nn = clean_normal(v3(p))?;
+                    if let Some(d) = in_plane_dir(a, b, nn, off) {
+                        off = d * off.length();
+                    }
+                    n = Some(nn);
+                }
+                let (gap, over) = (clean_len(gap, "gap")?, clean_len(over, "over")?);
+                m.annotations.push(crate::model::Annotation::Dimension { id, a, b, offset: off, anchors: Box::new([None, None]), plane: n, gap, over });
                 json!({"dimension": id, "length": round(a.distance(b))})
+            }
+            Command::DimensionEdit { id, offset, plane, normal, gap, over, reset_ext } => {
+                let Some(i) = m.annotations.iter().position(|x| x.id() == id && matches!(x, crate::model::Annotation::Dimension { .. })) else {
+                    bail!("no dimension {id}");
+                };
+                let crate::model::Annotation::Dimension { a, b, offset: cur, plane: cur_plane, gap: cur_gap, over: cur_over, .. } = &mut m.annotations[i] else { unreachable!() };
+                let mut new_plane = *cur_plane;
+                if let Some(n) = normal {
+                    new_plane = Some(clean_normal(v3(n))?);
+                } else if let Some(p) = &plane {
+                    new_plane = match p.as_str() {
+                        "x" => Some(DVec3::X),
+                        "y" => Some(DVec3::Y),
+                        "z" => Some(DVec3::Z),
+                        "auto" | "none" => None,
+                        other => bail!("plane must be x, y, z or auto (or give a normal), not \"{other}\""),
+                    };
+                }
+                if let Some(v) = offset {
+                    if !v.is_finite() || v.abs() > 1e6 {
+                        bail!("offset must be a distance in metres");
+                    }
+                }
+                // direction: the plane's, else the one it has now, else the one facing up
+                let dist = cur.length();
+                let dir = new_plane.and_then(|n| in_plane_dir(*a, *b, n, *cur));
+                if new_plane != *cur_plane || offset.is_some() {
+                    let d = dir.or_else(|| cur.try_normalize()).unwrap_or_else(|| up_across(*a, *b));
+                    *cur = d * offset.unwrap_or(dist);
+                }
+                *cur_plane = new_plane;
+                if reset_ext {
+                    *cur_gap = None;
+                    *cur_over = None;
+                }
+                if gap.is_some() {
+                    *cur_gap = clean_len(gap, "gap")?;
+                }
+                if over.is_some() {
+                    *cur_over = clean_len(over, "over")?;
+                }
+                json!({"dimension": id, "offset": round(cur.length()), "plane": cur_plane.map(|n| [round(n.x), round(n.y), round(n.z)])})
             }
             Command::Text { at, text, leader } => {
                 let id = m.new_id();
@@ -249,4 +302,38 @@ impl Engine {
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
     }
+}
+
+/// A plane normal that can be used: finite, not zero, unit length.
+fn clean_normal(n: DVec3) -> Result<DVec3> {
+    if !n.is_finite() || n.length() < 1e-9 {
+        bail!("the plane's normal must be a direction");
+    }
+    Ok(n.normalize())
+}
+
+/// An optional extension-line length: metres, not negative, not absurd.
+fn clean_len(v: Option<f64>, what: &str) -> Result<Option<f64>> {
+    match v {
+        Some(x) if !x.is_finite() || !(0.0..=1e4).contains(&x) => bail!("{what} must be a length in metres, 0 or more"),
+        other => Ok(other),
+    }
+}
+
+/// Which way a dimension drawn in the plane with normal `n` is pulled out from the measured line `a`-`b`: the
+/// in-plane direction across the line, on the same side as `current` (or `n`'s own turn when there is none). None when
+/// the line runs along the normal (no plane holds the dimension then) or no plane was given.
+pub(crate) fn in_plane_dir(a: DVec3, b: DVec3, n: DVec3, current: DVec3) -> Option<DVec3> {
+    let u = (b - a).try_normalize()?;
+    // a plane the line leaves (an axis plane, say) is tilted to contain it
+    let n = (n - u * n.dot(u)).try_normalize()?;
+    let d = n.cross(u).try_normalize()?;
+    Some(if current.dot(d) < 0.0 { -d } else { d })
+}
+
+/// A direction across the line `a`-`b`, as near to straight up as it can be (sideways for a vertical line).
+fn up_across(a: DVec3, b: DVec3) -> DVec3 {
+    let u = (b - a).try_normalize().unwrap_or(DVec3::X);
+    let d = (DVec3::Z - u * DVec3::Z.dot(u)).try_normalize().unwrap_or_else(|| (DVec3::X - u * DVec3::X.dot(u)).normalize_or_zero());
+    d
 }

@@ -1,0 +1,13 @@
+// v6 command table: the last core commands (report, render without a file, section without a file, the animation timeline,
+// custom hatch patterns, and the push_pull alias). Same shape as lib/spec.mjs COMMANDS; READONLY lists the read-only ones.
+// Never taught: any form that writes a file (report path, render out, section path).
+export const COMMANDS = [
+  ["report", {}, "READ-ONLY: every group and component as a row {name, type, size_x_m, size_y_m, size_z_m, area_m2, volume_m3, faces, tag, attributes}: a table of the parts. Never give it a path"],
+  ["render", {}, "READ-ONLY: the camera a render would use now {eye, target, fov}. Never give it `out` (that writes a picture file)"],
+  ["section", { origin: "v3", normal: "v3" }, "READ-ONLY: cut the model along the plane through origin facing normal (z up: [0,0,1] is a floor-plan cut at origin z; [1,0,0] a cut across x; [0,1,0] across y) and answer the cut lines and `regions` (number of cut areas). Never give it a path"],
+  ["timeline", { clips: "a" }, "set the animation timeline: clips play one after another. Each clip is {kind, seconds, name?} plus: turntable {turns? default 1, from?: {eye,target,fov?}}; scenes {views:[saved view names, in order], hold? seconds on each, default 1}; walk {path:[[x,y,0],..] floor points walked at eye height, eye_height? default 1.68} or {keys:[{eye,target,fov?},..]}; sun {date:\"YYYY-MM-DD\" default 2026-06-21, from:\"HH:MM\" default 07:00, to:\"HH:MM\" default 19:00, camera?: {eye,target,fov?}} (a sun study from a fixed camera). Replaces the whole timeline; clips:[] clears it. A scenes clip needs saved views that exist"],
+  ["timeline_frames", { fps: "n?" }, "READ-ONLY: every frame of the current timeline at fps (default 10): camera eye/target/fov per frame, plus sun [azimuth, altitude] and clock for sun studies"],
+  ["hatch_pattern", { name: "s", text: "ls?", units: "e:mm|inch?", delete: "b?" }, "keep your own hatch pattern under name (tag_style hatch {pattern: name} then uses it). text is AutoCAD .pat text: `*NAME, description` then one line per family of parallel lines `angle, x-origin, y-origin, delta-x, delta-y[, dash, gap, ...]` (angle degrees from +x; delta-y = spacing across the lines, delta-x = shift along; dash lengths positive on, negative off, 0 a dot), lines separated by \\n; numbers are in units (mm default, or inch). Do not reuse a built-in name (diagonal, cross, steel, grid, dots, brick, concrete, earth, insulation, wood, sand). delete:true removes the pattern called name"],
+  ["push_pull", { face: "id", distance: "n", toward: "v3?", as: "s?" }, "the same as pushpull (an older name for it): extrude a face by distance (- pushes in)"],
+];
+export const READONLY = ["report", "render", "section", "timeline_frames"];

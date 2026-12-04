@@ -1,3 +1,4 @@
+import { installDownload } from '../lib.mjs';
 import { blank } from '../setups.mjs';
 
 export default {
@@ -5,7 +6,11 @@ export default {
   title: 'Plugins: shelves and a cut list',
   topic: 'Plugins',
   about: 'The Shelves plugin builds a bookcase from a few sizes; the Cut list plugin lists the boards and what to buy.',
-  setup: blank,
+  async setup() {
+    // Shelf unit is a download (core/plugins/shelves); Cut list is built in
+    installDownload('shelves', 'shelf-unit');
+    await blank();
+  },
   async steps(h) {
     const { page } = h;
     await h.caption('Plugins add commands: File › Plugins, or Shift+S');

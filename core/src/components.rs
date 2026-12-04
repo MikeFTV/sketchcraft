@@ -37,6 +37,24 @@ pub struct WFace {
     pub tag: Option<std::sync::Arc<str>>,
 }
 
+/// One chunk of the world geometry, for a scene delta (#34): a block of the model's own faces or edges (by id), or one
+/// placement with everything inside it. What a chunk draws is what it draws in the whole (same code), so a scene made
+/// of its chunks is the same as `world_faces` / `world_edges`.
+#[derive(Clone, Copy)]
+pub enum Only<'a> {
+    /// the model's own faces with ids in `lo..hi`
+    Faces(Id, Id),
+    /// the model's own edges with ids in `lo..hi`; `used` is `edge_use` of the model
+    Edges(Id, Id, &'a EdgeUse),
+    /// one placement of the model
+    Inst(Id),
+    /// everything of the model but these top-level placements (#33: the ones drawn as instances)
+    Except(&'a std::collections::HashSet<Id>),
+}
+
+/// Which edges (by their two vertices) a visible face uses: `world_edges` draws an edge when something visible uses it.
+pub type EdgeUse = HashMap<(Id, Id), bool>;
+
 pub struct WEdge {
     pub owner: Id,
     pub a: DVec3,
@@ -57,7 +75,7 @@ impl Model {
         tag.as_ref().map_or(true, |t| self.tags.get(t).copied().unwrap_or(true))
     }
 
-    fn group_visible(&self, g: Option<Id>) -> bool {
+    pub(crate) fn group_visible(&self, g: Option<Id>) -> bool {
         // hidden or tag-hidden anywhere up the chain hides it
         self.ancestors(g).iter().all(|g| self.groups.get(g).map_or(true, |g| !g.hidden && self.tag_visible(&g.tag)))
     }
@@ -99,8 +117,73 @@ impl Model {
 
     pub fn world_faces(&self) -> Vec<WFace> {
         let mut out = Vec::new();
-        self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0);
+        if self.over_corner_budget() {
+            return out;
+        }
+        self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, None);
         out
+    }
+
+    /// Part of `world_faces`: one chunk (see `Only`).
+    pub fn world_faces_of(&self, only: Only) -> Vec<WFace> {
+        let mut out = Vec::new();
+        if self.over_corner_budget() {
+            return out;
+        }
+        self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, Some(only));
+        out
+    }
+
+    /// What a component definition draws, in its own coordinates (the placement's transform not applied), with every
+    /// placement inside it expanded: what each copy of it adds to `world_faces` (#33, instancing). `owner` is `Some(0)`.
+    pub(crate) fn definition_faces(root: &Model, def: &Definition) -> Vec<WFace> {
+        let mut out = Vec::new();
+        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, &Default::default(), &mut out, 1, None);
+        out
+    }
+
+    /// The same for edges (see `definition_faces`).
+    pub(crate) fn definition_edges(root: &Model, def: &Definition) -> Vec<WEdge> {
+        let mut out = Vec::new();
+        def.model.collect_edges(root, DMat4::IDENTITY, Some(0), &Default::default(), &std::sync::Arc::from(vec![0]), None, &mut out, 1, None);
+        out
+    }
+
+    /// Part of `world_edges`: one chunk (see `Only`).
+    pub fn world_edges_of(&self, only: Only) -> Vec<WEdge> {
+        let mut out = Vec::new();
+        if self.over_corner_budget() {
+            return out;
+        }
+        self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0, Some(only));
+        out
+    }
+
+    /// Which edges a visible face uses (what `world_edges` works out first).
+    pub fn edge_use(&self) -> EdgeUse {
+        // the faces' edges are listed in chunks on every core (a group's visibility is worked out once per chunk), then
+        // folded into the table in face order: an edge is used if any visible face uses it, which order does not change (#31)
+        let faces: Vec<&crate::model::Face> = self.faces.values().collect();
+        let lists: Vec<Vec<((Id, Id), bool)>> = crate::par::map_chunks(&faces, 4096, |_, fs| {
+            let mut seen: HashMap<Option<Id>, bool> = HashMap::new();
+            let mut out = Vec::with_capacity(fs.len() * 4);
+            for f in fs {
+                let vis = !f.hidden && *seen.entry(f.group).or_insert_with(|| self.group_visible(f.group));
+                for l in f.loops() {
+                    for (a, b) in crate::model::pairs(l) {
+                        out.push(((a.min(b), a.max(b)), vis));
+                    }
+                }
+            }
+            out
+        });
+        let mut used: EdgeUse = HashMap::with_capacity(lists.iter().map(|l| l.len()).sum::<usize>() / 2);
+        for list in lists {
+            for (k, vis) in list {
+                *used.entry(k).or_insert(false) |= vis;
+            }
+        }
+        used
     }
 
     pub(crate) fn placed_loop(&self, vertices: &[Id], t: DMat4, mirrored: bool) -> Vec<DVec3> {
@@ -116,7 +199,7 @@ impl Model {
     /// Component lengths.
     fn def_size(root: &Model, def: &crate::model::Definition) -> DVec3 {
         let mut fs = Vec::new();
-        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, &Default::default(), &mut fs, 1);
+        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, &Default::default(), &mut fs, 1, None);
         let mut it = fs.iter().flat_map(|f| f.outer.iter());
         let Some(first) = it.next() else { return DVec3::ZERO };
         let (lo, hi) = it.fold((*first, *first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
@@ -142,21 +225,23 @@ impl Model {
     ///
     /// `inh` is the innermost tagged owner around this model (see `WFace::cut`), passed down into components.
     #[allow(clippy::too_many_arguments)]
-    fn collect_faces(&self, root: &Model, t: DMat4, owner: Option<Id>, fill: Option<[f32; 3]>, inh: Option<&(Id, std::sync::Arc<str>)>, scope: &BTreeMap<String, f64>, out: &mut Vec<WFace>, depth: usize) {
+    fn collect_faces(&self, root: &Model, t: DMat4, owner: Option<Id>, fill: Option<[f32; 3]>, inh: Option<&(Id, std::sync::Arc<str>)>, scope: &BTreeMap<String, f64>, out: &mut Vec<WFace>, depth: usize, only: Option<Only>) {
         // a second line behind the checks at import, open and every command: a model that nests too deep, loops or
         // expands to more than the limit still draws (what fits), it never overflows the stack or the memory
         if depth > crate::nesting::MAX_NEST {
             return;
         }
         let mirrored = t.determinant() < 0.0;
-        // each group's innermost tagged owner, worked out once per group (the tag shared, not copied per face)
-        let mut by_group: HashMap<Option<Id>, Option<(Id, std::sync::Arc<str>)>> = HashMap::new();
-        for (&id, f) in &self.faces {
-            if out.len() >= crate::nesting::MAX_EXPANDED {
-                return;
-            }
+        let faces: Box<dyn Iterator<Item = (&Id, &crate::model::Face)> + '_> = match only {
+            None | Some(Only::Except(_)) => Box::new(self.faces.iter()),
+            Some(Only::Faces(lo, hi)) => Box::new(self.faces.range(lo..hi)),
+            Some(_) => Box::new(std::iter::empty()),
+        };
+        // One face, in world space. It reads the model and nothing else (the group's tag is looked up once per group by whoever
+        // calls, in `by_group`), so the faces are made in chunks on every core and joined in order (#31).
+        let one = |by_group: &mut HashMap<Option<Id>, Option<(Id, std::sync::Arc<str>)>>, id: Id, f: &crate::model::Face| -> Option<WFace> {
             if f.hidden || !self.group_visible(f.group) {
-                continue;
+                return None;
             }
             let tp = |vertices: &[Id]| self.placed_loop(vertices, t, mirrored);
             let outer = tp(&f.outer);
@@ -201,7 +286,7 @@ impl Model {
                 };
                 (fix(&u.outer), u.holes.iter().map(fix).collect())
             });
-            out.push(WFace {
+            Some(WFace {
                 uv,
                 uv2,
                 vcol,
@@ -216,9 +301,32 @@ impl Model {
                 color: f.material.as_ref().and_then(|m| self.materials.get(m)).map(|m| m.color).or(fill),
                 material: f.material.clone(),
                 place: if owner.is_none() { f.tex.clone() } else { None },
-            });
+            })
+        };
+        let items: Vec<(&Id, &crate::model::Face)> = faces.collect();
+        let made: Vec<Vec<WFace>> = crate::par::map_chunks(&items, 1024, |_, its| {
+            let mut by_group: HashMap<Option<Id>, Option<(Id, std::sync::Arc<str>)>> = HashMap::new();
+            its.iter().filter_map(|&(&id, f)| one(&mut by_group, id, f)).collect()
+        });
+        for list in made {
+            for wf in list {
+                if out.len() >= crate::nesting::MAX_EXPANDED {
+                    return;
+                }
+                out.push(wf);
+            }
         }
-        for (&iid, inst) in &self.instances {
+        let insts: Box<dyn Iterator<Item = (&Id, &Instance)> + '_> = match only {
+            None => Box::new(self.instances.iter()),
+            Some(Only::Except(skip)) => Box::new(self.instances.iter().filter(move |(id, _)| !skip.contains(*id))),
+            Some(Only::Inst(i)) => Box::new(self.instances.get_key_value(&i).into_iter()),
+            Some(_) => Box::new(std::iter::empty()),
+        };
+        // At the top, when everything fits (so nothing is cut off at the limit), each copy of each component is expanded on
+        // its own on every core, and the copies are joined in the order the placements are in (#31).
+        let fan_out = depth == 0 && crate::par::threads() > 1 && self.instances.len() >= 8 && self.expanded_count().is_ok_and(|n| n <= crate::nesting::MAX_EXPANDED);
+        let mut jobs: Vec<(&Definition, crate::dynamic::Draw, Id, Option<[f32; 3]>, Option<(Id, std::sync::Arc<str>)>)> = Vec::new();
+        for (&iid, inst) in insts {
             if inst.hidden || !self.tag_visible(&inst.tag) || !self.group_visible(inst.parent) {
                 continue;
             }
@@ -233,12 +341,30 @@ impl Model {
                     Some(tag) => Some((here, std::sync::Arc::from(tag.as_str()))),
                     None => self.tagged_group(inst.parent).map(|(g, tag)| (owner.unwrap_or(g), tag)).or_else(|| inh.cloned()),
                 };
+                if fan_out {
+                    jobs.push((def, d, here, fill, tagged));
+                    continue;
+                }
                 for p in &d.placements {
-                    def.model.collect_faces(root, t * *p, Some(here), d.color.or(fill), tagged.as_ref(), &d.scope, out, depth + 1);
+                    def.model.collect_faces(root, t * *p, Some(here), d.color.or(fill), tagged.as_ref(), &d.scope, out, depth + 1, None);
                     if out.len() >= crate::nesting::MAX_EXPANDED {
                         return;
                     }
                 }
+            }
+        }
+        if !jobs.is_empty() {
+            let flat: Vec<(usize, usize)> = jobs.iter().enumerate().flat_map(|(j, jb)| (0..jb.1.placements.len()).map(move |p| (j, p))).collect();
+            let made: Vec<Vec<WFace>> = crate::par::map_chunks(&flat, 16, |_, ps| {
+                let mut o = Vec::new();
+                for &(j, p) in ps {
+                    let (def, d, here, fill, tagged) = &jobs[j];
+                    def.model.collect_faces(root, t * d.placements[p], Some(*here), d.color.or(*fill), tagged.as_ref(), &d.scope, &mut o, depth + 1, None);
+                }
+                o
+            });
+            for list in made {
+                out.extend(list);
             }
         }
     }
@@ -270,47 +396,71 @@ impl Model {
 
     pub fn world_edges(&self) -> Vec<WEdge> {
         let mut out = Vec::new();
-        self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0);
+        if self.over_corner_budget() {
+            return out;
+        }
+        self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0, None);
         out
     }
 
-    fn collect_edges(&self, root: &Model, t: DMat4, owner: Option<Id>, scope: &BTreeMap<String, f64>, path: &std::sync::Arc<[Id]>, itag: Option<&str>, out: &mut Vec<WEdge>, depth: usize) {
+    #[allow(clippy::too_many_arguments)]
+    fn collect_edges(&self, root: &Model, t: DMat4, owner: Option<Id>, scope: &BTreeMap<String, f64>, path: &std::sync::Arc<[Id]>, itag: Option<&str>, out: &mut Vec<WEdge>, depth: usize, only: Option<Only>) {
         if depth > crate::nesting::MAX_NEST {
             return;
         }
         // an edge shows if it isn't hidden and something visible uses it (or it's a free line)
-        let mut used: HashMap<(Id, Id), bool> = HashMap::new();
-        for f in self.faces.values() {
-            let vis = !f.hidden && self.group_visible(f.group);
-            for l in f.loops() {
-                for (a, b) in crate::model::pairs(l) {
-                    let k = (a.min(b), a.max(b));
-                    let e = used.entry(k).or_insert(false);
-                    *e |= vis;
+        let own_use;
+        let (used, edges): (&EdgeUse, Box<dyn Iterator<Item = (&Id, &crate::model::Edge)> + '_>) = match only {
+            None | Some(Only::Except(_)) => {
+                own_use = self.edge_use();
+                (&own_use, Box::new(self.edges.iter()))
+            }
+            Some(Only::Edges(lo, hi, u)) => (u, Box::new(self.edges.range(lo..hi))),
+            Some(_) => {
+                own_use = EdgeUse::new();
+                (&own_use, Box::new(std::iter::empty()))
+            }
+        };
+        // the edges are made in chunks on every core and joined in order (#31)
+        let items: Vec<(&Id, &crate::model::Edge)> = edges.collect();
+        let made: Vec<Vec<WEdge>> = crate::par::map_chunks(&items, 2048, |_, its| {
+            its.iter()
+                .filter_map(|&(&id, e)| {
+                    let k = (e.a.min(e.b), e.a.max(e.b));
+                    let visible = used.get(&k).copied().unwrap_or(self.group_visible(e.group));
+                    if e.hidden || !visible {
+                        return None;
+                    }
+                    Some(WEdge {
+                        owner: owner.unwrap_or(id),
+                        a: t.transform_point3(self.p(e.a)),
+                        b: t.transform_point3(self.p(e.b)),
+                        soft: e.soft,
+                        path: path.clone(),
+                        v: [e.a, e.b],
+                        tag: self.group_tag(e.group).or_else(|| itag.map(str::to_string)),
+                        draft: e.draft.clone(),
+                    })
+                })
+                .collect()
+        });
+        for list in made {
+            for we in list {
+                if out.len() >= crate::nesting::MAX_EXPANDED {
+                    return;
                 }
+                out.push(we);
             }
         }
-        for (&id, e) in &self.edges {
-            if out.len() >= crate::nesting::MAX_EXPANDED {
-                return;
-            }
-            let k = (e.a.min(e.b), e.a.max(e.b));
-            let visible = used.get(&k).copied().unwrap_or(self.group_visible(e.group));
-            if e.hidden || !visible {
-                continue;
-            }
-            out.push(WEdge {
-                owner: owner.unwrap_or(id),
-                a: t.transform_point3(self.p(e.a)),
-                b: t.transform_point3(self.p(e.b)),
-                soft: e.soft,
-                path: path.clone(),
-                v: [e.a, e.b],
-                tag: self.group_tag(e.group).or_else(|| itag.map(str::to_string)),
-                draft: e.draft.clone(),
-            });
-        }
-        for (&iid, inst) in &self.instances {
+        let insts: Box<dyn Iterator<Item = (&Id, &Instance)> + '_> = match only {
+            None => Box::new(self.instances.iter()),
+            Some(Only::Except(skip)) => Box::new(self.instances.iter().filter(move |(id, _)| !skip.contains(*id))),
+            Some(Only::Inst(i)) => Box::new(self.instances.get_key_value(&i).into_iter()),
+            Some(_) => Box::new(std::iter::empty()),
+        };
+        let fan_out = depth == 0 && crate::par::threads() > 1 && self.instances.len() >= 8 && self.expanded_count().is_ok_and(|n| n <= crate::nesting::MAX_EXPANDED);
+        let mut jobs: Vec<(&Definition, crate::dynamic::Draw, Id, std::sync::Arc<[Id]>)> = Vec::new();
+        for (&iid, inst) in insts {
             if inst.hidden || !self.tag_visible(&inst.tag) || !self.group_visible(inst.parent) {
                 continue;
             }
@@ -320,12 +470,31 @@ impl Model {
                     continue;
                 }
                 let inner: std::sync::Arc<[Id]> = path.iter().copied().chain(std::iter::once(iid)).collect();
+                if fan_out {
+                    jobs.push((def, d, iid, inner));
+                    continue;
+                }
                 for p in &d.placements {
-                    def.model.collect_edges(root, t * *p, Some(owner.unwrap_or(iid)), &d.scope, &inner, inst.tag.as_deref().or(itag), out, depth + 1);
+                    def.model.collect_edges(root, t * *p, Some(owner.unwrap_or(iid)), &d.scope, &inner, inst.tag.as_deref().or(itag), out, depth + 1, None);
                     if out.len() >= crate::nesting::MAX_EXPANDED {
                         return;
                     }
                 }
+            }
+        }
+        if !jobs.is_empty() {
+            let flat: Vec<(usize, usize)> = jobs.iter().enumerate().flat_map(|(j, jb)| (0..jb.1.placements.len()).map(move |p| (j, p))).collect();
+            let made: Vec<Vec<WEdge>> = crate::par::map_chunks(&flat, 16, |_, ps| {
+                let mut o = Vec::new();
+                for &(j, p) in ps {
+                    let (def, d, iid, inner) = &jobs[j];
+                    let inst_tag = self.instances.get(iid).and_then(|i| i.tag.as_deref()).or(itag);
+                    def.model.collect_edges(root, t * d.placements[p], Some(owner.unwrap_or(*iid)), &d.scope, inner, inst_tag, &mut o, depth + 1, None);
+                }
+                o
+            });
+            for list in made {
+                out.extend(list);
             }
         }
     }
@@ -616,10 +785,17 @@ impl Model {
             }
         }
         let keys: Vec<(Id, Id, Id)> = self.edges.iter().map(|(&k, e)| (k, e.a, e.b)).collect();
+        // the angle test of each edge on any core (it only reads); the edges are softened here, in edge order (#31)
+        let flat: Vec<bool> = {
+            let this = &*self;
+            crate::par::map(&keys, 2048, |&(_, a, b)| match users.get(&(a.min(b), a.max(b))) {
+                Some(fs) => fs.len() == 2 && this.normal(fs[0]).dot(this.normal(fs[1])) > 1.0 - 1e-6,
+                None => false,
+            })
+        };
         let mut n = 0;
-        for (k, a, b) in keys {
-            let Some(fs) = users.get(&(a.min(b), a.max(b))) else { continue };
-            if fs.len() == 2 && self.normal(fs[0]).dot(self.normal(fs[1])) > 1.0 - 1e-6 {
+        for ((k, _, _), yes) in keys.into_iter().zip(flat) {
+            if yes {
                 self.edges.get_mut(&k).unwrap().soft = true;
                 n += 1;
             }

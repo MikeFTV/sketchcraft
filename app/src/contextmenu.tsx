@@ -9,6 +9,7 @@ import { type Run } from "./panelkit";
 import { useEscapeToClose } from "./sheet";
 import type { MenuAction } from "./menuactions";
 import { anythingHidden, emptySpaceItems } from "./emptymenu";
+import { closesOnContextMenu } from "./viewport/rightclick";
 
 export interface MenuItem {
   labelId?: string;
@@ -28,7 +29,7 @@ export interface MenuItem {
   run: () => void;
 }
 
-export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) => void, fitSel: () => void, section?: { origin: number[]; normal: number[] } | null, onCage?: (id: number) => void, onToast?: (t: string) => void, subd?: { subdivide: () => void; subdBox: () => void; projectTexture?: () => void; positionTexture?: () => void }, actions?: Record<string, MenuAction>, tr: (id: string) => string = (id) => translate("en", id)): MenuItem[] {
+export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) => void, fitSel: () => void, section?: { origin: number[]; normal: number[] } | null, onCage?: (id: number) => void, onToast?: (t: string) => void, subd?: { subdivide: () => void; subdBox: () => void; projectTexture?: () => void; positionTexture?: () => void; simplify?: () => void }, actions?: Record<string, MenuAction>, tr: (id: string) => string = (id) => translate("en", id)): MenuItem[] {
   const ids = selIds(sel);
   const items: MenuItem[] = [];
   if (isEmpty(sel)) {
@@ -88,6 +89,8 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
     const def = scene.instances.find((i) => i.id === ids[0])?.component;
     if (def != null && scene.instances.filter((i) => i.component === def).length > 1) items.push({ label: "Make unique", labelId: "context.makeUnique", run: () => run({ cmd: "make_unique", id: ids[0] }) });
   }
+  // fewer triangles for a heavy import: the picked groups, components or faces (#32)
+  if (subd?.simplify && (sel.faces.length || sel.groups.length || sel.instances.length)) items.push({ label: "Simplify…", labelId: "context.simplify", run: () => subd.simplify?.() });
   // a picture laid on the selection by planar, box, cylinder or sphere projection
   if (subd?.projectTexture && (sel.faces.length || sel.groups.length || sel.instances.length)) items.push({ label: "Project texture…", labelId: "context.projectTexture", run: () => subd.projectTexture?.() });
   if (sel.faces.length === 1 && !sel.groups.length && !sel.instances.length) items.push({ label: "Orient faces (match this one)", labelId: "context.orientMatch", run: () => run({ cmd: "orient_faces", face: sel.faces[0] }) });
@@ -209,6 +212,8 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
 export function ContextMenu({ x, y, items, close }: { x: number; y: number; items: MenuItem[]; close: () => void }) {
   const { t } = useLocale();
   useEscapeToClose(close);
+  // the right-click that opened the menu may still arrive as a contextmenu event (Windows: after the release, #459)
+  const openedAt = useRef(performance.now());
   // keep the whole menu on screen: open upward or leftward near an edge
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ left: x, top: y });
@@ -226,7 +231,7 @@ export function ContextMenu({ x, y, items, close }: { x: number; y: number; item
     });
   }, [x, y, items.length]);
   return (
-    <div className="menu-scrim" onPointerDown={close} onContextMenu={(e) => (e.preventDefault(), close())}>
+    <div className="menu-scrim" onPointerDown={close} onContextMenu={(e) => (e.preventDefault(), closesOnContextMenu(performance.now() - openedAt.current) && close())}>
       <div className="menu" ref={box} style={at} onPointerDown={(e) => e.stopPropagation()}>
         {items.map((it) =>
           it.heading ? (

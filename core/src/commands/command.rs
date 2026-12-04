@@ -310,6 +310,8 @@ pub enum Command {
         #[serde(default)]
         replace: bool,
     },
+    /// The sample file an installed plugin ships beside its main.js (a plain name, up to 4 MB), as base64.
+    PluginSample { id: String, name: String },
     /// Remove a plugin you installed (moved aside to Plugins/.removed, not deleted).
     RemovePlugin { id: String },
     /// Write text to a file (the app's Save CSV; plugins can't reach it).
@@ -427,7 +429,20 @@ pub enum Command {
     /// Display units: m, cm, mm, ft (feet-inches) or in. Geometry stays in meters.
     Units { units: String },
     /// A dimension from `from` to `to`, drawn `offset` away (e.g. [0,-1,0] = 1 m toward the street).
-    Dimension { from: [f64; 3], to: [f64; 3], #[serde(default)] offset: [f64; 3] },
+    /// `plane` (a normal, e.g. a face's) puts it in that plane, `offset` still says how far; `gap` and `over` are the
+    /// extension lines' gap from the points and run past the dimension line (metres).
+    Dimension {
+        from: [f64; 3], to: [f64; 3], #[serde(default)] offset: [f64; 3],
+        #[serde(default)] plane: Option<[f64; 3]>, #[serde(default)] gap: Option<f64>, #[serde(default)] over: Option<f64>,
+    },
+    /// Change a model dimension after it is made (#445): `offset` is how far the dimension line sits from the measured
+    /// points (metres; negative flips it to the other side), `plane` is "x", "y" or "z" (that axis is the plane's
+    /// normal) or "auto" (back to no plane), `normal` is any plane normal (a face's), `gap` and `over` are the
+    /// extension lines' gap and run past the dimension line, `reset_ext` puts both back to the default. One undo step.
+    DimensionEdit {
+        id: Id, #[serde(default)] offset: Option<f64>, #[serde(default)] plane: Option<String>, #[serde(default)] normal: Option<[f64; 3]>,
+        #[serde(default)] gap: Option<f64>, #[serde(default)] over: Option<f64>, #[serde(default)] reset_ext: bool,
+    },
     /// A text label at `at`, with an optional leader line to `leader`.
     Text { at: [f64; 3], text: String, #[serde(default)] leader: Option<[f64; 3]> },
     /// Save a camera as a named view.
@@ -1632,6 +1647,21 @@ pub enum Command {
         #[serde(default = "yes")]
         stray_edges: bool,
     },
+    /// Simplify heavy meshes (imported furniture, scans, entourage) by quadric error metric edge collapse, keeping the shape:
+    /// borders, seams and sharp edges stay, nothing turns over, pictures (UVs) and materials follow, and flat neighbours are
+    /// joined back into polygons. `ids`: groups (with what is nested in them), faces, placed components or component
+    /// definitions (a definition is simplified once, so every placement gets it). Keep `ratio` of the triangles (0.05 = one
+    /// in twenty) or `triangles` in all. `dry_run`: only count. One undo step. See `decimate.rs`.
+    Decimate {
+        #[serde(default)]
+        ids: Vec<Id>,
+        #[serde(default)]
+        ratio: Option<f64>,
+        #[serde(default)]
+        triangles: Option<usize>,
+        #[serde(default)]
+        dry_run: bool,
+    },
     /// Read-only: is this geometry a solid, and where it isn't (open edges, shared edges, reversed faces, inward shells).
     CheckSolid {
         #[serde(default)]
@@ -1652,6 +1682,18 @@ pub enum Command {
     /// Import a binary FBX (7.x): `path`, or the file as base64 in `data`.
     /// The file becomes one component; each mesh a group inside it.
     ImportFbx {
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        data: Option<String>,
+        #[serde(default)]
+        at: [f64; 3],
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// File > Import of a .sketchcraft model into the open one: `path`, or the file's text in `data`. It comes in as one
+    /// component named after the file (or `name`) with its groups, nested components, materials and tags (#443).
+    ImportSketchcraft {
         #[serde(default)]
         path: Option<String>,
         #[serde(default)]
@@ -1703,6 +1745,15 @@ pub enum Command {
         height: f64,
         #[serde(default)]
         closed: bool,
+    },
+    /// Read-only: measured facts about the model, or one group and what is inside it: rooms (area, enclosed, doorways,
+    /// reachable from an exterior door), closed or open solids, floating parts, overlapping parts, sizes, counts. `tolerance`
+    /// in metres (default 0.01). See `checker.rs`.
+    Check {
+        #[serde(default)]
+        group: Option<Id>,
+        #[serde(default)]
+        tolerance: Option<f64>,
     },
     /// Read-only: a room by name (loose: "master" finds "Primary Bedroom"): its floor area in m² and ft², perimeter, level.
     RoomInfo { name: String },

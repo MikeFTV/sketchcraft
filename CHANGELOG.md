@@ -6,6 +6,110 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-03
+
+Big models: very large models open, draw and edit without freezing. The viewport gets the scene as bytes, an edit
+sends only what changed, a component placed thousands of times is drawn as instances, heavy meshes can be simplified,
+and the engine's heavy work uses every core.
+
+### Added
+- **Simplify: cut a heavy mesh's triangles and keep its shape.** **Tools › Simplify…** (and **Simplify…** in the right-click
+  menu) takes the picked groups, components or faces, shows how many triangles they have, and keeps the share you choose
+  (a slider, a field or a quick 50 / 25 / 10 / 5 % button) with the count it will aim for. Borders, sharp edges, texture
+  seams and the pictures on the faces are kept, nothing turns inside out, and flat sides come back as single polygons. A
+  component is simplified once, so every copy of it gets the result. It is one Undo. The command is `decimate` (see
+  docs/dev/scripting.md); a scanned 2-million-triangle torus cut to 5% stays within 0.02% of its size from the original, with
+  its outline unchanged from six sides (docs/dev/big-models-benchmark.md, "After #32"). Refs #32.
+- **`check`, a read-only report on the model, for scripts and AI agents.** `{"cmd":"check"}` (or `{"group": id}` for one
+  group) measures rather than assumes: each room's floor area, whether its walls are closed all round, which rooms connect
+  through doorways and whether every room can be reached from an exterior door; whether each solid is closed or open;
+  parts that float or overlap; overall and per-group sizes; counts by name, doors, windows and stairs. It changes nothing
+  and agents may run it. See docs/dev/scripting.md.
+- **Face-aligned, editable dimensions.** With the Dimension tool, once the line is measured, the dimension now lies in
+  the plane of the face under the cursor (like On Face when drawing lines), and the hint says which plane it is in; the
+  arrow keys lock it to a plane square to the red, green or blue axis. Without a face it behaves as before. Click a
+  dimension's number to pick it: Entity Info then shows its offset, the gap and overshoot of its extension lines, and
+  its plane (automatic, an axis, or the face's), and each change is one Undo step. A dimension that holds a plane or
+  its own extension lengths is saved as format 2 (`dim_plane`); older files open unchanged. Dragging the dimension line
+  to change the offset is not in yet. Thanks to acitd for the request. (#445)
+- **Import a .sketchcraft model into the open one.** **File › Import…** now takes a .sketchcraft file, and so does
+  dropping one on the window (desktop and the browser build). The model comes in as one component named after the file,
+  with its groups, nested components, materials (textures too) and tags; a material with the same name as one already in
+  your model keeps your model's. It is placed at the origin, selected so Move works at once, and is one Undo. No more
+  exporting to OBJ first. Thanks to acitd for the request. (#443)
+
+- **Live link.** **File › Live link…** keeps an exported copy of the model (FBX or glTF) up to date for D5 Render,
+  Twinmotion, Lumion or Blender: a moment after you stop changing the model it is exported again to the same file, written
+  whole so the renderer never reads half of it. A badge shows when it last updated and turns it off. Big models wait
+  longer between exports. D5 publishes no open LiveSync protocol, so you use D5's own model update to pick the file up and
+  keep your material assignments; names stay the same on every export. Thanks to iconixgroups for the request. (#299)
+
+- **Built-in materials.** The Library (Design workspace) and the Materials panel now carry ready-made materials,
+  grouped like SketchUp's: wood, brick, stone, tile, concrete, asphalt and ground, grass, roofing, metal, fabric,
+  marble, plaster, and glass and water. 47 are photo textures (CC0, from ambientCG) at their real-world size with a
+  matching finish; click one to paint with it, or to paint the picked faces. Search them by name. They work in the
+  desktop app and in the browser build. Thanks to batoceragaming for the request. (#348)
+
+### Changed
+- **The engine uses every core.** Opening and redrawing the scene, OBJ, glTF and STL export, reading an OBJ, softening
+  flat areas, Intersect, Simplify's set-up and solid booleans now split their work across the processor's cores. On an
+  8-core M1, exports run about 2x faster, Intersect up to 2.9x, and a solid union is about 5x faster even on one core
+  (it no longer copies every polygon as it sorts them). The result is the same, to the byte, at any number of
+  threads: the work is cut into fixed pieces and put back together in order. `SKETCHCRAFT_THREADS=N` sets the count
+  (`1` for the old one-at-a-time behaviour). The browser build stays on one thread. Numbers in
+  docs/dev/big-models-benchmark.md, "After #31". (#31)
+- **An edit sends the viewport only what changed.** After a move, a new face or a delete, the engine compares the
+  model with the one the viewport already shows and sends just the changed pieces instead of the whole scene. On a
+  150,000-face model a move now shows in about 1 s instead of 13 s, and on a million-triangle nested model in about
+  10 s instead of 49 s (software graphics; a real GPU is much faster). Changes a delta cannot carry, such as tags,
+  materials or hidden things, still send the whole scene. (#34)
+- **Very large models load faster.** The scene now reaches the viewport as bytes instead of a long JSON text, on the
+  desktop app, the dev bridge and the browser build, so the page reads it with no parsing: half the size, and a
+  150,000-face model draws its first frame in about half the time. (#332)
+- **No freeze on huge nested SketchUp models.** A model whose nested components multiply past what can be drawn (the
+  one in #296 expands to 8 million entities) is refused when it opens, in a few milliseconds, with a message that
+  names the component that multiplies. Engine commands also run off the window's thread, so the window keeps
+  answering during long work. A public benchmark of big models, `tools/bench/big-models.mjs`, measures each stage
+  from opening to the first frame (docs/dev/big-models-benchmark.md). (#296, #35)
+- **A component placed many times is drawn as instances, and far copies are simplified.** A site with 10,000 trees used to
+  be sent to the viewport, and drawn, as one big list of triangles; now the tree is sent once with a position for each
+  copy, and the viewport draws every copy in one go (GPU instancing). Copies a long way off are drawn as a plain box of
+  their size, and without their lines; copies out of view are not drawn. Clicking, hovering, selecting, tags, hiding and
+  moving work as before. A component with fewer than 8 copies, a mirrored copy, a Dynamic Component, a hidden
+  copy, and X-ray, Color by tag, the physically based and Live styles, sketchy lines, back edges and Hide Rest of Model
+  still draw every triangle (so they cost what they did). To turn the simplifying off, set `sketchcraft.labs.noLod` to
+  `"1"` in the console's localStorage; to draw every copy as plain triangles, `sketchcraft.labs.noInstancing`. The
+  numbers are in docs/dev/big-models-benchmark.md. (#33)
+- **Trace a GIF, Shelf unit and Stud wall are now free downloads** from trysketchcraft.com/plugins/ instead of coming
+  inside the app, which keeps Cut list and Map region built in. The new **Get more plugins…** button in **File ›
+  Plugins**, in **Manage plugins…** and in the command palette (Shift+S) opens that page in your browser; download a
+  plugin, then **Manage plugins… › Install from file…**. Anyone updating from 0.3.14 sees a one-time note about it. A
+  downloaded plugin can now include a sample file of its own, so Trace a GIF's **Use the sample** (the dancing bird)
+  works once it is installed, and its Learn lesson starts with getting it. A plugin's `plugin.json` can say the
+  least SketchCraft it needs (`"requires": "0.3.15"`); an older app refuses it and says why. Plugin authors: see
+  docs/PLUGINS.md. Every future plugin will be a download.
+
+### Fixed
+- **Right-click menus on Windows.** On Windows the context menu opened and closed again in the same instant, because
+  Windows sends its right-click event after the button comes up, which landed on the menu just opened and closed it.
+  The menu now ignores that event for the same click. Thanks to machineabuse for the report. (#459)
+- **No text on a Linux with no fonts.** On a bare Linux (a proot container on a tablet, a minimal Debian) every menu,
+  button and label drew blank, because the interface used only system fonts and there were none. Inter, already shipped
+  for the Layout paper, is now the last font in every stack, so it is used only when no system font is found and nothing
+  changes anywhere else. Thanks to batoceragaming for the report. (#442)
+- **Faces with holes export without T-junctions.** A face with two or more holes could be cut so that a triangle edge ran
+  across the gap between the holes with the holes' corners sitting on it, leaving the OBJ, glTF and other meshes not
+  watertight along that line. Every vertex of a face is now an endpoint of the triangle edges it lies on (the same
+  goes for points on a straight run of the outline), so hole sides are real edges. Thanks to pietervanstee. (#430)
+- **SketchUp import: glass, gravel and siding.** SketchUp paints a face on its front and on its back; the importer
+  read only the front. A face painted only on its back (the shed's gravel ground) now wears that, and one painted both
+  ways (siding outside, plywood inside) wears the side that faces away from the middle of its part, so walls no longer
+  swap their textures. Materials SketchUp makes see-through (window glass, tinted roof lights) keep their opacity.
+  (#345, #347)
+- **Android: Save, Save As and exports write where you choose.** The file picker offers every folder the system file
+  manager does (it was stuck on Downloads), and the model, images, PDF, OBJ, STL, GLB, DXF and the other exports are
+  written there. (#418)
+
 ## [0.3.14] - 2026-12-01
 
 No extension tax: what used to need a paid extension is built in. Round corners, bend and taper, thicken, loft,
@@ -70,6 +174,27 @@ Previz, Arch and Layout tabs.
 - Drawing on a see-through picture (a GIF board or a reference image) lands on the picture, not on the ground behind
   it, and snaps no longer pull points off it. (#361)
 - Round corner's "which side is inside the face" test now works for L-shaped faces and faces with holes. (#26)
+
+### Security
+- **Hardening for 0.3.14.**
+  - Round corner on a model far from the origin no longer crashes the engine; it works near the edges it rounds.
+  - Round corner works out how big a job is before starting and refuses one that would use gigabytes of memory, in a
+    fraction of a second, with a message. Everyday rounds (boxes, L-shapes, cylinders) are unaffected.
+  - Railings and stairs with many posts and balusters build in a fraction of a second instead of several seconds,
+    and twisting a big sheet with Bend / Taper / Twist went from seconds to well under one.
+  - Paint in TextureCraft always writes a fresh model file: a link left at that name is replaced, never written
+    through.
+  - Locate Blender checks the program you pick with a time limit, and remembers it only when it really is Blender.
+    A "no Blender here" message shows a short, one-line path.
+  - Playing a flipbook adds no Undo steps, however long it plays, and Pause then Play right away is safe.
+  - Flipbook export hands each frame to the GIF or MP4 as it is rendered instead of holding them all, and keeps to
+    its time limit frame by frame.
+  - Pictures on faces are kept within the graphics card's limits and a memory budget: very large ones are drawn
+    smaller, and a model with a great many big pictures shows the extra ones smaller or in their plain colour instead
+    of running the page out of memory.
+  - Loft counts the triangles a bent face can become toward its size limit.
+  - Plugins can use Railing and Profile sweep with a list of points as the path; a path is still never a file for
+    any other plugin command.
 
 ## [0.3.13] - 2026-11-30
 
@@ -1475,7 +1600,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...HEAD
+[0.3.15]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.11...v0.3.12

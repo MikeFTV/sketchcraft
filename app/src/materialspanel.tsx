@@ -4,8 +4,9 @@ import { confirm } from "./ask";
 import { type Scene } from "./engine";
 import { Icons } from "./icons";
 import { type Sel } from "./selection";
+import { BuiltinMaterials } from "./builtinmaterials";
 import { prepareImage } from "./textures";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { Cam } from "./Viewport";
 import { LengthInput, type Run } from "./panelkit";
 import { useLocale } from "./locale";
@@ -47,6 +48,7 @@ export function Textures({
 }) {
   const { t } = useLocale();
   const input = useRef<HTMLInputElement>(null);
+  const [bq, setBq] = useState("");
   const textures = scene.materials.filter((m) => m.texture);
   const active = textures.find((m) => m.name === paintMaterial);
   const add = async (file: File) => {
@@ -129,6 +131,21 @@ export function Textures({
         </button>
         <input ref={input} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && add(e.target.files[0])} />
       </div>
+      <div className="section-title" title={t("builtin.tip")}>
+        {t("builtin.title")}
+      </div>
+      <input className="lib-search" placeholder={t("builtin.search")} value={bq} onChange={(e) => setBq(e.target.value)} data-testid="builtin-search" />
+      <BuiltinMaterials
+        scene={scene}
+        run={run}
+        q={bq}
+        chosen={paintMaterial}
+        onToast={onToast}
+        choose={(n) => {
+          choose(n);
+          if (ids.length) void run({ cmd: "paint", ids, material: n });
+        }}
+      />
       {textures.length > 0 && (
         <p className="muted small">
           {t(textures.length === 1 ? "materials.picturesOne" : "materials.picturesMany").replace("{n}", () => String(String(textures.length))).replace("{size}", () => String(pictureSize(textures.map((m) => m.texture!.data).join(""))))}{" "}

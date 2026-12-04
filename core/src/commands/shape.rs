@@ -193,6 +193,20 @@ impl Engine {
                 }
                 v
             }
+            Command::Decimate { ids, ratio, triangles, dry_run } => {
+                let target = match (ratio, triangles) {
+                    (Some(r), None) => crate::decimate::Target::Ratio(r),
+                    (None, Some(n)) => crate::decimate::Target::Triangles(n),
+                    _ => bail!("give ratio (0.05 keeps one triangle in twenty) or triangles, one of them"),
+                };
+                let report = m.decimate(&ids, target, dry_run)?;
+                let mut v = serde_json::to_value(&report)?;
+                v["dry_run"] = json!(dry_run);
+                if dry_run || report.pieces == 0 {
+                    v["unchanged"] = json!(true);
+                }
+                v
+            }
             Command::CheckSolid { ids } => {
                 let scope = m.fix_scope(&ids)?;
                 serde_json::to_value(m.solid_check(&scope))?

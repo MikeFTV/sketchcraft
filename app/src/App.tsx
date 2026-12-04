@@ -4,21 +4,27 @@ import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
 import { readFourViews, saveFourViews } from "./viewport/quad";
 import { groupRepairNotice, groupRepairOf } from "./grouprepair";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ClassicTray } from "./classictray";
 import { saveTrayOpen, toggleTrayPanel, trayShown, type TrayPanel } from "./tray";
 import { UpdateCard, checkForUpdatesNow } from "./updater";
 import { ask, AskHost } from "./ask";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { drainOpenRequests } from "./openrequest";
-import { exec, execPlugin, inTauri, loadScene, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { plainScene } from "./instanced";
+import { clock, LiveLink, rememberLink, rememberedLink, type LinkConfig, type LinkStatus } from "./livelink";
+import { LiveLinkDialog, baseName, linkLine } from "./livelinkdialog";
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
 import { PanelSplitter, usePanelWidths } from "./panelsize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
 import { ComponentSettings, EntityInfo } from "./entityinfo";
+import { DimensionInfo } from "./dimensioninfo";
+import { pickDimension, pickedDimension, usePickedDimension } from "./dimsel";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { Outliner, Tags } from "./outliner";
@@ -76,6 +82,7 @@ import { MouseDialog } from "./mousedialog";
 import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
+import { PluginsMovedNotice } from "./pluginsnotice";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
 import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
 import { ImportReportDialog } from "./importreportdialog";
@@ -102,6 +109,8 @@ import { LoftPanel } from "./loftpanel";
 import { EDIT_LOFT_EVENT } from "./loft";
 import { RoundCornerDialog } from "./roundcornerdialog";
 import { canRound } from "./roundcorner";
+import { SimplifyDialog } from "./simplifydialog";
+import { canSimplify } from "./simplify";
 import { JoineryDialog } from "./joinerydialog";
 import { jointBoards, type JointKind } from "./joinery";
 import { stockUnits } from "./cutplan";
@@ -259,7 +268,29 @@ function ModelingApp() {
   const [showPhotoModel, setShowPhotoModel] = useState(false);
   const [showRef, setShowRef] = useState(false);
   const [showFlipExport, setShowFlipExport] = useState(false);
+  const liveLinkRef = useRef<LiveLink | null>(null);
   const [showText3d, setShowText3d] = useState(false);
+  // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
+  const [showLiveLink, setShowLiveLink] = useState(false);
+  const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
+  const liveLink = useMemo(
+    () =>
+      new LiveLink({
+        write: async (cfg: LinkConfig) => {
+          const r = await exec({ cmd: `export_${cfg.format}`, path: cfg.path });
+          return r.ok ? null : String(r.error ?? "export failed");
+        },
+        revision: modelRevision,
+        now: () => Date.now(),
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+      }),
+    [],
+  );
+  liveLinkRef.current = liveLink;
+  useEffect(() => liveLink.subscribe(setLinkStatus), [liveLink]);
+  useEffect(() => () => liveLink.stop(), [liveLink]);
+  const linkAvailable = inTauri && !onMobileApp && !inWasm;
   // Project texture: the panel is about the selection it opened on
   const [showProjection, setShowProjection] = useState(false);
   // the UV editor
@@ -294,6 +325,7 @@ function ModelingApp() {
     return () => window.removeEventListener(EDIT_LOFT_EVENT, open);
   }, []);
   const [showRoundCorner, setShowRoundCorner] = useState(false);
+  const [showSimplify, setShowSimplify] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { preference, setPreference, t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
@@ -415,7 +447,7 @@ function ModelingApp() {
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
-  const refresh = useCallback(async () => setScene(await loadScene()), []);
+  const refresh = useCallback(async () => (setScene(await loadScene()), liveLinkRef.current?.notify()), []);
 
   const run = useCallback(
     async (cmd: Record<string, unknown>): Promise<Reply> => {
@@ -437,11 +469,13 @@ function ModelingApp() {
     if (!import.meta.env.DEV) return;
     Object.assign(window as unknown as Record<string, unknown>, {
       __sketchcraftRun: async (cmd: Record<string, unknown>) => {
+        const t0 = performance.now();
         const r = await exec(cmd);
+        (window as unknown as Record<string, unknown>).__execMs = performance.now() - t0;
         await refresh();
         return r;
       },
-      __sketchcraftLoadScene: loadScene,
+      __sketchcraftLoadScene: () => loadScene().then(plainScene),
     });
   }, [refresh]);
 
@@ -476,9 +510,11 @@ function ModelingApp() {
   // every shortcut change re-renders the app (so tool tips and the ? sheet show the new keys); plugin commands can be given keys too
   useKeymap();
   const pluginCommandDefs = livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, group: "Plugins" as const, key: "" })));
-  useEffect(() => keymap.setExtra(pluginCommandDefs));
+  useEffect(() => {
+    keymap.setExtra(pluginCommandDefs);
+  });
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
-  const { file, importFile, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport });
+  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport: setImportReport, onHeavy: (id) => { setSel({ ...EMPTY, instances: [id] }); setShowSimplify(true); } });
 
   // a .sketchcraft file double-clicked in Explorer or Finder (or "Open with", or a second launch): the backend queues
   // it and the page opens it like File > Open, so the title, currentFile and ⌘S all follow the loaded document (#377)
@@ -505,6 +541,42 @@ function ModelingApp() {
       off?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // a .sketchcraft model dropped on the window is imported into the open one (#443). The desktop webview takes file drops
+  // over and reports paths; a browser gives File objects, and must not navigate to a file it was handed.
+  const dropRef = useRef(dropFiles);
+  dropRef.current = dropFiles;
+  useEffect(() => {
+    if (inTauri) {
+      let off: (() => void) | undefined;
+      let gone = false;
+      void getCurrentWebview()
+        .onDragDropEvent((e) => {
+          if (e.payload.type === "drop" && e.payload.paths.length > 0) void dropRef.current(e.payload.paths);
+        })
+        .then((u) => (gone ? u() : (off = u)));
+      return () => {
+        gone = true;
+        off?.();
+      };
+    }
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e) || e.defaultPrevented) return;
+      e.preventDefault();
+      const files = Array.from(e.dataTransfer!.files);
+      if (files.length > 0) void dropRef.current(files);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
   }, []);
 
   // SubD: make one from a group or component (Subdivide…) or from a cube cage (SubD box); both end in SubD mode
@@ -562,6 +634,8 @@ function ModelingApp() {
   };
   // Round corner: edges or faces picked, then radius, segments and mode
   const askRoundCorner = () => (canRound(sel) ? setShowRoundCorner(true) : say(tr("round.pick"), true));
+  // Simplify: cut the triangles of the picked groups, components or faces (#32)
+  const askSimplify = () => (canSimplify(sel) ? setShowSimplify(true) : say(tr("simplify.pick"), true));
   // Railing and Profile sweep (#30): along the picked edges, with the settings in the Arch panel; each keeps its settings
   const askRailing = async () => {
     if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
@@ -912,10 +986,12 @@ function ModelingApp() {
       { label: tr("menu.blueprint"), hint: tr("menu.file"), run: file.blueprint },
       { label: tr("menu.location"), hint: tr("palette.d.location"), run: () => setShowLocation(true) },
       { label: tr("menu.text3d"), hint: tr("menu.file"), run: () => setShowText3d(true) },
+      ...(linkAvailable ? [{ label: tr("menu.liveLink"), hint: tr("menu.file"), run: () => setShowLiveLink(true) }] : []),
       { label: tr("menu.report"), hint: tr("menu.file"), run: file.report },
       { id: "win.themes", label: tr("menu.themes"), hint: tr("palette.d.themes"), run: () => setShowSkins(true) },
       { id: "help.welcome", label: tr("menu.welcome"), hint: hn("menu.help", "palette.d.welcome"), run: () => setShowWelcome(true) },
       ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, hint: `${tr("palette.g.plugin")} · ${cleanLabel(c.hint ?? pl.name, 120)}`, run: () => void runPluginCommand(pl, c.id) }))),
+      { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openLink("plugins") },
       { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => (reloadPlugins(), setShowPlugins(true)) },
       ...(layout === "classic" ? [{ id: "win.tray", label: tr(tray ? "palette.hideTray" : "palette.showTray"), hint: hn("palette.g.classic", "palette.d.tray"), run: () => setTray(!tray) }] : []),
       {
@@ -975,6 +1051,7 @@ function ModelingApp() {
       { id: "tools.checkmodel", label: tr("menu.checkModel"), hint: hn("menu.tools", "palette.d.check"), run: () => void askFixModel(true) },
       { id: "tools.loft", label: tr("menu.loft"), hint: hn("menu.tools", "palette.d.loft"), run: () => setLoftPanel({}) },
       { id: "tools.cutplan", label: tr("menu.cutPlan"), hint: hn("menu.tools", "palette.d.cutPlan"), run: () => setShowCutPlan(true) },
+      { id: "tools.simplify", label: tr("menu.simplify"), hint: hn("menu.tools", "palette.d.simplify"), run: askSimplify },
       { id: "tools.roundcorner", label: tr("menu.roundCorner"), hint: hn("menu.tools", "palette.d.roundCorner"), run: askRoundCorner },
       { id: "tools.dado", label: tr("menu.dado"), hint: hn("menu.tools", "menu.joinery", "palette.d.dado"), run: () => askJoint("dado") },
       { id: "tools.rabbet", label: tr("menu.rabbet"), hint: hn("menu.tools", "menu.joinery", "palette.d.rabbet"), run: () => askJoint("rabbet") },
@@ -1125,6 +1202,7 @@ function ModelingApp() {
       timeline: () => setShowTimeline(true),
       location: () => setShowLocation(true),
       text3d: () => setShowText3d(true),
+      liveLink: () => setShowLiveLink(true),
       projection: askProjection,
       positionTexture: askPosition,
       uvEditor: askUv,
@@ -1138,6 +1216,7 @@ function ModelingApp() {
       deform: () => setShowDeform(true),
       cutPlan: () => setShowCutPlan(true),
       roundCorner: askRoundCorner,
+      simplify: askSimplify,
       dado: () => askJoint("dado"),
       rabbet: () => askJoint("rabbet"),
       tenon: () => askJoint("tenon"),
@@ -1173,6 +1252,11 @@ function ModelingApp() {
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
   const docName = currentFile ? currentFile.split("/").pop()!.replace(/\.sketchcraft$/, "") : tr("app.untitled");
   const selCount = selIds(sel).length;
+  // a picked model dimension is shown in Entity Info like a selection (#445); picking geometry lets go of it
+  const dimPicked = usePickedDimension() != null && !!scene?.annotations.some((a) => a.kind === "dimension" && a.id === pickedDimension());
+  useEffect(() => {
+    if (selCount > 0) pickDimension(null);
+  }, [selCount]);
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSidebar(layout);
@@ -1187,6 +1271,8 @@ function ModelingApp() {
   const showSide = !trayLeft && (ws.showLeft || (merged && ws.showRight));
   // the top-bar SketchCraft AI button: show the side panel on its AI tab
   const openAi = () => {
+    // the Classic tray takes the side panel's place: put it away, or the AI tab is picked in a panel that can't show
+    if (trayLeft) setTray(false);
     if (!showSide) editWs(merged ? { showLeft: true, showRight: true } : { showLeft: true });
     chooseTab("ai");
   };
@@ -1330,7 +1416,7 @@ function ModelingApp() {
   );
   const trayPanels: Partial<Record<TrayPanel, ReactNode>> = scene
     ? {
-        entity: selCount > 0 ? <EntityInfo scene={scene} sel={sel} run={run} /> : <p className="tray-empty">{tr("app.trayEmpty")}</p>,
+        entity: selCount > 0 ? <EntityInfo scene={scene} sel={sel} run={run} /> : dimPicked ? <DimensionInfo scene={scene} run={run} /> : <p className="tray-empty">{tr("app.trayEmpty")}</p>,
         materials: (
           <>
             {paintSwatches}
@@ -1423,6 +1509,7 @@ function ModelingApp() {
         {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
         {!inLayout && (
         <>
+        {scene && selCount === 0 && dimPicked && <DimensionInfo scene={scene} run={run} />}
         {scene && wsId === "model" && selCount > 0 && (
           <ModelPanel
             scene={scene}
@@ -1665,6 +1752,12 @@ function ModelingApp() {
             <span className="sep">/</span>
             <MenuBar menus={MENUS} actions={menuActions} plugins={pluginEntries} onOpenPlugins={() => void loadPlugins().then(setPlugins, () => {})} />
             <span className="doc">{docName}</span>
+            {linkStatus.on && (
+              <button className="linklive" data-state={linkStatus.error ? "error" : linkStatus.busy ? "busy" : "ok"} onClick={() => setShowLiveLink(true)} title={`${baseName(linkStatus.path ?? "")}: ${linkLine(linkStatus, tr, clock)}`}>
+                <i /> {tr("livelink.chip")}
+                <span role="button" aria-label={tr("livelink.stop")} className="linklive-x" onClick={(e) => (e.stopPropagation(), liveLink.stop(), say(tr("livelink.off")))}>×</span>
+              </button>
+            )}
             <span className="live" title={tr("app.liveTip")}>
               <i /> {tr("app.live")}
             </span>
@@ -1979,6 +2072,7 @@ function ModelingApp() {
           />
         )}
         <UpdateCard />
+        <PluginsMovedNotice />
         {scene && showTimeline && <TimelinePanel scene={scene} run={run} api={api} setTool={chooseTool} onToast={say} onClose={() => setShowTimeline(false)} />}
         {showWelcome && (
           <Welcome
@@ -2032,6 +2126,17 @@ function ModelingApp() {
         {positionFace != null && scene && api.current && <PositionPanel scene={scene} face={positionFace} run={run} api={api.current} onClose={() => setPositionFace(null)} onToast={say} />}
         {showUv && scene && <UvPanel scene={scene} sel={sel} setSel={setSel} run={run} color={color} setColor={setColor} tpaint={tpaint} setTPaint={setTPaint} checker={!!styles.checker} setChecker={(on) => setStyles((s) => ({ ...s, checker: on }))} onClose={() => setShowUv(false)} onToast={say} />}
         {showProjection && scene && <ProjectionPanel scene={scene} sel={sel} run={run} camera={() => api.current!.camera()} onClose={() => setShowProjection(false)} onToast={say} />}
+        {showLiveLink && (
+          <LiveLinkDialog
+            status={linkStatus}
+            initial={rememberedLink(currentFile)}
+            modelName={docName}
+            time={clock}
+            onStart={(cfg) => (rememberLink(currentFile, cfg), liveLink.start(cfg), say(tr("livelink.on").replace("{name}", () => baseName(cfg.path))))}
+            onStop={() => (liveLink.stop(), say(tr("livelink.off")))}
+            onClose={() => setShowLiveLink(false)}
+          />
+        )}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
@@ -2109,6 +2214,7 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
+        {showSimplify && <SimplifyDialog sel={sel} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
         {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
@@ -2169,7 +2275,7 @@ function ModelingApp() {
             }}
           />
         )}
-        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition }, menuActions, tr)} />}
+        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify }, menuActions, tr)} />}
       </main>
 
       {!merged && <aside className="panel right">{trayOn && !inLayout ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}

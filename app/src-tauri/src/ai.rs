@@ -19,11 +19,39 @@ use std::time::Duration;
 pub const DEFAULT_URL: &str = "http://127.0.0.1:11437";
 const MAX_COMMANDS: usize = 60;
 const MAX_REPLY_BYTES: usize = 1 << 20;
+/// What may be sent to the model server in one request, and how long a whole request (connect, send, every read) may take.
+const MAX_REQUEST_BYTES: usize = 512 << 10;
+const TOTAL_SECONDS: u64 = 240;
+/// Ports of SketchCraft's own bridge and page: the box never talks to those.
+const OWN_PORTS: [u16; 2] = [5174, 5175];
 
 /// What the model may ask for: tools/minimodel/lib/spec.mjs COMMANDS minus `undo` (the app owns undo). A test in
 /// app/tests keeps this list equal to the spec table.
 pub const MODEL_ALLOW: &[&str] = &[
-    "rect", "polygon", "line", "circle", "offset", "pushpull", "move", "rotate", "scale", "duplicate", "array", "copy", "delete", "paint", "begin_group", "end_group", "group", "rename", "tag", "hide", "unhide", "make_component", "place", "wall", "stairs", "roof", "column", "insert", "dimension", "info", "parts", "faces", "volume", "pick", "room_info", "floorplan_build", "room_rect", "room_preview", "rooms", "wall_pull", "wall_info", "texture_project", "texture_uv", "texture_position", "texture_frame", "vertex_paint", "vertex_paint_clear", "vertex_colors", "texture_paint_new", "texture_paint_stroke", "texture_paint_status", "uv_seam", "uv_unwrap", "uv_pack", "uv_lightmap", "uv_transform", "uv_info", "arc", "follow_me", "text", "guide", "clear_guides", "set_axes", "resize", "soften", "explode", "ungroup", "intersect", "divide", "weld", "explode_curve", "flip", "reverse", "bevel", "subdivide", "solid", "slice", "material", "texture", "texture_pixels",
+    "rect", "polygon", "line", "circle", "offset", "pushpull", "move", "rotate", "scale", "duplicate", "array",
+    "copy", "delete", "paint", "begin_group", "end_group", "group", "rename", "tag", "hide", "unhide",
+    "make_component", "place", "wall", "stairs", "roof", "column", "insert", "dimension", "info", "parts", "faces",
+    "volume", "pick", "room_info", "floorplan_build", "room_rect", "room_preview", "rooms", "wall_pull", "wall_info",
+    "texture_project", "texture_uv", "texture_position", "texture_frame", "vertex_paint", "vertex_paint_clear",
+    "vertex_colors", "texture_paint_new", "texture_paint_stroke", "texture_paint_status", "uv_seam", "uv_unwrap",
+    "uv_pack", "uv_lightmap", "uv_transform", "uv_info", "arc", "follow_me", "text", "guide", "clear_guides",
+    "set_axes", "resize", "soften", "explode", "ungroup", "intersect", "divide", "weld", "explode_curve", "flip",
+    "reverse", "bevel", "subdivide", "solid", "slice", "material", "texture", "texture_pixels", "polygons", "spline",
+    "bezier", "make_faces", "flatten", "loft", "edit", "close", "components", "lock", "select_loop", "select_ring",
+    "select_grow", "connected", "same_as", "insert_loop", "inset", "extrude_faces", "thicken", "joint_pushpull",
+    "merge_vertices", "merge_by_distance", "collapse_edge", "dissolve", "knife", "flip_edge", "round_corner", "subd",
+    "cage_edit", "make_unique", "deform", "orient_faces", "opening", "opening_info", "opening_edit", "raise_walls",
+    "rebuild", "part_info", "railing", "profile_sweep", "levels", "section_plane", "section_edit", "section_off",
+    "door_swing", "align_axes", "classify", "set_attrs", "assets", "purge", "check_solid", "print_check", "fix_model",
+    "terrain_grid", "terrain_from_contours", "smoove", "stamp", "drape", "tag_visible", "tag_color", "rename_tag",
+    "tag_style", "edge_style", "set_parent", "save_view", "show_view", "delete_view", "units", "finish", "opacity",
+    "environment", "sun", "hatch_patterns", "options", "parts_layout", "lay_out_parts", "cut_stock", "cut_plan",
+    "dado", "rabbet", "tenon", "component_cuts", "component_face_me", "sheet_add", "sheet_edit", "sheet_delete",
+    "sheet_duplicate", "sheet_order", "sheets", "viewport_add", "viewport_edit", "viewport_points",
+    "sheet_item_delete", "sheet_dim", "sheet_reattach", "sheet_line", "sheet_text", "sheet_table",
+    "sheet_table_paste", "sheet_trim", "sheet_extend", "sheet_offset", "sheets_info", "drafting_status", "sheet_ir",
+    "dimension_auto", "layout_preset", "report", "render", "section", "timeline", "timeline_frames", "hatch_pattern",
+    "push_pull",
 ];
 
 /// The endpoint: the box's own setting if given, else `SKETCHCRAFT_AI_URL`, else the default.
@@ -43,7 +71,16 @@ fn parse_url(url: &str) -> Result<(String, u16), String> {
     if !matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
         return Err("the model address must be this machine (127.0.0.1 or localhost)".into());
     }
+    if port == 0 || OWN_PORTS.contains(&port) {
+        return Err("the model address can't be SketchCraft's own port".into());
+    }
     Ok((host.to_string(), port))
+}
+
+/// The first address that really is this machine: a name like `localhost` is resolved by the system, and what it gave
+/// back is checked, not trusted.
+fn first_loopback(addrs: impl IntoIterator<Item = std::net::SocketAddr>) -> Option<std::net::SocketAddr> {
+    addrs.into_iter().find(|a| a.ip().is_loopback())
 }
 
 fn decode_chunked(mut b: &[u8]) -> Vec<u8> {
@@ -64,15 +101,41 @@ fn decode_chunked(mut b: &[u8]) -> Vec<u8> {
 
 /// POST the chat to the model server; returns the model's text (untrusted).
 pub fn chat(url: &str, messages: &Value) -> Result<String, String> {
+    chat_within(url, messages, Duration::from_secs(TOTAL_SECONDS))
+}
+
+/// `chat`, giving up when the whole exchange (not just one read) has taken `total`.
+fn chat_within(url: &str, messages: &Value, total: Duration) -> Result<String, String> {
+    let started = std::time::Instant::now();
     let (host, port) = parse_url(url)?;
     let body = json!({"model": "sketchcraft-ai", "messages": messages, "stream": false, "options": {"temperature": 0, "num_predict": 900}}).to_string();
-    let addr = (host.trim_matches(|c| c == '[' || c == ']'), port).to_socket_addrs().map_err(|e| format!("model address: {e}"))?.next().ok_or("model address: no address")?;
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| format!("can't reach the model at {url}: {e}"))?;
-    s.set_read_timeout(Some(Duration::from_secs(180))).ok();
+    if body.len() > MAX_REQUEST_BYTES {
+        return Err("that request is too large to send to the model".into());
+    }
+    let addrs = (host.trim_matches(|c| c == '[' || c == ']'), port).to_socket_addrs().map_err(|e| format!("model address: {e}"))?;
+    let addr = first_loopback(addrs).ok_or("model address: it does not point at this machine")?;
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5).min(total)).map_err(|e| format!("can't reach the model at {url}: {e}"))?;
     s.set_write_timeout(Some(Duration::from_secs(10))).ok();
     write!(s, "POST /api/chat HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).and_then(|_| s.write_all(body.as_bytes())).map_err(|e| format!("sending to the model: {e}"))?;
+    // every read waits at most what is left of the whole time, so a server that sends a byte now and then cannot hold this on
     let mut raw = Vec::new();
-    s.take(MAX_REPLY_BYTES as u64).read_to_end(&mut raw).map_err(|e| format!("waiting for the model: {e}"))?;
+    let mut buf = [0u8; 16 << 10];
+    loop {
+        let left = total.checked_sub(started.elapsed()).filter(|l| !l.is_zero()).ok_or("the model took too long to answer")?;
+        s.set_read_timeout(Some(left.min(Duration::from_secs(180)))).ok();
+        match s.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if raw.len() > MAX_REPLY_BYTES {
+                    return Err("the model's reply was too large".into());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Err("the model took too long to answer".into()),
+            Err(e) => return Err(format!("waiting for the model: {e}")),
+        }
+    }
     let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("the model sent a broken reply")?;
     let head = String::from_utf8_lossy(&raw[..split]).to_lowercase();
     let status_ok = head.lines().next().is_some_and(|l| l.contains(" 200"));
@@ -154,8 +217,8 @@ pub fn clean_name(name: &str) -> String {
 }
 
 /// Most days of AI debug files kept, and the most bytes one day's file may hold.
-pub const LOG_KEEP_FILES: usize = 14;
-pub const LOG_MAX_FILE_BYTES: u64 = 8 << 20;
+pub const LOG_KEEP_FILES: usize = 7;
+pub const LOG_MAX_FILE_BYTES: u64 = 4 << 20;
 
 #[cfg(unix)]
 fn link_count(m: &std::fs::Metadata) -> u64 {
@@ -607,6 +670,79 @@ mod tests {
         assert!(parse_url("http://localhost:1/").is_ok());
         assert!(parse_url("https://127.0.0.1:1").is_err());
         assert!(parse_url("http://example.com:80").is_err());
+    }
+
+    #[test]
+    fn the_bridges_own_ports_and_port_zero_are_refused() {
+        for bad in ["http://127.0.0.1:5175", "http://localhost:5175/", "http://127.0.0.1:5174", "http://[::1]:5175", "http://127.0.0.1:0"] {
+            assert!(parse_url(bad).is_err(), "{bad}");
+        }
+        assert!(parse_url("http://127.0.0.1:11437").is_ok());
+    }
+
+    #[test]
+    fn a_name_that_resolves_off_this_machine_is_not_used() {
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+        let lan = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5)), 80);
+        let lo = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 80);
+        assert_eq!(first_loopback([lan]), None);
+        assert_eq!(first_loopback([lan, lo]), Some(lo));
+    }
+
+    /// A server that answers one byte every 100 ms for as long as it is asked: each read succeeds, so only a deadline
+    /// on the whole exchange can end it.
+    fn trickle_server() -> (u16, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        std::thread::spawn(move || {
+            if let Ok((mut c, _)) = l.accept() {
+                let mut sink = [0u8; 4096];
+                let _ = c.read(&mut sink);
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n");
+                while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    if c.write_all(b" ").is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        });
+        (port, stop)
+    }
+
+    #[test]
+    fn a_server_that_trickles_bytes_is_cut_off_at_the_total_time() {
+        let (port, stop) = trickle_server();
+        let t = std::time::Instant::now();
+        let r = chat_within(&format!("http://127.0.0.1:{port}"), &json!([]), Duration::from_millis(700));
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(r.is_err_and(|e| e.contains("too long")));
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_request_and_a_reply_have_a_size_cap() {
+        let big = json!([{"role": "user", "content": "x".repeat(MAX_REQUEST_BYTES + 1)}]);
+        assert!(chat("http://127.0.0.1:11437", &big).is_err_and(|e| e.contains("too large")));
+        // a reply over the cap is refused, not cut short
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut c, _)) = l.accept() {
+                let mut sink = [0u8; 4096];
+                let _ = c.read(&mut sink);
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+                let chunk = vec![b'a'; 64 << 10];
+                for _ in 0..40 {
+                    if c.write_all(&chunk).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        assert!(chat(&format!("http://127.0.0.1:{port}"), &json!([])).is_err_and(|e| e.contains("too large")));
     }
 
     #[test]

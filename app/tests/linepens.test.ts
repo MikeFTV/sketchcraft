@@ -4,17 +4,17 @@ import { LINE_STYLES, PEN_WEIGHTS } from "../src/linestyle";
 
 describe("edgePens", () => {
   const seg = (n: number) => [n, 0, 0, n + 1, 0, 0];
-  const edges = [...seg(0), ...seg(1), ...seg(2), ...seg(3)];
+  const edges = new Float32Array([...seg(0), ...seg(1), ...seg(2), ...seg(3)]);
 
   it("is null when no edge has a pen of its own", () => {
-    expect(edgePens({ edges, edgeStyle: [], edgeStyles: [] })).toBeNull();
+    expect(edgePens({ edges, edgeStyle: new Uint16Array(), edgeStyles: [] })).toBeNull();
     expect(edgePens({ edges })).toBeNull();
   });
 
   it("splits the segments by pen and keeps the plain ones", () => {
     const r = edgePens({
       edges,
-      edgeStyle: [0, 1, 2, 1],
+      edgeStyle: new Uint16Array([0, 1, 2, 1]),
       edgeStyles: [
         { w: 0.7, dash: [], color: [255, 0, 0] },
         { w: 0.13, dash: [3, 1.5], color: [0, 0, 255] },
@@ -34,7 +34,7 @@ describe("edgePens", () => {
   });
 
   it("draws a segment with an unknown pen index as plain", () => {
-    const r = edgePens({ edges: seg(0), edgeStyle: [7], edgeStyles: [{ w: 0.5, dash: [], color: [0, 0, 0] }] })!;
+    const r = edgePens({ edges: new Float32Array(seg(0)), edgeStyle: new Uint16Array([7]), edgeStyles: [{ w: 0.5, dash: [], color: [0, 0, 0] }] })!;
     expect(r.plain).toEqual(seg(0));
     expect(r.buckets).toEqual([]);
   });

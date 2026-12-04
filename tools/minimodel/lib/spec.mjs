@@ -8,10 +8,17 @@
 export const ASSETS = ["door", "window", "garage_door", "tree", "palm", "car", "streetlight", "bench", "hydrant"];
 export const ROOFS = ["gable", "hip", "shed"];
 
-export const COMMANDS = [
+import * as V6A from "./spec_v6_model.mjs";
+import * as V6B from "./spec_v6_arch.mjs";
+import * as V6C from "./spec_v6_scene.mjs";
+import * as V6D from "./spec_v6_wood.mjs";
+import * as V6E from "./spec_v6_layout.mjs";
+import * as V6F from "./spec_v6_extra.mjs";
+
+const BASE_COMMANDS = [
   ["rect", { from: "v3", to: "v3", as: "s?" }, "axis-aligned rectangle; both corners share one coordinate (z equal = on the ground). On an existing face it cuts a hole (window) or splits it (door)"],
   ["polygon", { points: "pts", as: "s?" }, "flat face from points"],
-  ["line", { points: "pts" }, "edges"],
+  ["line", { points: "pts", as: "s?" }, "edges"],
   ["circle", { center: "v3", radius: "n", as: "s?" }, "flat circle (radius, not diameter)"],
   ["offset", { face: "id", distance: "n", as: "s?" }, "+ shrinks a face inward (new inner face), - grows outward"],
   ["pushpull", { face: "id", distance: "n", toward: "v3?", as: "s?" }, "extrude a face by distance (- pushes in); returns the new far face as `face`; toward:[0,0,1] forces up"],
@@ -93,6 +100,12 @@ export const COMMANDS = [
   ["texture_pixels", { material: "s", x: "u?", y: "u?", w: "u?", h: "u?" }, "READ-ONLY: a block of a picture material's pixels"],
 ];
 
+// v6: the rest of the core commands, one file per area (each exports COMMANDS in this same shape, and READONLY: the names of
+// its read-only commands, which a question may use). Type codes may also be `e:a|b|c` (one of these strings), `o` (any object), `ls` (a long string, up to 2000 characters: notes, pasted tables),
+// `a` (any list), `ns` (list of numbers), `strs` (list of strings), `v2` ([a,b]).
+export const COMMANDS = [BASE_COMMANDS, V6A, V6B, V6C, V6D, V6E, V6F].flatMap((m) => (Array.isArray(m) ? m : m.COMMANDS));
+export const READONLY_V6 = [V6A, V6B, V6C, V6D, V6E, V6F].flatMap((m) => m.READONLY || []);
+
 const NAME = "^@?[A-Za-z0-9_]{1,32}$";
 const N = { type: "number" };
 const ROOM = { type: "object", properties: { name: { type: "string", maxLength: 40 }, rect: { type: "array", items: N, minItems: 4, maxItems: 4 }, polygon: { type: "array", items: { type: "array", items: N, minItems: 2, maxItems: 2 }, minItems: 4, maxItems: 32 }, floor: { type: "boolean" } }, required: ["name"], additionalProperties: false };
@@ -117,7 +130,21 @@ const TYPES = {
   axis: { enum: ["x", "y", "z"] }, solidop: { enum: ["union", "subtract", "intersect", "trim", "split", "outer_shell"] },
   withk: { enum: ["model", "selection"] }, lvl: { type: "integer", minimum: 1, maximum: 4 }, u: { type: "integer", minimum: 0, maximum: 4096 },
 };
-const T = (code) => TYPES[code.replace("?", "")];
+const GENERIC = { o: { type: "object" }, a: { type: "array" }, ns: { type: "array", items: { type: "number" }, maxItems: 64 }, strs: { type: "array", items: { type: "string", maxLength: 60 }, maxItems: 24 }, ls: { type: "string", maxLength: 2000 }, v2: N2 };
+const T = (code) => { const c = code.replace("?", ""); return TYPES[c] || GENERIC[c] || (c.startsWith("e:") ? { enum: c.slice(2).split("|") } : undefined); };
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+/** does value v fit the generic type code (the v6 additions)? null if the code is not generic. */
+export function genericOk(code, v) {
+  const c = code.replace("?", "");
+  if (c === "o") return !!v && typeof v === "object" && !Array.isArray(v);
+  if (c === "a") return Array.isArray(v);
+  if (c === "ns") return Array.isArray(v) && v.length <= 64 && v.every(isNum);
+  if (c === "strs") return Array.isArray(v) && v.length <= 24 && v.every((x) => typeof x === "string" && x.length <= 60);
+  if (c === "ls") return typeof v === "string" && v.length >= 1 && v.length <= 2000;
+  if (c === "v2") return Array.isArray(v) && v.length === 2 && v.every(isNum);
+  if (c.startsWith("e:")) return c.slice(2).split("|").includes(v);
+  return null;
+}
 
 /** JSON schema for Ollama's `format`: {"commands":[ one of the typed commands, ... ]} */
 export function buildSchema(only = null) {

@@ -1,0 +1,1 @@
+{"name": "05_v6a_1p5b", "base": "Qwen/Qwen2.5-Coder-1.5B-Instruct", "train": "data/v6/train.chat.jsonl", "dev_chat": "data/v6/dev.chat.jsonl", "dev_json": "data/v6/dev.jsonl", "epochs": 3, "bs": 2, "ga": 8, "lr": 0.0002, "r": 64, "eval_steps": 1500, "score_n": 400, "gc": true, "sets": ["core", "new", "v5", "plans", "v6"]}

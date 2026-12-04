@@ -12,6 +12,7 @@ Nothing here ships in the app. It needs Node 20+, a built `sketchcraft` binary a
 | `eval/new_cases.jsonl`, `eval/build_new_cases.mjs` | the v4 new-features set (52 cases: Room mode, picture materials, projection, Position Texture, vertex paint, UV, lightmap UV, texture painting); `--set new`; its own category so core and plan numbers stay comparable |
 | `eval/v5_cases.jsonl`, `eval/build_v5_cases.mjs` | the v5 Model-tab + UV/texture set (61 cases: arcs and pies, Follow Me, text, guides, axes, resize, soften, divide, weld, explode curve, bevel, reverse, explode, ungroup, intersect, solid tools, slice, flip, subdivide, materials, tile size, texture pixels, UV and texture-painting chains); `--set v5` |
 | `gen/templates_v5.mjs`, `mix.mjs` | v5 training templates; `mix.mjs` joins chat files and re-applies today's held-out rules to older data |
+| `eval/projects_cases.jsonl`, `eval/build_projects_cases.mjs`, `lib/project_score.mjs` | the real-project set (30 building jobs: houses, outbuildings, furniture and site pieces, stairs, edits to an existing model, building questions, small talk); `--set projects`; scored on the engine's read-only `check` command with named sub-checks and partial credit (see "The real-project set" below) |
 | `lib/probe.mjs` | result probes: a check may run read-only commands (`rooms`, `uv_info`, `vertex_colors`, `texture_frame`, `texture_pixels`) after the answer and test their replies |
 | `eval/cases.jsonl` | 201 requests: easy / medium / hard, 45 of them also tagged `"cat":"a11y"` (see below) |
 | `eval/fixtures/*.jsonl` | starting models (a house group, a room, two cubes...). A case with `"fixture"` runs it first; its `# ...` header line is what the model is told about the model state |
@@ -158,3 +159,53 @@ node tools/minimodel/run_eval.mjs --model MODEL --mode free --prompt short --set
 The v5 mix is the v4 mix (v3 + v4 pairs) re-checked by `mix.mjs` against the v5 eval set, plus the v5 pairs; same short prompt.
 `train/train_v5.py` and `train/launch_v5.py` are the pc-11 scripts (v4 recipe, `out5/`, resumes from checkpoints; the deadline
 is a safety net on Nov 27). `data/sample_v5.jsonl` has two pairs per template.
+
+## v6: the rest of the core commands (194 of 203 in the agent allowlist)
+
+v6 teaches every core command in `core/src/policy.rs` MODEL except nine that cannot be taught or graded (below). `lib/spec.mjs` now
+merges `lib/spec_v6_{model,arch,scene,wood,layout,extra}.mjs` (generic type codes `e:a|b|c`, `o`, `a`, `ns`, `strs`, `v2`, `ls`); templates are
+`gen/templates_v6_*.mjs` (`gen_data.mjs --templates v6 --area v6model ...`), the held-out set is `eval/v6/*.mjs` joined by
+`eval/build_v6_cases.mjs` into `eval/v6_cases.jsonl` (`run_eval.mjs --set v6`). `v6ctx` adds several named groups, a selection sentence,
+follow-ups ("make it taller", "undo that"), honest refusals and the built-in materials.
+
+Not taught, with the reason: `uv_set` (keys are numeric face ids), `text_3d`/`text3d` (font outlines), `cloud`/`cloud_data` (need an imported point
+cloud), `match_photo`/`project_photo`/`photo_solve` (pixel picks in a photo), `gif_frames` (Trace a GIF plugin). There are no engine commands for the
+Live render toggles or scroll/workspace settings.
+
+Scoring without the native binary (`MINIMODEL_ENGINE=wasm MINIMODEL_WASM=sketchcraft_web.wasm`, `lib/wasm_session.mjs`) runs the engine as
+WebAssembly in Node; pc-11 needs it because Device Guard blocks unsigned executables. `train/v6/` has the pc-11 chain: `train_job.py` (best checkpoint by
+dev pass rate through the engine, `score_dev.mjs`), `eval_job.py`, `chain_launch.py` (scheduled every 20 min), `gpulog.py`, and the job files.
+
+## The real-project set (`--set projects`)
+
+The other sets ask for one feature at a time. This one asks for jobs a builder would recognise: a 1-bedroom cabin, 2- and
+3-bedroom houses, a two-storey house with stairs, a garage, a shed, a deck with stairs and railing, kitchen base cabinets, a
+bookshelf, a table with four chairs, a fence with posts every 2 m, a pergola, stairs between floors, edits to a model that
+already exists ("make the kitchen 1 m wider", "add a window to the north wall", "move the stairs", "add a second bathroom",
+"there's no way into the bedroom"), building questions that must stay read-only, and small talk that must change nothing.
+
+How it is graded (the mcculloch discipline: grade the RESULT, never the command text). After the answer ran, the harness
+asks the engine for its read-only `check` command (core/src/checker.rs, docs/dev/scripting.md) and applies the case's
+`score`, a list of NAMED sub-checks (`lib/project_score.mjs`): room count and names, floor-area ranges, every room reachable
+from an exterior door, every room enclosed, closed solids, nothing floating, nothing overlapping, overall size, counts by name,
+post spacing, stair rise and step rise, levels, "the model is unchanged", edits measured against `check` BEFORE the answer.
+`pass` = every required sub-check passed; `score` = the fraction of all sub-checks that passed (partial credit), and
+`run_eval` prints how many sub-checks of each family passed, so the report says what failed. Replies are `soft`: the model has
+no reply channel yet (its answer is a command list), so a question or a chat line passes on "the model is unchanged" and the
+reply sub-checks are reported separately as the strict pass.
+
+```sh
+node tools/minimodel/eval/build_projects_cases.mjs --validate      # rebuilds the set and proves every gold answer passes every sub-check
+node tools/minimodel/validate_eval.mjs --set projects --noop       # gold 30/30; noop passes only the questions and small talk
+node tools/minimodel/run_eval.mjs --model gold --set projects      # control: 100%
+node tools/minimodel/run_eval.mjs --model noop --set projects      # control: a do-nothing answer
+node tools/minimodel/run_eval.mjs --model MODEL --mode free --prompt short --set projects
+```
+
+Limits for this set (documented here because the tasks are long): the harness gives a request `num_ctx` 8192, up to 3000
+generated tokens and a 300 s timeout (`--timeout`), like `--set plans`. The engine takes up to 1000 commands per call, but the AI
+box runs at most 60 per answer (src-tauri/src/ai.rs `MAX_COMMANDS`) and the engine allows one call 60 s of work, so a job that
+needs a hundred commands must use `floorplan_build`, `array`, or a component. The state text of the edit cases lists the rooms; the
+app's own state line (`ai_state`) does not yet list rooms by name, so a model trained on this wording needs that added.
+Known gap found while building it: `floorplan_build` walls are not always a clean solid (a hall with doors at a T gives
+non-manifold edges, `check_solid` says the same), so the house cases do not require `solids:closed`.

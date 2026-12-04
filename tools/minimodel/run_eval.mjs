@@ -6,6 +6,9 @@
 //                     [--ids e001,m010] [--cat a11y] [--tag name] [--no-memory-guard] [--set plans]
 // --set new    the v4 new-features cases (eval/new_cases.jsonl: rooms, texturing, UV, vertex paint, texture painting)
 // --set v5     the v5 Model-tab + UV/texture cases (eval/v5_cases.jsonl: arcs, Follow Me, text, guides, axes, edge and solid tools, materials, UV chains)
+// --set projects  the real-project set (eval/projects_cases.jsonl: houses, outbuildings, furniture, edits, questions, small talk), scored with the
+//              engine's read-only `check` command, with named sub-checks and partial credit (lib/project_score.mjs). It needs more room than the
+//              others: num_ctx 8192, up to 3000 generated tokens and a 300 s timeout per request (override with --timeout)
 // --set plans  the route 2 floor-plan cases (eval/plan_cases.jsonl: 30 synthetic held-out plans + the owner's townhouse)
 // --shots N    the first N hand-written worked examples (lib/spec.mjs FEW_SHOT)
 // --retrieve K K examples picked by similarity from the OTHER fold of the request set (lib/retrieve.mjs): never the
@@ -42,7 +45,7 @@ if (flag("check-spec")) {
   let bad = 0;
   for (const [name] of COMMANDS) {
     const pascal = name.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
-    if (!new RegExp(`\\b${pascal}\\b\\s*[{,(]`).test(cmd) && !new RegExp(`\\b${pascal}\\b`).test(cmd)) { console.log("not in Command enum:", name); bad++; }
+    if (!new RegExp(`\\b${pascal}\\b\\s*[{,(]`).test(cmd) && !new RegExp(`\\b${pascal}\\b`).test(cmd) && !cmd.includes(`alias = "${name}"`)) { console.log("not in Command enum:", name); bad++; }
     if (!model.includes(`"${name}"`) && name !== "undo") { console.log("not in agent allowlist:", name); bad++; }
   }
   console.log(bad ? `${bad} problems` : `ok: all ${COMMANDS.length} commands exist and are agent-allowed`);
@@ -56,11 +59,11 @@ const shots = Number(flag("shots", 0));
 const retrieveK = Number(flag("retrieve", 0));
 const maxSim = Number(flag("max-sim", 1.01));
 const subset = !!flag("subset");
-const timeoutS = Number(flag("timeout", 120));
+const timeoutS = Number(flag("timeout", flag("set", "core") === "projects" ? 300 : 120));
 const doRepair = !!flag("repair"), fixSchema = !!flag("fix-schema");
 if (fixSchema) COMMANDS.find(([n]) => n === "insert")[1].as = "s?";
 const variant = [flag("prompt", "long") === "short" && "short", shots && `${shots}shot`, retrieveK && `rag${retrieveK}`, maxSim <= 1 && `max${maxSim}`, subset && "subset", fixSchema && "fixschema", doRepair && "repair"].filter(Boolean).join("-");
-const tag = flag("tag", `${model.replace(/[:/]/g, "_")}-${mode}${variant ? "-" + variant : ""}${flag("set", "core") === "plans" ? "-plans" : flag("set", "core") === "new" ? "-new" : flag("set", "core") === "v5" ? "-v5" : ""}`);
+const tag = flag("tag", `${model.replace(/[:/]/g, "_")}-${mode}${variant ? "-" + variant : ""}${flag("set", "core") === "plans" ? "-plans" : flag("set", "core") === "new" ? "-new" : flag("set", "core") === "v5" ? "-v5" : flag("set", "core") === "v6" ? "-v6" : flag("set", "core") === "projects" ? "-projects" : ""}`);
 const guard = !flag("no-memory-guard");
 let cases = loadCases(flag("set", "core"));
 const pick = makeRetriever(cases);
@@ -110,6 +113,10 @@ function prompt(c) {
   return { messages: m, schema: only ? buildSchema(only) : SCHEMA, only, shotIds: got.map(({ p }) => p.id) };
 }
 
+/** the optional `reply` text of an answer ({"commands":[...],"reply":"..."}); the model has no reply channel yet, so most answers have none */
+function replyOf(text) {
+  try { const v = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "")); return typeof v?.reply === "string" ? v.reply : undefined; } catch { return undefined; }
+}
 function parseFree(text) {
   let t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
   const tryJson = (s) => { try { return JSON.parse(s); } catch { return undefined; } };
@@ -131,7 +138,7 @@ const schemaValid = (cmds) => Array.isArray(cmds) && cmds.length > 0 && cmds.eve
 
 async function ask(c) {
   const pr = prompt(c);
-  const body = { model, messages: pr.messages, stream: false, think: false, keep_alive: "10m", options: { temperature: 0, seed: 7, num_ctx: flag("set", "core") === "plans" ? 8192 : 4096, num_predict: flag("set", "core") === "plans" ? 3000 : 900 } };
+  const body = { model, messages: pr.messages, stream: false, think: false, keep_alive: "10m", options: { temperature: 0, seed: 7, num_ctx: ["plans", "projects"].includes(flag("set", "core")) ? 8192 : 4096, num_predict: ["plans", "projects"].includes(flag("set", "core")) ? 3000 : 900 } };
   if (mode === "constrained") body.format = pr.schema;
   const t0 = Date.now();
   const res = await fetch(`${HOST}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutS * 1000) });
@@ -145,21 +152,22 @@ const rows = [];
 let peakRss = 0, skipped = false;
 for (const [i, c] of cases.entries()) {
   if (!(await waitForMemory())) { skipped = true; console.error("memory never recovered: stopping, partial results saved"); break; }
-  let commands, ans = null, parseOk = true, valid = true, err = null, raw0;
+  let commands, ans = null, parseOk = true, valid = true, err = null, raw0, reply0;
   try {
-    if (model === "gold") commands = c.gold;
+    if (model === "gold") { commands = c.gold; reply0 = c.gold_reply; }
     else if (model === "noop") commands = [{ cmd: "info" }];
     else {
       ans = await ask(c);
       commands = mode === "constrained" ? JSON.parse(ans.text).commands : parseFree(ans.text);
+      reply0 = replyOf(ans.text);
       if (doRepair && commands) { raw0 = commands; commands = repair(commands, fixtureIds(c.fixture)); }
       if (!commands) { parseOk = false; }
       else valid = schemaValid(commands);
     }
   } catch (e) { err = String(e.message || e); parseOk = false; }
   const rss = rssMb(); peakRss = Math.max(peakRss, rss);
-  const g = parseOk && commands ? await runCase(c, commands) : { pass: false, errs: [err || "output was not a parseable command list"], stage: "parse", engineMs: 0 };
-  rows.push({ id: c.id, tier: c.tier, cat: c.cat || null, request: c.request, pass: g.pass, stage: g.stage, errs: g.errs, parseOk, schemaValid: parseOk ? valid : false, commands, ms: ans ? ans.wall - ans.load : 0, load: ans?.load || 0, promptTok: ans?.promptTok, genTok: ans?.genTok, tokPerSec: ans && ans.evalMs ? ans.genTok / (ans.evalMs / 1000) : null, rssMb: rss, subset: ans?.only?.length, repaired: raw0 && JSON.stringify(raw0) !== JSON.stringify(commands) ? raw0 : undefined, shotIds: ans?.shotIds?.length ? ans.shotIds : undefined, raw: parseOk ? undefined : ans?.text?.slice(0, 400) });
+  const g = parseOk && commands ? await runCase(c, commands, { reply: reply0 }) : { pass: false, errs: [err || "output was not a parseable command list"], stage: "parse", engineMs: 0 };
+  rows.push({ id: c.id, score: g.score, sub: g.sub, passStrict: g.sub ? g.sub.every((x) => x.pass) : undefined, tier: c.tier, cat: c.cat || null, request: c.request, pass: g.pass, stage: g.stage, errs: g.errs, parseOk, schemaValid: parseOk ? valid : false, commands, ms: ans ? ans.wall - ans.load : 0, load: ans?.load || 0, promptTok: ans?.promptTok, genTok: ans?.genTok, tokPerSec: ans && ans.evalMs ? ans.genTok / (ans.evalMs / 1000) : null, rssMb: rss, subset: ans?.only?.length, repaired: raw0 && JSON.stringify(raw0) !== JSON.stringify(commands) ? raw0 : undefined, shotIds: ans?.shotIds?.length ? ans.shotIds : undefined, raw: parseOk ? undefined : ans?.text?.slice(0, 400) });
   if ((i + 1) % 10 === 0 || i + 1 === cases.length) console.error(`${i + 1}/${cases.length} pass so far ${rows.filter((r) => r.pass).length}  rss ${rss.toFixed(0)}MB  free ${freePct()}%`);
 }
 
@@ -179,6 +187,12 @@ const summary = {
 writeFileSync(join(here, "results", `${tag}.json`), JSON.stringify({ summary, rows }, null, 1));
 console.log(`\n${tag}: ${summary.pass}/${summary.n} = ${pct(summary.pass, summary.n)}`);
 for (const [k, v] of Object.entries(summary.tiers)) console.log(`  ${k.padEnd(7)} ${v.pass}/${v.n} ${pct(v.pass, v.n)}`);
+if (cases.some((c) => c.score)) {
+  const subs = {};
+  for (const r of rows) for (const x of r.sub || []) { const k = x.name.split(":")[0]; const e = (subs[k] ||= [0, 0]); e[1]++; if (x.pass) e[0]++; }
+  console.log(`  mean partial score ${(100 * rows.reduce((a, r) => a + (r.score || 0), 0) / Math.max(1, rows.length)).toFixed(1)}%  (pass = every required sub-check; replies are soft; strict pass, replies included: ${rows.filter((r) => r.passStrict).length}/${rows.length})`);
+  console.log("  sub-checks passed: " + Object.entries(subs).map(([k, [a, b]]) => `${k} ${a}/${b}`).join(", "));
+}
 console.log(`  a11y    ${summary.a11y.pass}/${summary.a11y.n} ${pct(summary.a11y.pass, summary.a11y.n)}`);
 console.log(`  parsed ${pct(summary.parseOk, rows.length)}  schema-valid ${pct(summary.schemaValid, rows.length)}  engine-accepted ${pct(summary.engineAccepted, rows.length)}`);
 console.log(`  latency median ${summary.medianMs?.toFixed(0)} ms, p90 ${summary.p90Ms?.toFixed(0)} ms, ${summary.medianTokPerSec?.toFixed(1)} tok/s, prompt ${summary.promptTok} tok, peak ollama RSS ${summary.peakOllamaRssMb} MB`);

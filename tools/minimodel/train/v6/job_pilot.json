@@ -1,0 +1,2 @@
+{"name": "20_pilot_3b_v5data", "base": "Qwen/Qwen2.5-Coder-3B-Instruct", "train": "data/v5/train.chat.jsonl", "dev_chat": "data/dev5/dev.chat.jsonl", "dev_json": "data/dev5/dev.jsonl",
+ "epochs": 2, "bs": 2, "ga": 8, "lr": 0.00015, "r": 32, "eval_steps": 800, "score_n": 300, "gc": true, "sets": ["core", "new", "v5", "plans"]}

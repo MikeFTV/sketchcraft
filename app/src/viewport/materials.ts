@@ -17,7 +17,11 @@ export function profileMaterial(color: number, px: number, clip: THREE.Plane[]):
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
+        #ifdef USE_INSTANCING
+        vec4 clipN = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(normal, 0.0);
+        #else
         vec4 clipN = projectionMatrix * modelViewMatrix * vec4(normal, 0.0);
+        #endif
         vec2 dir = length(clipN.xy) > 1e-6 ? normalize(clipN.xy) : vec2(0.0);
         // pixels -> clip space (approximate viewport of 1000 px tall)
         gl_Position.xy += dir * profilePx * gl_Position.w / 500.0;`

@@ -45,8 +45,8 @@ export function RefImageDialog({ scene, run, onClose, onToast }: { scene: Scene;
       const h = (w * img.height) / img.width;
       // centered on the model (or the origin), set back so it's behind it
       const xs = scene.positions.filter((_, i) => i % 3 === 0), ys = scene.positions.filter((_, i) => i % 3 === 1);
-      const mid = (a: number[]) => (a.length ? (Math.min(...a) + Math.max(...a)) / 2 : 0);
-      const span = (a: number[]) => (a.length ? Math.max(...a) - Math.min(...a) : 4);
+      const mid = (a: Float32Array) => (a.length ? (Math.min(...a) + Math.max(...a)) / 2 : 0);
+      const span = (a: Float32Array) => (a.length ? Math.max(...a) - Math.min(...a) : 4);
       const cx = mid(xs), cy = mid(ys);
       const name = `Reference: ${file.name.replace(/\.[^.]+$/, "")}`;
       let corners: number[][];

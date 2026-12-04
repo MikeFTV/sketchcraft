@@ -428,7 +428,7 @@ fn draw_annotations(cv: &mut Canvas, model: &Model) {
     let s = SS as f64;
     for a in &model.annotations {
         match a {
-            Annotation::Dimension { a, b, offset, .. } => {
+            Annotation::Dimension { a, b, offset, gap, over, .. } => {
                 let (a2, b2) = (*a + *offset, *b + *offset);
                 let (Some(pa), Some(pb), Some(qa), Some(qb)) = (cv.project(*a), cv.project(*b), cv.project(a2), cv.project(b2)) else { continue };
                 // extension lines stop a little short of the object
@@ -438,8 +438,16 @@ fn draw_annotations(cv: &mut Canvas, model: &Model) {
                     ((p.0 + dx / l * 4.0 * s, p.1 + dy / l * 4.0 * s), (q.0 + dx / l * 4.0 * s, q.1 + dy / l * 4.0 * s))
                 };
                 if offset.length() > 1e-9 {
-                    let (s0, e0) = short(pa, qa);
-                    let (s1, e1) = short(pb, qb);
+                    // its own gap / overshoot (#445), in metres along the offset; else a few pixels
+                    let o = offset.normalize();
+                    let ext = |p: glam::DVec3, q: glam::DVec3, pp: (f64, f64), qq: (f64, f64)| {
+                        let (s, e) = short(pp, qq);
+                        let s = gap.and_then(|g| cv.project(p + o * g)).unwrap_or(s);
+                        let e = over.and_then(|v| cv.project(q + o * v)).unwrap_or(e);
+                        (s, e)
+                    };
+                    let (s0, e0) = ext(*a, a2, pa, qa);
+                    let (s1, e1) = ext(*b, b2, pb, qb);
                     cv.line2d(s0, e0, ANNO, 0.5 * s);
                     cv.line2d(s1, e1, ANNO, 0.5 * s);
                 }

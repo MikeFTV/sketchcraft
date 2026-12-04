@@ -25,6 +25,15 @@ export function bridgeToken() {
     return '';
   }
 }
+/**
+ * Put a plugin that is a download (core/plugins/<folder>: Trace a GIF, Shelf unit, Stud wall) in the Plugins folder,
+ * the way an install leaves it, under the id the install would give it. The page finds it when File > Plugins opens.
+ */
+export function installDownload(folder, id) {
+  const doc = process.env.SKETCHCRAFT_DOC ?? path.join(os.homedir(), 'Documents/SketchCraft/live.sketchcraft');
+  fs.cpSync(path.join(ROOT, 'core/plugins', folder), path.join(path.dirname(doc), 'Plugins', id), { recursive: true });
+}
+
 export const authHeaders = () => ({ 'X-Sketchcraft-Token': bridgeToken() });
 
 // tools/ui-tests/run.mjs points HOME at a scratch folder; browsers are still looked for in the real one

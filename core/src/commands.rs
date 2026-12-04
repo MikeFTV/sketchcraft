@@ -109,7 +109,7 @@ fn hex_rgb(s: &str) -> Result<[f32; 3]> {
 
 impl Command {
     pub fn mutates(&self) -> bool {
-        if let Command::FixModel { dry_run: true, .. } = self {
+        if let Command::FixModel { dry_run: true, .. } | Command::Decimate { dry_run: true, .. } = self {
             return false;
         }
         !matches!(
@@ -156,6 +156,7 @@ impl Command {
                 | Command::PluginFetch { .. }
                 | Command::MapTile { .. }
                 | Command::InstallPlugin { .. }
+                | Command::PluginSample { .. }
                 | Command::RemovePlugin { .. }
                 | Command::SaveText { .. }
                 | Command::Components
@@ -199,6 +200,7 @@ impl Command {
                 | Command::OpeningInfo { .. }
                 | Command::RoomPreview { .. }
                 | Command::Rooms
+                | Command::Check { .. }
                 | Command::TextureUv { .. }
                 | Command::VertexColors { .. }
                 | Command::TextureFrame { .. }
@@ -342,6 +344,9 @@ pub const MAX_OPEN_BYTES: u64 = 768 << 20;
 /// What an agent's `open` reads: its own model cap (`model::MAX_MODEL_BYTES_UNTRUSTED`, 160 MB) plus the room a file has over
 /// its estimate. A library part or a thumbnail is held to `library::MAX_LIBRARY_BYTES`.
 pub const MAX_OPEN_BYTES_UNTRUSTED: u64 = 256 << 20;
+/// The biggest OBJ file `import_obj` reads by path. The text is held whole and a mesh takes several times its size once
+/// imported, so it is held to the agent's size for everyone (256 MB is some four million triangles).
+pub const MAX_OBJ_BYTES: u64 = 256 << 20;
 
 /// How long copying (copy, duplicate, array) for an agent or a plugin may take before it is stopped and put back.
 pub(crate) const UNTRUSTED_COPY_SECONDS: std::time::Duration = std::time::Duration::from_secs(8);
@@ -1011,7 +1016,7 @@ impl Engine {
         // else (repeat commands such as `array`, and anything an agent or a plugin runs) is held to MAX_GROWTH
         let grow_cap = if self.untrusted {
             crate::model::MAX_GROWTH
-        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
+        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
             crate::model::MAX_ENTITIES
         } else {
             crate::model::MAX_GROWTH
@@ -1157,7 +1162,18 @@ impl Engine {
                     _ => Some(anyhow::anyhow!("{}. It was not done, and the model is as it was.", self.model.too_big_text(n, limit))),
                 }
             }
-            Ok(_) => None,
+            Ok(_) => {
+                // the same limit on what the faces draw as: a face with many corners and no edges is one entry
+                let t = self.model.expanded_triangles().unwrap_or(0);
+                if t <= limit {
+                    return None;
+                }
+                let was = if is_open { None } else { before.and_then(|b| b.expanded_triangles().ok()) };
+                match was {
+                    Some(w) if t <= w => None,
+                    _ => Some(anyhow::anyhow!("{}. It was not done, and the model is as it was.", self.model.too_many_triangles_text(t, limit))),
+                }
+            }
         }
     }
 
@@ -1277,12 +1293,12 @@ impl Engine {
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } | Command::RoundCorner { .. } |
                 Command::Deform(..) | Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
-                Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. }
+                Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::Decimate { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. }
             ) => self.run_shape(c),
             c @ (
                 Command::RaiseWalls { .. } | Command::DoorSwing { .. } | Command::TerrainFromContours { .. } |
                 Command::TerrainGrid { .. } | Command::Smoove { .. } | Command::Stamp { .. } |
-                Command::Drape { .. } | Command::Wall { .. } | Command::Stairs { .. } | Command::FloorplanBuild { .. } | Command::RoomInfo { .. } | Command::Roof { .. } |
+                Command::Drape { .. } | Command::Wall { .. } | Command::Stairs { .. } | Command::FloorplanBuild { .. } | Command::RoomInfo { .. } | Command::Check { .. } | Command::Roof { .. } |
                 Command::Column { .. } | Command::Insert { .. } | Command::Assets { .. } | Command::ProfileSweep { .. } | Command::Railing { .. } |
                 Command::WallPull { .. } | Command::WallInfo { .. } | Command::PartInfo { .. } | Command::Rebuild { .. } |
                 Command::Opening { .. } | Command::OpeningInfo { .. } | Command::OpeningEdit { .. } |
@@ -1325,7 +1341,7 @@ impl Engine {
             ) => self.run_sections(c),
             c @ (Command::CutStock { .. } | Command::CutPlan { .. } | Command::ExportCutDiagrams { .. } | Command::ExportCutLabels { .. } | Command::ExportCnc { .. } | Command::Dado { .. } | Command::Rabbet { .. } | Command::Tenon { .. }) => self.run_woodworker(c),
             c @ (
-                Command::Guide { .. } | Command::Dimension { .. } | Command::Text { .. } | Command::Units { .. } |
+                Command::Guide { .. } | Command::Dimension { .. } | Command::DimensionEdit { .. } | Command::Text { .. } | Command::Units { .. } |
                 Command::ClearGuides { .. } | Command::ShowView { .. } | Command::SaveView { .. } |
                 Command::MatchPhoto { .. } | Command::DeleteView { .. } | Command::Parts { .. } | Command::PartsLayout { .. } | Command::LayOutParts { .. } |
                 Command::Info { .. } | Command::ProjectPhoto { .. } | Command::PhotoSolve { .. } |
@@ -1335,13 +1351,13 @@ impl Engine {
                 Command::Save { .. } | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
                 Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ExportDwg { .. } |
                 Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } |
-                Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportSkp { .. } |
+                Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } |
                 Command::ImportCloud { .. } | Command::CloudData { .. } | Command::Cloud { .. } |
                 Command::ImportIfc { .. } | Command::ImportFbx { .. } | Command::ExportObj { .. }
             ) => self.run_files(c),
             c @ (
                 Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
-                Command::RemovePlugin { .. } | Command::SaveText { .. } | Command::Library { .. } |
+                Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),
             c @ (

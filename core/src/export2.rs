@@ -33,7 +33,7 @@ fn write_to(path: &str, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = std::path::Path::new(path).parent() {
         std::fs::create_dir_all(dir).ok();
     }
-    crate::safety::write_output(path, bytes)?;
+    crate::safety::write_output_atomic(path, bytes)?;
     Ok(())
 }
 

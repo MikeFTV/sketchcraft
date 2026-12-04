@@ -148,6 +148,44 @@ fn the_texturing_set_round_trips_through_our_importer() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Live link (#299): a renderer reloading the file keeps its material assignments only if the names it keyed them on
+/// come out the same again after the model is edited. The file is written whole (no temporary left behind).
+#[test]
+fn names_stay_stable_across_two_exports_of_an_edited_model() {
+    let dir = scratch("stable");
+    let mut e = Engine::new();
+    box_group(&mut e, [0.0, 0.0, 0.0], [2.0, 1.0, 1.0], "Crate");
+    run(&mut e, json!({"cmd":"texture","name":"Brick","data":PNG,"width":0.5,"height":0.5,"color":[0.6,0.3,0.2]}));
+    let first_group = e.model.groups.keys().copied().next().unwrap();
+    run(&mut e, json!({"cmd":"paint","ids":[first_group],"material":"Brick","scope":"object"}));
+    let path = dir.join("live.fbx");
+    let rev = e.revision();
+    run(&mut e, json!({"cmd":"export_fbx","path":path}));
+    assert_eq!(e.revision(), rev, "exporting is not a change: the live link would export again and again");
+    let before = std::fs::read(&path).unwrap();
+    let names = |bytes: &[u8]| {
+        let root = parse(bytes).unwrap();
+        let mut v: Vec<(i64, String)> = models(&root).into_iter().map(|(id, n, _)| (id, n)).collect();
+        let mats: Vec<String> = root.get("Objects").unwrap().all("Material").map(|m| m.props[1].str().to_string()).collect();
+        v.sort();
+        (v, mats)
+    };
+    let (m1, mat1) = names(&before);
+    // edit: another box elsewhere, then export again to the same file
+    box_group(&mut e, [5.0, 0.0, 0.0], [6.0, 1.0, 1.0], "Shed");
+    run(&mut e, json!({"cmd":"export_fbx","path":path}));
+    let (m2, mat2) = names(&std::fs::read(&path).unwrap());
+    for old in &m1 {
+        assert!(m2.contains(old), "{old:?} (id and name) must survive the edit: {m2:?}");
+    }
+    assert!(m2.iter().any(|(_, n)| n == "Shed"));
+    for m in &mat1 {
+        assert!(mat2.contains(m), "material {m} kept");
+    }
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|f| f.ok()).map(|f| f.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".writing")).collect();
+    assert!(left.is_empty(), "no temporary file left: {left:?}");
+}
+
 #[test]
 fn ascii_is_well_formed() {
     let dir = scratch("ascii");

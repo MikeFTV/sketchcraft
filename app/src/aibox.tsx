@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri, type Reply, type Scene } from "./engine";
 import { prepareImage } from "./textures";
-import { chatMessages, knownNames, parseAnswer, repair } from "./ai";
+import { chatMessages, commandMissing, knownNames, parseAnswer, repair, verdict } from "./ai";
 import { useLocale } from "./locale";
 
 type Row = { cmd: string; command: unknown; status: "ok" | "refused" | "error" | "skipped" | "pending"; error?: string; reply?: Record<string, unknown> };
@@ -30,8 +30,14 @@ const replyText = (r?: Record<string, unknown>) => {
   delete rest.ok;
   return Object.keys(rest).length ? short(rest) : "";
 };
+/** What the box says about an answer: it says it changed the model only when the engine confirms it (see `verdict`). */
+const claim = (rows: Row[], changed: boolean, t: (k: string) => string) => {
+  const v = verdict(rows, changed);
+  const why = String(v.error ?? "").slice(0, 160);
+  return v.kind === "changed" ? t("aibox.changed") : v.kind === "partial" ? t("aibox.partial").replace("{error}", () => why) : v.kind === "failed" ? t("aibox.failedNoChange").replace("{error}", () => why) : t("aibox.noChange");
+};
 const IMAGE = /\.(png|jpe?g|webp|gif|bmp)$/i;
-const MODEL_FILE = /\.(dxf|obj|skp|fbx|dwg)$/i;
+const MODEL_FILE = /\.(sketchcraft|dxf|obj|skp|fbx|dwg)$/i;
 
 /** The beaver at work (the brand mascot: architect and builder in one animal): bobs, pencil sketching, bricks going up. */
 export function BeaverBuilding() {
@@ -71,7 +77,11 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
   const field = useRef<HTMLInputElement>(null);
   // the box takes focus back when an answer is in, so the next request can be typed straight away
   useEffect(() => { if (!busy) field.current?.focus(); }, [busy]);
-  useEffect(() => end.current?.scrollIntoView?.({ block: "end" }), [log, busy]);
+  // braces: an effect must return nothing or a cleanup. Newer Chromium (WebView2 158) gives scrollIntoView a Promise
+  // as its value, and React called that as a cleanup: the window crashed on the first answer.
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "end" });
+  }, [log, busy]);
   if (!inTauri) return <div className="aibox-note">{t("aibox.desktopOnly")}</div>;
   const push = (turn: Turn) => setLog((l) => [...l.slice(-60), turn]);
 
@@ -100,7 +110,7 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
         if (!done.ok) error = done.error;
       }
     } catch (e) {
-      error = String(e);
+      error = commandMissing(e) ? t("aibox.notInBuild") : String(e);
     }
     // the debugger: every turn, whole, one JSON line (src-tauri ai_log; "AI debug" folder beside the model)
     const ms = Date.now() - t0;
@@ -158,7 +168,7 @@ export function AiPanel({ scene, run, refresh, say, importFile }: { scene: Scene
               ))}
               {turn.error && <div className="aibox-err">{turn.error}{turn.raw ? ` (${turn.raw})` : ""}</div>}
               {turn.notes?.map((note, k) => <div key={k} className="aibox-meta" data-testid="ai-note">{note}</div>)}
-              {!turn.error && <div className="aibox-meta">{turn.undone ? t("aibox.undone") : turn.changed ? t("aibox.changed") : t("aibox.noChange")} · {(turn.ms / 1000).toFixed(1)} s</div>}
+              {!turn.error && <div className="aibox-meta" data-testid="ai-claim">{turn.undone ? t("aibox.undone") : claim(turn.rows, turn.changed, t)} · {(turn.ms / 1000).toFixed(1)} s</div>}
               {turn.changed && !turn.undone && i === lastAi && !busy && <button className="btn small" data-testid="ai-undo" onClick={() => void undo(i)}>{t("aibox.undo")}</button>}
             </div>
           )
