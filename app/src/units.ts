@@ -32,9 +32,13 @@ function frac(x: number): string {
 export function formatLength(m: number, units: Units | string): string {
   switch (units) {
     case "cm":
-      return `${(m * 100).toFixed(1)} cm`;
-    case "mm":
-      return `${Math.round(m * 1000)} mm`;
+      // a sub-centimeter length keeps a second decimal so 0.08 cm doesn't read "0.1 cm"
+      return `${(m * 100).toFixed(Math.abs(m) < 0.01 && m !== 0 ? 2 : 1)} cm`;
+    case "mm": {
+      // whole millimeters stay whole; a fraction shows (0.8 mm), to 0.01 mm
+      const mm = m * 1000;
+      return `${Math.abs(mm - Math.round(mm)) < 0.005 ? Math.round(mm) : Number(mm.toFixed(2))} mm`;
+    }
     case "in":
       return `${frac(m / INCH)}"`;
     case "ft": {
@@ -45,7 +49,8 @@ export function formatLength(m: number, units: Units | string): string {
       return feet === 0 ? `${sign}${frac(inches)}"` : `${sign}${feet}' ${frac(inches)}"`;
     }
     default:
-      return `${m.toFixed(2)} m`;
+      // under half a centimeter the usual two decimals would read 0.00 m
+      return `${m.toFixed(Math.abs(m) < 0.005 && m !== 0 ? 4 : 2)} m`;
   }
 }
 
@@ -84,6 +89,13 @@ export function parseLength(raw: string, units: Units | string): number {
 
 /** Split typed text into lengths: "8,12", "8' 12'", "10'6\" 12'". */
 export function parseLengths(text: string, units: Units | string): number[] {
+  // a decimal comma, as European keyboards type it: "0,8", "0,8mm", "2,5m" (a unit on the right of the only comma).
+  // "8,12" and "8m,12m" stay two lengths.
+  const dc = /^\s*(-?\d*),(\d+)\s*(mm|cm|m|in|")?\s*$/i.exec(text);
+  if (dc && (dc[1] === "" || dc[1] === "-0" || dc[1] === "0" || dc[3])) {
+    const v = parseLength(`${dc[1]}.${dc[2]}${dc[3] ?? ""}`, units);
+    return Number.isNaN(v) ? [] : [v];
+  }
   const parts = text.includes(",") || text.includes(";") ? text.split(/[,;]/) : splitSpaces(text);
   return parts.map((p) => parseLength(p, units)).filter((x) => !Number.isNaN(x));
 }

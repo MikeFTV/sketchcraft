@@ -53,7 +53,7 @@ import { FIT_RADIUS_FLOOR,MAX_PERSPECTIVE_NEAR, fitDistance, fitRadius, perspect
 import { styledEdges, averagedNormals, smoothNormals } from "./viewport/edges";
 import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
 import { DEFAULT_TPAINT, decodePixels, Painter, sampleRgba, stroke3DCommand, trisOf, uvAt } from "./texturepaint";
-import { UP, r4, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
+import { UP, r4, r6, MIN_LEN, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
 import { DEFAULT_SPLINE_SEGMENTS, segmentCount, splinePoints } from "./curvemath";
 import { selectMarquee } from "./viewport/marquee";
 import { contextEventAction, isMenuKey, isRightClick } from "./viewport/rightclick";
@@ -3100,13 +3100,15 @@ export default function Viewport(props: Props) {
         // a pixel's wobble reads as a big push either way, so a typed distance went up or down by chance (#350)
         const look = t.current ? t.current.camera.getWorldDirection(new THREE.Vector3()) : null;
         const squareOn = !!look && Math.abs(look.dot(op.n)) > Math.cos(THREE.MathUtils.degToRad(12));
-        const way = !squareOn && Math.abs(op.d) > 1e-3 ? Math.sign(op.d) : toEye;
+        const way = !squareOn && Math.abs(op.d) > MIN_LEN ? Math.sign(op.d) : toEye;
         op.d = way * lens[0];
         return void (await commitPush());
       }
       case "offset":
         if (!lens.length) return;
-        op.d = (op.d < 0 ? -1 : 1) * lens[0];
+        // the typed distance goes the side the mouse is on (in or out), as in SketchUp; a minus sign turns it round.
+        // With no mouse side yet (typed before moving), a plain value goes out, a minus goes in.
+        op.d = (op.d > 0 ? 1 : -1) * lens[0];
         return void (await commitOffset());
       // "0.1" insets by that much; "0.1, -0.05" also sinks the inset part (a second length: + out, - in)
       case "inset":
@@ -3299,7 +3301,7 @@ export default function Viewport(props: Props) {
 
   async function commitRect() {
     const op = st.current.op;
-    if (op?.t !== "rect" || Math.abs(op.a) < 1e-3 || Math.abs(op.b) < 1e-3) return;
+    if (op?.t !== "rect" || Math.abs(op.a) < MIN_LEN || Math.abs(op.b) < MIN_LEN) return;
     st.current.op = null;
     clearPreview();
     await run({ cmd: "polygon", points: rectCorners(op).map(arr) });
@@ -3307,10 +3309,10 @@ export default function Viewport(props: Props) {
 
   async function commitCircle() {
     const op = st.current.op;
-    if (op?.t !== "circle" || op.r < 1e-3) return;
+    if (op?.t !== "circle" || op.r < MIN_LEN) return;
     st.current.op = null;
     clearPreview();
-    await run({ cmd: "circle", center: arr(op.c), radius: r4(op.r), normal: arr(op.n), segments: op.seg });
+    await run({ cmd: "circle", center: arr(op.c), radius: r6(op.r), normal: arr(op.n), segments: op.seg });
   }
 
   /** center Arc / Pie: the arc from the start, swung `ang` about the center */
@@ -3474,8 +3476,8 @@ export default function Viewport(props: Props) {
     if (op?.t !== "push") return;
     st.current.op = null;
     clearPreview();
-    if (Math.abs(op.d) < 1e-3) return;
-    const d = r4(op.d);
+    if (Math.abs(op.d) < MIN_LEN) return;
+    const d = r6(op.d);
     if (op.faces) {
       // Option (several faces picked): joint push/pull, along joined normals so the seams stay joined
       if (op.joint) {
@@ -3514,8 +3516,8 @@ export default function Viewport(props: Props) {
     st.current.wall = null;
     clearPreview();
     live.current.onMeasure("", "");
-    if (Math.abs(op.d) < 1e-3) return;
-    await run({ cmd: "wall_pull", face: op.face, by: r4(op.d) });
+    if (Math.abs(op.d) < MIN_LEN) return;
+    await run({ cmd: "wall_pull", face: op.face, by: r6(op.d) });
   }
 
   /** The dragged room: its wall lines, its inside, and its size and area (or why it can't go there). */
@@ -3625,7 +3627,7 @@ export default function Viewport(props: Props) {
     if (op?.t !== "inset") return;
     st.current.op = null;
     clearPreview();
-    if (op.d >= 1e-4) await run({ cmd: "inset", faces: op.faces, distance: r4(op.d), ...(depth ? { depth: r4(depth) } : {}), ...(op.individual ? { individual: true } : {}) });
+    if (op.d >= MIN_LEN) await run({ cmd: "inset", faces: op.faces, distance: r6(op.d), ...(depth ? { depth: r6(depth) } : {}), ...(op.individual ? { individual: true } : {}) });
   }
 
   async function commitOffset() {
@@ -3633,7 +3635,7 @@ export default function Viewport(props: Props) {
     if (op?.t !== "offset") return;
     st.current.op = null;
     clearPreview();
-    if (Math.abs(op.d) >= 1e-3) await run({ cmd: "offset", face: op.face.id, distance: r4(op.d) });
+    if (Math.abs(op.d) >= MIN_LEN) await run({ cmd: "offset", face: op.face.id, distance: r6(op.d) });
   }
 
   async function commitMove() {
@@ -5306,7 +5308,7 @@ export default function Viewport(props: Props) {
       }
       if (op?.t === "push" && op.dragged) {
         el.releasePointerCapture(e.pointerId);
-        if (Math.abs(op.d) > 1e-3) await commitPush();
+        if (Math.abs(op.d) > 1e-3) await commitPush(); // a drag shorter than this was a click, not a push
         else op.dragged = false;
         return;
       }
