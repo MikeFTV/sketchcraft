@@ -64,4 +64,26 @@ await story('A decimal comma works in the Value box', async () => {
   check(s.faces.length === 2 && s.faces.map(area).sort((a, b) => a - b)[0] < 63.999, '0,8mm offsets by 0.8mm');
 });
 
+await story('A hexagon at off-grid corners closes into a face with the Line tool', async () => {
+  await fresh();
+  await key('l');
+  // corners that are not on any 0.1 mm grid; the last click lands on the first corner's inference
+  const pts = [0, 1, 2, 3, 4, 5].map((i) => [4 * Math.cos((i * Math.PI) / 3) + 0.01234567, 4 * Math.sin((i * Math.PI) / 3) + 0.02345678, 0]);
+  for (const q of [...pts, pts[0]]) await click(q);
+  const s = await until((s) => s.faces.length === 1);
+  check(s.faces.length === 1, `six lines around a hexagon make one face (${s.faces.length})`);
+  const v = new Set(s.faces[0]?.outer.map((q) => q.map((x) => x.toFixed(5)).join(',')));
+  check(v.size === 6, `with six corners, no near-duplicate point (${v.size})`);
+});
+
+await story('A line drawn onto a corner a hair off closes it', async () => {
+  await fresh();
+  // the way an older file left it: a corner 0.04 mm from where the first side began
+  const h = [[0, 0, 0], [6, 0, 0], [6, 6, 0], [0, 6, 0]];
+  for (let i = 0; i < 3; i++) await X({ cmd: 'line', points: [h[i], h[i + 1]] });
+  await X({ cmd: 'line', points: [h[3], [0.00004, 0, 0]] });
+  const s = await until((s) => s.faces.length === 1);
+  check(s.faces.length === 1, `the loop closes onto the near-miss end (${s.faces.length} face)`);
+});
+
 await done();
