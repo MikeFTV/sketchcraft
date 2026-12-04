@@ -263,3 +263,112 @@ fn the_size_of_296_is_refused_at_open_quickly_and_names_the_part_that_multiplies
     assert_eq!(mine.model.faces.len(), 1);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// ---- hardening for 0.3.15: faces with many corners count for what they draw as ----
+
+/// A saved model: "Disc" (one face of `corners` corners, no edges) placed `inner` times in "Ring", which is placed
+/// `outer` times at the top.
+fn many_corner_model(dir: &std::path::Path, corners: u64, inner: u64, outer: u64) -> std::path::PathBuf {
+    let mut e = Engine::new();
+    let face = ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [2, 2, 0]}))["face"].clone();
+    let leaf = ok(&mut e, json!({"cmd": "make_component", "ids": [face], "name": "Disc"}))["component"].as_u64().unwrap();
+    let p = dir.join("many-corners.sketchcraft");
+    ok(&mut e, json!({"cmd": "save", "path": p.to_str().unwrap()}));
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    let mut disc = v["definitions"][leaf.to_string()]["model"].clone();
+    let sample = disc["vertices"].as_object().unwrap().values().next().unwrap().clone();
+    let mut points = serde_json::Map::new();
+    let mut ring = Vec::new();
+    for i in 0..corners {
+        let a = i as f64 / corners as f64 * std::f64::consts::TAU;
+        let mut pt = sample.clone();
+        let xyz = json!([a.cos(), a.sin(), 0.0]);
+        match &mut pt {
+            Value::Array(_) => pt = xyz,
+            Value::Object(o) => {
+                for k in ["p", "pos", "position"] {
+                    if o.contains_key(k) {
+                        o.insert(k.into(), xyz.clone());
+                    }
+                }
+                if o.contains_key("x") {
+                    o.insert("x".into(), json!(a.cos()));
+                    o.insert("y".into(), json!(a.sin()));
+                    o.insert("z".into(), json!(0.0));
+                }
+            }
+            _ => {}
+        }
+        points.insert((1_000 + i).to_string(), pt);
+        ring.push(json!(1_000 + i));
+    }
+    let face_id = disc["faces"].as_object().unwrap().keys().next().unwrap().clone();
+    let mut face = disc["faces"][&face_id].clone();
+    face["outer"] = Value::Array(ring);
+    disc["vertices"] = Value::Object(points);
+    disc["faces"] = json!({ face_id.clone(): face });
+    disc["edges"] = json!({});
+    v["definitions"][leaf.to_string()]["model"] = disc.clone();
+    let mut ring_model = disc.clone();
+    for k in ["vertices", "edges", "faces"] {
+        ring_model[k] = json!({});
+    }
+    ring_model["instances"] = placements(leaf, 100_000, inner);
+    v["definitions"]["90000"] = json!({"name": "Ring", "model": ring_model});
+    v["instances"] = placements(90_000, 5_000_000, outer);
+    // the rectangle placed at the top came with the make_component: replaced by the placements above
+    v["faces"] = json!({});
+    v["edges"] = json!({});
+    if let Some(n) = v.get("next_id").and_then(|n| n.as_u64()) {
+        v["next_id"] = json!(n.max(10_000_000));
+    }
+    std::fs::write(&p, v.to_string()).unwrap();
+    p
+}
+
+#[test]
+fn faces_with_many_corners_and_no_edges_count_for_their_triangles_at_open_and_import() {
+    let dir = std::env::temp_dir().join(format!("sc-hard15-a-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 20,000 corners placed 700 x 700 times: about 2 entries per copy to the old count, 10 billion triangles to draw
+    let p = many_corner_model(&dir, 20_000, 700, 700);
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}));
+    let before = e.model.faces.len();
+    let r = exec(&mut e, json!({"cmd": "open", "path": p.to_str().unwrap()}));
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("triangles"), "{r}");
+    assert_eq!(e.model.faces.len(), before, "the document is as it was");
+    let r = exec(&mut e, json!({"cmd": "import_sketchcraft", "path": p.to_str().unwrap()}));
+    assert_eq!(r["ok"], false, "{r}");
+    let r = sketchcraft::library::load_file(p.to_str().unwrap());
+    assert!(r.is_err(), "the library refuses it too");
+    // a smaller face placed fewer times is fine
+    let small = many_corner_model(&dir, 100, 20, 20);
+    ok(&mut e, json!({"cmd": "open", "path": small.to_str().unwrap()}));
+    // a 100,000-corner face placed 30 times is refused (3 million triangles)
+    let wide = many_corner_model(&dir, 100_000, 30, 1);
+    let r = exec(&mut e, json!({"cmd": "open", "path": wide.to_str().unwrap()}));
+    assert_eq!(r["ok"], false, "{r}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_world_lists_refuse_a_corner_count_past_the_budget_without_building_it() {
+    // built in memory (so the open check does not stop it): 700 x 700 copies of a 20,000-corner face
+    let dir = std::env::temp_dir().join(format!("sc-hard15-b-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = many_corner_model(&dir, 20_000, 700, 700);
+    let m: sketchcraft::model::Model = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    assert!(m.over_corner_budget());
+    let t = std::time::Instant::now();
+    assert!(m.world_faces().is_empty());
+    assert!(m.world_edges().is_empty());
+    assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+    let mut e = Engine::new();
+    e.model = m;
+    // the commands that expand the model answer (they do not take gigabytes)
+    let r = exec(&mut e, json!({"cmd": "info"}));
+    assert!(r.get("ok").is_some(), "{r}");
+    std::fs::remove_dir_all(&dir).ok();
+}

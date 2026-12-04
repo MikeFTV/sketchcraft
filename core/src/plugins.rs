@@ -240,7 +240,7 @@ pub fn sample(id: &str, name: &str) -> Result<Value> {
     }
     // the same id rule manifest_of uses, and never a built-in (those ship with the app)
     if manifest_of(id).is_none() || BUILTIN.iter().any(|(b, ..)| *b == id) {
-        bail!("no plugin {id}");
+        bail!("no plugin {}", id.chars().take(40).collect::<String>());
     }
     let folder = dir().join(id);
     let path = folder.join(name);

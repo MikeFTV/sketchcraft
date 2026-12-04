@@ -84,6 +84,18 @@ pub fn triangulate(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec
         let (a, b, c) = (outer[0], outer[1], outer[2]);
         return vec![if (b - a).cross(c - a).dot(n) < 0.0 { [a, c, b] } else { [a, b, c] }];
     }
+    // a ring with thousands of points on straight runs (a wall with a point every few millimetres) makes the triangulator
+    // quadratic: the points that only continue a straight line are left out of such a face
+    if outer.len() + holes.iter().map(Vec::len).sum::<usize>() > MAX_T_JUNCTION_POINTS {
+        let o = drop_flat(outer);
+        let hs: Vec<Vec<DVec3>> = holes.iter().map(|h| drop_flat(h)).filter(|h| h.len() >= 3).collect();
+        if o.len() < 3 {
+            return Vec::new();
+        }
+        if o.len() < outer.len() || hs.len() != holes.len() || hs.iter().zip(holes).any(|(a, b)| a.len() < b.len()) {
+            return triangulate(&o, &hs, n);
+        }
+    }
     let (u, v) = basis(n);
     let mut all: Vec<DVec3> = outer.to_vec();
     let mut hole_idx = Vec::new();
@@ -116,6 +128,21 @@ pub fn triangulate(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec
     split_t_junctions(tris, &all, u)
 }
 
+/// Rings (with their holes) of more points than this are triangulated without the T-junction pass.
+const MAX_T_JUNCTION_POINTS: usize = 5_000;
+
+/// The ring without the points that only continue a straight line (the ones `has_flat_vertex` finds).
+fn drop_flat(ring: &[DVec3]) -> Vec<DVec3> {
+    let k = ring.len();
+    (0..k)
+        .filter(|&i| {
+            let (p, q, r) = (ring[(i + k - 1) % k], ring[i], ring[(i + 1) % k]);
+            !((q - p).cross(r - q).length_squared() <= 1e-14 * (q - p).length_squared().max(1e-30) * (r - q).length_squared().max(1e-30) && (q - p).dot(r - q) > 0.0)
+        })
+        .map(|i| ring[i])
+        .collect()
+}
+
 fn has_flat_vertex(ring: &[DVec3]) -> bool {
     let k = ring.len();
     (0..k).any(|i| {
@@ -129,6 +156,11 @@ fn has_flat_vertex(ring: &[DVec3]) -> bool {
 /// from its opposite corner, so neighbouring triangles (and the neighbouring face) meet edge to edge.
 fn split_t_junctions(tris: Vec<[DVec3; 3]>, all: &[DVec3], u: DVec3) -> Vec<[DVec3; 3]> {
     const EPS: f64 = 1e-7;
+    // the pass looks at every point near every triangle edge: for a ring this long it would take longer than it is
+    // worth, so the plain triangles are kept
+    if all.len() > MAX_T_JUNCTION_POINTS {
+        return tris;
+    }
     let mut pts: Vec<(f64, DVec3)> = all.iter().map(|p| (p.dot(u), *p)).collect();
     pts.sort_by(|a, b| a.0.total_cmp(&b.0));
     // vertices strictly inside segment a-b, ordered from a to b
@@ -151,11 +183,11 @@ fn split_t_junctions(tris: Vec<[DVec3; 3]>, all: &[DVec3], u: DVec3) -> Vec<[DVe
             if t * len <= EPS || (1.0 - t) * len <= EPS || (a + ab * t).distance(p) >= EPS {
                 continue;
             }
-            if hits.iter().all(|h| h.1.distance(p) >= EPS) {
-                hits.push((t, p));
-            }
+            hits.push((t, p));
         }
+        // sorted along the edge, a repeat of a vertex is next to the one it repeats
         hits.sort_by(|x, y| x.0.total_cmp(&y.0));
+        hits.dedup_by(|later, kept| kept.1.distance(later.1) < EPS);
         hits.into_iter().map(|h| h.1).collect()
     };
     let mut out: Vec<[DVec3; 3]> = Vec::with_capacity(tris.len() + 8);
@@ -163,6 +195,7 @@ fn split_t_junctions(tris: Vec<[DVec3; 3]>, all: &[DVec3], u: DVec3) -> Vec<[DVe
     work.reverse();
     let mut guard = work.len() * 8 + 64;
     while let Some(t) = work.pop() {
+        crate::deadline::poll();
         let mut split = None;
         if guard > 0 {
             for e in 0..3 {
