@@ -42,6 +42,7 @@ import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
 import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
+import { editTyped, isAndroidUA, isOpaqueKey, typedToken } from "./typedkeys";
 import { keymap, keyText, useKeymap } from "./keymapstore";
 import { Textures } from "./materialspanel";
 import { Views } from "./views";
@@ -380,6 +381,27 @@ function ModelingApp() {
   };
   const api = useRef<ViewportApi | null>(null);
   const typedRef = useRef<HTMLInputElement>(null);
+  // the Value box's text, for the key handler (which isn't remade on every keystroke); and when a hardware key last
+  // edited the box by hand, so the input event the Android keyboard also sends for it is not applied twice (#489)
+  const typedNow = useRef("");
+  typedNow.current = typed;
+  const handKey = useRef(0);
+  const submitTyped = (text: string) => {
+    api.current?.applyTyped(text);
+    setTyped("");
+    typedRef.current?.blur();
+  };
+  const onTypedKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") return (setTyped(""), typedRef.current?.blur(), api.current?.cancelOp());
+    // Android / ChromeOS hardware keyboard (#489): take the key by its position when the IME hides what it is
+    if (e.metaKey || e.ctrlKey || e.altKey || !(isAndroidUA() || isOpaqueKey(e.nativeEvent))) return;
+    const tok = typedToken(e.nativeEvent);
+    if (!tok) return;
+    e.preventDefault();
+    if (tok === "Enter") return submitTyped(e.currentTarget.value);
+    handKey.current = Date.now();
+    setTyped(editTyped(e.currentTarget.value, tok));
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   /** ⌘C / ⌘X: what to paste, and whether it was cut */
   const clip = useRef<{ ids: number[]; cut: boolean } | null>(null);
@@ -933,6 +955,21 @@ function ModelingApp() {
       // "[" and "<" too with Move and Line: "[x,y,z]" goes to a point, "<x,y,z>" by that much; x and * with Rotate too
       const coordKey = (k === "[" || k === "<") && (tool === "move" || tool === "line");
       const arrayKey = (k === "x" || k === "*") && (tool === "move" || tool === "rotate");
+      // Android and ChromeOS (#489): a hardware key can arrive as "Unidentified" (the IME's) and the box may not hold focus,
+      // so read the key by its position and edit the box ourselves
+      if (!onPaper && !e.metaKey && !e.ctrlKey && !e.altKey && (isOpaqueKey(e) || isAndroidUA())) {
+        const tok = typedToken(e);
+        if (tok && (typedNow.current !== "" ? isAndroidUA() : tok.length === 1 && /[0-9.\-/]/.test(tok))) {
+          e.preventDefault();
+          if (tok === "Enter") submitTyped(typedNow.current);
+          else {
+            handKey.current = Date.now();
+            setTyped(editTyped(typedNow.current, tok));
+            typedRef.current?.focus();
+          }
+          return;
+        }
+      }
       if (!onPaper && !e.metaKey && !e.ctrlKey && (/^[0-9.\-/]$/.test(e.key) || coordKey || arrayKey)) {
         setTyped(e.key);
         typedRef.current?.focus();
@@ -2046,13 +2083,11 @@ function ModelingApp() {
           className="measure"
           onSubmit={(e) => {
             e.preventDefault();
-            api.current?.applyTyped(typed);
-            setTyped("");
-            typedRef.current?.blur();
+            submitTyped(typed);
           }}
         >
           <label className={measure.label ? "" : "idle"}>{measure.label || tr("app.value")}</label>
-          <input ref={typedRef} value={typed} placeholder={measure.value || tr("app.typeEnter")} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (setTyped(""), typedRef.current?.blur(), api.current?.cancelOp())} />
+          <input ref={typedRef} value={typed} placeholder={measure.value || tr("app.typeEnter")} onChange={(e) => Date.now() - handKey.current > 100 && setTyped(e.target.value)} onKeyDown={onTypedKeyDown} />
         </form>
         </>
         )}

@@ -8,6 +8,13 @@ import spanish from "./locale-es";
 import german from "./locale-de";
 import portuguese from "./locale-pt";
 import japanese from "./locale-ja";
+import indonesian from "./locale-id";
+import dutch from "./locale-nl";
+import thai from "./locale-th";
+import vietnamese from "./locale-vi";
+import korean from "./locale-ko";
+import polish from "./locale-pl";
+import turkish from "./locale-tr";
 
 type Catalog = Readonly<Record<string, string | null>>;
 
@@ -20,6 +27,14 @@ export const LANGUAGE_TABLE = {
   ja: { name: "日本語", tag: "ja", catalog: japanese as Catalog },
   pt: { name: "Português", tag: "pt-BR", catalog: portuguese as Catalog },
   zh: { name: "简体中文", tag: "zh-Hans", catalog: chinese as Catalog },
+  // Added in 0.3.16, in the order of site visitors (#487).
+  id: { name: "Bahasa Indonesia", tag: "id", catalog: indonesian as Catalog },
+  nl: { name: "Nederlands", tag: "nl", catalog: dutch as Catalog },
+  th: { name: "ไทย", tag: "th", catalog: thai as Catalog },
+  vi: { name: "Tiếng Việt", tag: "vi", catalog: vietnamese as Catalog },
+  ko: { name: "한국어", tag: "ko", catalog: korean as Catalog },
+  pl: { name: "Polski", tag: "pl", catalog: polish as Catalog },
+  tr: { name: "Türkçe", tag: "tr", catalog: turkish as Catalog },
 } as const;
 
 export type Language = keyof typeof LANGUAGE_TABLE;
@@ -33,5 +48,7 @@ export function systemLanguage(system: string): Language {
   // Traditional Chinese keeps the English UI until a zh-Hant catalog exists.
   if (/^zh-(?:Hant|TW|HK|MO)(?:-|$)/i.test(system)) return "en";
   const base = system.split(/[-_]/)[0].toLowerCase();
+  // Malay and Indonesian are close enough that a Malaysian system reads the Indonesian catalog better than English.
+  if (base === "ms" || base === "in") return "id";
   return isLanguage(base) ? base : "en";
 }

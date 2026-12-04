@@ -6,7 +6,32 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-04
+
+Your language: the app speaks seven more languages (Bahasa Indonesia, Nederlands, ไทย, Tiếng Việt, 한국어, Polski and
+Türkçe), a new Copy along a path plugin, and fixes from your reports: small lengths, Offset's direction, corners that
+wouldn't close, and typing sizes with a keyboard on Android and Chromebooks.
+
+### Added
+- **Seven more languages.** **Bahasa Indonesia**, **Nederlands**, **ไทย**, **Tiếng Việt**, **한국어**, **Polski** and **Türkçe**
+  are in the Language menu, and the app picks them from your system language on first run (Malay systems get Bahasa
+  Indonesia). Thai, Vietnamese and Korean text has its own font fallbacks, and Turkish capitals follow Turkish rules. All of
+  the text is machine translated, so some wording will be off. Corrections are welcome: open an issue on GitHub. Refs #487.
+- **Copy along a path (a plugin download).** Select a component (or a group) and a path of connected edges (a line, an
+  arc, a curve or a closed loop), then **File › Plugins › Copy along a path…** places copies along it: every distance
+  you give, or a number of copies spread evenly, with a start and an end offset and a choice of a copy at either end.
+  Copies can turn to follow the path (with an extra turn if you want a rail across it) or keep the way the original
+  faces, and can tip up and down with a sloping path. A second form tells you how many copies there will be and how far
+  apart before anything is built; they come out as instances of one component, grouped, and one Undo takes them all
+  away. **Copy along a path: sample fence** draws a post and a curve to try it on. For plugins, the engine gains
+  `path_points` (the ordered points of connected edges) and `place` takes `center` and `tilt`; the plugin needs
+  SketchCraft 0.3.16. Refs #484.
+
 ### Fixed
+- **A hardware keyboard can type sizes on Android and Chromebooks.** With a keyboard on the Android build, R started a
+  Rectangle but typing `600,400` and Enter did nothing. Android can report a key without saying which one it is, so the
+  Value box now reads digits, `.`, `,`, `-`, `'`, `"`, unit letters, Backspace and Enter by the physical key and edits
+  itself. Desktop typing is unchanged, and the on-screen keyboard on a phone works as before. Refs #489.
 - **A small length you type or drag is no longer thrown away.** Typing `0.8mm` into the Offset tool made nothing, because
   every tool that takes a length treated anything under 1 mm as no length at all. Offset, Inset, Push/Pull, Wall pull,
   Rectangle and Circle now accept anything down to 0.01 mm (10 micrometers), and what they send to the engine is kept to a
@@ -24,6 +49,17 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Every release has its Android APK again.** The release workflow now builds the arm64 APK, signs it with the release
   key and attaches it with the other downloads (and its checksum). 0.3.14 and 0.3.15 went out without one (#478); 0.3.15's
   is added to its release.
+
+### Security
+- **Hardening for 0.3.16.**
+  - A very long pasted value no longer stalls the Value box: anything over 200 characters is ignored at once. A comma
+    is a decimal comma only after nothing, `0` or `-0` (`0,8`, `0,8mm`); `2,5m` is two lengths, as in SketchUp.
+  - A line with thousands of points no longer spends time snapping every point to existing corners first; its two ends
+    snap, which is what closes a loop.
+  - Inset, Offset, Circle, Arc, Rectangle and Push/Pull refuse a size under 0.01 mm with a message instead of drawing a
+    face with no area, and Check lists any face with no area as a problem.
+  - Copy along a path stops counting as soon as it passes its 2,000-copy limit.
+  - The export note in the seven new languages keeps the layer name `POCKET_<depth>` as the file writes it.
 
 ## [0.3.15] - 2026-12-03
 
@@ -1639,7 +1675,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...HEAD
+[0.3.16]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.12...v0.3.13

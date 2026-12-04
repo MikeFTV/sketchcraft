@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Zapfen und Zapfenloch gemacht: {cm3} cm³ aus dem Zapfenloch entfernt.",
   "cut.exportCnc": "CNC-Dateien exportieren…",
   "cut.view.cnc": "CNC-Dateien",
-  "cut.cnc.note": "Eine DXF-Datei pro Teil, in Millimetern, nummeriert wie der Zuschnittplan. Ebenen: OUTLINE, INSIDE (Löcher), POCKET_<Tiefe> (Nuten und Falze).",
+  "cut.cnc.note": "Eine DXF-Datei pro Teil, in Millimetern, nummeriert wie der Zuschnittplan. Ebenen: OUTLINE, INSIDE (Löcher), POCKET_<depth> (Nuten und Falze).",
   "cut.cnc.tool": "Werkzeugdurchmesser",
   "cut.cnc.dogbones": "Hundeknochen-Ecken",
   "cut.cnc.dogbonesNote": "Fügt an jeder Innenecke eine runde Freistellung hinzu, damit ein runder Fräser sie erreicht.",

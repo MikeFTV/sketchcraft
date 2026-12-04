@@ -647,7 +647,7 @@ export default {
   "joint.done.tenon": "Tenon et mortaise faits : {cm3} cm³ retirés de la mortaise.",
   "cut.exportCnc": "Exporter les fichiers CNC…",
   "cut.view.cnc": "Fichiers CNC",
-  "cut.cnc.note": "Un fichier DXF par pièce, en millimètres, numéroté comme le plan de découpe. Calques : OUTLINE, INSIDE (trous), POCKET_<profondeur> (rainures et feuillures).",
+  "cut.cnc.note": "Un fichier DXF par pièce, en millimètres, numéroté comme le plan de découpe. Calques : OUTLINE, INSIDE (trous), POCKET_<depth> (rainures et feuillures).",
   "cut.cnc.tool": "Diamètre de l’outil",
   "cut.cnc.dogbones": "Coins en os de chien",
   "cut.cnc.dogbonesNote": "Ajoute un dégagement rond à chaque coin intérieur pour qu’une fraise ronde l’atteigne.",

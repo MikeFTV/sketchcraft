@@ -150,11 +150,18 @@ describe("small lengths (#476)", () => {
   it("reads a decimal comma but keeps comma-separated lists", () => {
     expect(parseLengths("0,8", "mm")[0]).toBeCloseTo(0.0008, 9);
     expect(parseLengths("0,8mm", "m")[0]).toBeCloseTo(0.0008, 9);
-    expect(parseLengths("2,5m", "mm")[0]).toBeCloseTo(2.5, 9);
+    expect(parseLengths("-0,8", "mm")[0]).toBeCloseTo(-0.0008, 9);
+    expect(parseLengths("2,5m", "m")).toEqual([2, 5]);
     expect(parseLengths(",8mm", "m")[0]).toBeCloseTo(0.0008, 9);
     expect(parseLengths("8,12", "m")).toEqual([8, 12]);
     expect(parseLengths("8m,12m", "m")).toEqual([8, 12]);
     expect(parseLengths("1.5,0.8mm", "m")).toHaveLength(2);
+  });
+  it("stays quick on a very long value", () => {
+    const t0 = performance.now();
+    expect(parseLengths("1,5" + " ".repeat(100000) + "x", "m")).toEqual([]);
+    expect(parseLengths("1,5" + " ".repeat(150) + "x", "m").length).toBeLessThan(3);
+    expect(performance.now() - t0).toBeLessThan(50);
   });
   it("shows a fraction of a millimeter and keeps whole labels as they were", () => {
     expect(formatLength(0.0008, "mm")).toBe("0.8 mm");

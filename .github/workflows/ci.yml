@@ -120,8 +120,9 @@ jobs:
         env:
           SKETCHCRAFT_TRACE_DIR: ${{ runner.temp }}/ui-traces
           SHOT_DIR: ${{ runner.temp }}/ui-shots
-          # the runner has 16 GB; the visual suite peaks just over the 3 GB default with traces on
-          SKETCHCRAFT_RSS_MB: 4096
+          # the runner has 16 GB. A suite normally peaks near 2.5 GB with traces on; simplify (18k triangles) peaks at 3.5 to 4.3 GB
+          # and the visual suite a little over 3 GB. run.mjs prints the peak of every suite, by process kind, at the end of the log.
+          SKETCHCRAFT_RSS_MB: 6144
         run: node tools/ui-tests/run.mjs --shard=${{ matrix.shard }}/3
       # what the visual suite saw, when this platform has no reference pictures yet (tools/ui-tests/visual.mjs)
       - name: Keep the visual candidates
