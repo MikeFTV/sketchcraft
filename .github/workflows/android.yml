@@ -6,6 +6,12 @@
 #     already out without one: builds that tag, uploads the APK to its release and refreshes SHA256SUMS.txt.
 #     (0.3.14 and 0.3.15 went out without an APK, #478; before this the 0.3.13 one was built by hand.)
 #
+# Google Play: the same build also makes an App Bundle (.aab), signed with the same key and kept as the
+# `play-bundle` artifact for 30 days (Actions > the run > Artifacts). It never goes on the GitHub release; upload
+# it in the Play Console. Play needs 16 KB-aligned native libraries (Android 15+), so the engine is linked with a
+# 16 KB max page size and the build fails if a library in the APK isn't aligned that way.
+# To get a bundle without touching a release: Run workflow with the tag and "upload" unticked.
+#
 # Signing key: a GitHub secret, never in a job that compiles.
 #   ANDROID_KEYSTORE_BASE64   base64 of the release keystore (the key 0.3.13 was signed with, so an install updates in place)
 #   ANDROID_KEYSTORE_PASSWORD its password
@@ -26,6 +32,10 @@ on:
         description: "Release tag to build and attach the APK to (e.g. v0.3.15)"
         type: string
         required: true
+      upload:
+        description: "Put the APK on the release (untick to only build the APK and the Play bundle)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -41,6 +51,9 @@ jobs:
     env:
       TAG: ${{ inputs.tag }}
       NDK_VERSION: "27.3.13750724"
+      # 16 KB pages (Google Play, Android 15+). Set here rather than in .cargo/config.toml so an older tag built by
+      # hand gets it too.
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
     steps:
       - name: The tag names a release
         run: |
@@ -75,23 +88,44 @@ jobs:
       - name: Install app dependencies
         working-directory: app
         run: npm ci --ignore-scripts
-      - name: Build the APK (unsigned)
+      - name: Build the APK and the Play bundle (unsigned)
         working-directory: app
-        run: npx --no-install tauri android build --apk --target aarch64
-      - name: Collect the APK
+        run: npx --no-install tauri android build --apk --aab --target aarch64
+      - name: Collect the APK and the bundle
         env:
           V: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p out
-          apk=app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
-          [ -f "$apk" ] || { echo "::error::no release APK at $apk"; find app/src-tauri/gen/android/app/build/outputs -name '*.apk'; exit 1; }
+          outputs=app/src-tauri/gen/android/app/build/outputs
+          apk=$outputs/apk/universal/release/app-universal-release-unsigned.apk
+          [ -f "$apk" ] || { echo "::error::no release APK at $apk"; find "$outputs" -name '*.apk'; exit 1; }
+          aab=$(find "$outputs/bundle" -name '*release*.aab' | head -1)
+          [ -n "$aab" ] || { echo "::error::no release bundle under $outputs/bundle"; find "$outputs" -name '*.aab'; exit 1; }
           cp "$apk" "out/SketchCraft_${V}_arm64-unsigned.apk"
+          cp "$aab" "out/SketchCraft_${V}_arm64-unsigned.aab"
           ls -la out
+      # Google Play refuses native libraries that aren't 16 KB-aligned: every LOAD segment must be aligned to 2**14.
+      - name: Native libraries are 16 KB-aligned
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          readelf="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mkdir -p "$RUNNER_TEMP/libs" && unzip -q -o "out/SketchCraft_${V}_arm64-unsigned.apk" 'lib/*' -d "$RUNNER_TEMP/libs"
+          bad=0
+          for so in "$RUNNER_TEMP"/libs/lib/*/*.so; do
+            align=$("$readelf" -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' ')
+            echo "$(basename "$so"): $align"
+            for a in $align; do [ $((a)) -ge 16384 ] || { echo "::error::$(basename "$so") has a LOAD segment aligned to $a, not 16 KB"; bad=1; }; done
+          done
+          exit $bad
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-android
-          path: out/*.apk
+          path: |
+            out/*.apk
+            out/*.aab
           if-no-files-found: error
           retention-days: 1
 
@@ -132,20 +166,35 @@ jobs:
           [ -n "$ANDROID_KEY_ALIAS" ] && args+=(--ks-key-alias "$ANDROID_KEY_ALIAS")
           [ -n "$ANDROID_KEY_PASSWORD" ] && args+=(--key-pass env:ANDROID_KEY_PASSWORD)
           "$bt/apksigner" sign "${args[@]}" --out "out/SketchCraft_${V}_arm64.apk" "$RUNNER_TEMP/aligned.apk"
-          rm -f "$ks"
           "$bt/apksigner" verify --print-certs "out/SketchCraft_${V}_arm64.apk"
+          # The Play bundle: signed with the same key (jarsigner, as Android Studio does), as the upload key.
+          alias="$ANDROID_KEY_ALIAS"
+          [ -n "$alias" ] || alias=$(keytool -list -keystore "$ks" -storepass:env ANDROID_KEYSTORE_PASSWORD | awk -F, '/PrivateKeyEntry/{print $1; exit}')
+          jargs=(-keystore "$ks" -storepass:env ANDROID_KEYSTORE_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256)
+          [ -n "$ANDROID_KEY_PASSWORD" ] && jargs+=(-keypass:env ANDROID_KEY_PASSWORD)
+          mkdir -p play
+          jarsigner "${jargs[@]}" -signedjar "play/SketchCraft_${V}_arm64.aab" "in/SketchCraft_${V}_arm64-unsigned.aab" "$alias"
+          rm -f "$ks"
+          jarsigner -verify "play/SketchCraft_${V}_arm64.aab" | tail -1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extras-android
           path: out/*.apk
           if-no-files-found: error
           retention-days: 1
+      # Not `extras-*`: release.yml puts those on the GitHub release, and the bundle is for the Play Console only.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-bundle
+          path: play/*.aab
+          if-no-files-found: error
+          retention-days: 30
 
   # Only when run by hand: puts the APK on a release that's already out, refreshes its SHA256SUMS.txt and
   # attests the APK. (From release.yml, the `assets` and `attest` jobs there do this for the draft.)
   backfill:
     needs: [build-apk, sign-apk]
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
