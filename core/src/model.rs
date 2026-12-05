@@ -18,6 +18,13 @@ pub type Id = u32;
 pub const WELD: f64 = 1e-6;
 /// The smallest length a drawing command accepts (0.01 mm): anything shorter would draw a face with no area.
 pub const MIN_SIZE: f64 = 10.0 * WELD;
+
+/// True when a length measured as the difference of two coordinates is under `MIN_SIZE`. `10.0 * WELD` is
+/// 9.999999999999999e-6, and far from the origin `to - from` for a 0.01 mm shape can land a few ulps under that,
+/// so the comparison leaves 0.1 % of slack and a 0.01 mm rectangle or arc is accepted at every position.
+pub fn below_min_size(len: f64) -> bool {
+    len < MIN_SIZE * 0.999
+}
 /// How near an existing vertex a drawn line end must be to land on it (see `Model::heal_point`).
 pub const HEAL: f64 = 1e-4;
 const PLANAR: f64 = 1e-5;

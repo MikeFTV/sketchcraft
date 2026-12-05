@@ -37,3 +37,16 @@ fn inset_circle_arc_rect_offset_pushpull_refuse_tiny_sizes() {
     // 0.01 mm itself is fine
     ok(&mut e, json!({"cmd": "circle", "center": [5, 5, 0], "radius": 1e-5, "normal": [0, 0, 1]}));
 }
+
+#[test]
+fn a_rect_or_arc_of_exactly_001_mm_is_accepted_far_from_the_origin() {
+    let mut e = Engine::new();
+    for x in [0.0, 1.5, 1234.5, 98765.4321] {
+        let rect = ok(&mut e, json!({"cmd": "rect", "from": [x, 3, 0], "to": [x + 0.00001, 4, 0]}));
+        assert!(rect["face"].is_u64(), "x = {x}: {rect}");
+        let arc = try_run(&mut e, json!({"cmd": "arc", "start": [x, 7, 0], "end": [x + 0.00001, 7, 0], "bulge": 0.0, "normal": [0, 0, 1]}));
+        assert_eq!(arc["ok"], true, "x = {x}: {arc}");
+    }
+    // anything clearly under 0.01 mm is still refused at the same positions
+    refused(&try_run(&mut e, json!({"cmd": "rect", "from": [1234.5, 3, 0], "to": [1234.500009, 4, 0]})));
+}

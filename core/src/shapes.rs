@@ -1,7 +1,7 @@
 //! Shape tools: circle / regular polygon, arc, offset, follow-me.
 
 use crate::geom;
-use crate::model::{Face, Id, Model, MIN_SIZE};
+use crate::model::{below_min_size, Face, Id, Model, MIN_SIZE};
 use anyhow::{bail, Result};
 use glam::{DVec2, DVec3};
 use std::f64::consts::TAU;
@@ -38,7 +38,7 @@ impl Model {
         if l < 1e-9 {
             bail!("arc ends are the same point");
         }
-        if l < MIN_SIZE {
+        if below_min_size(l) {
             bail!("too small: below 0.01 mm");
         }
         let n = normal.normalize();

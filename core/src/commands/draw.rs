@@ -32,7 +32,7 @@ impl Engine {
                 if d[i].abs() < 1e-9 || d[j].abs() < 1e-9 {
                     bail!("rect has zero width");
                 }
-                if d[i].abs() < crate::model::MIN_SIZE || d[j].abs() < crate::model::MIN_SIZE {
+                if crate::model::below_min_size(d[i].abs()) || crate::model::below_min_size(d[j].abs()) {
                     bail!("too small: below 0.01 mm");
                 }
                 let mut p1 = a;
