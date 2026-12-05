@@ -5,6 +5,34 @@ Bug reports and ideas: [issues](https://github.com/jasonsutter87/sketchcraft/iss
 How the code is laid out: [docs/dev/architecture.md](docs/dev/architecture.md). Building and running it:
 [docs/dev/building.md](docs/dev/building.md).
 
+## A good first contribution: translations
+
+New here? Fixing a translation is the easiest way in, and one of the most useful. SketchCraft speaks 15 languages,
+and most of the wording was machine-drafted, so a native speaker can improve it in minutes. You don't need Rust, a
+build, or any knowledge of the code.
+
+Each language is one file of plain text pairs: `app/src/locale-<code>.ts` (`locale-pt.ts`, `locale-ja.ts`, ...).
+The English original for every line is in `app/src/locale-en.ts`, under the same name.
+
+- **Spotted something wrong?** [Open an issue](https://github.com/jasonsutter87/sketchcraft/issues/new?labels=translation)
+  with the language, where you saw it, and the better wording. That alone helps.
+- **Want to fix it yourself?** Open the language's file on GitHub, click the pencil to edit, change the text, and
+  propose the change. GitHub makes the fork and the pull request for you.
+
+When you edit a line:
+
+- Keep the name on the left (`"menu.save"`) exactly as it is; change only the text on the right.
+- Keep any `{placeholder}` in braces as it is (it's filled in by the app), though you can move it within the sentence.
+- `null` means "show the English", for words better left alone. Replace it with a translation if you have one.
+- Use the words your language's other software uses for the same thing (Save, Undo, Layer...).
+
+Check it with `cd app && npm install && npm test -- locale` if you can; CI runs the same check on your pull request
+anyway (every language must have every line, with the same placeholders).
+
+Issues labelled [`good first issue`](https://github.com/jasonsutter87/sketchcraft/labels/good%20first%20issue) and
+[`translation`](https://github.com/jasonsutter87/sketchcraft/labels/translation) are ready to pick up. A new language
+is welcome too: open an issue first so two people don't do the same one.
+
 ## The rule: a feature lands with its tests
 
 The test suite grows with the app. A change that adds or changes behavior comes with the tests that would have caught
