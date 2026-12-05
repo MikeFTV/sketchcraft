@@ -102,9 +102,11 @@ if (s.groups.some((g) => g.name === 'Frame 1' && g.tag === 'Frame 1' && s.active
   // the bar) so the rest of the story still runs.
   const f1 = s.groups.filter((g) => g.name === 'Frame 1').map((g) => ({ id: g.id, tag: g.tag }));
   console.log(`known #474: frame 1 not open after the import (active ${s.activeGroup}, Frame 1 groups ${JSON.stringify(f1)})`);
-  const g = s.groups.find((g) => g.name === 'Frame 1' && g.tag === 'Frame 1');
-  if (g) await X({ cmd: 'edit', id: g.id });
-  s = await until((s) => s.groups.some((g) => g.name === 'Frame 1' && s.activeGroup === g.id));
+  // step to frame 2 and back in the bar, as a person would; the bar makes and opens frame 1's group
+  await p.locator('[data-testid=flip-next]').click();
+  await p.locator('[data-testid=flip-count]').filter({ hasText: 'Frame 2' }).waitFor({ timeout: 10000 }).catch(() => {});
+  await p.locator('[data-testid=flip-prev]').click();
+  s = await until((s) => s.groups.some((g) => g.name === 'Frame 1' && s.activeGroup === g.id), 20000);
   check(s.groups.some((g) => g.name === 'Frame 1' && s.activeGroup === g.id), 'frame 1 opens for tracing (opened by hand after #474)');
 }
 await p.evaluate(() => {
